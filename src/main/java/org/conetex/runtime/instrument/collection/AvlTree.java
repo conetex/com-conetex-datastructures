@@ -80,8 +80,7 @@ public class AvlTree {
 
     }
 
-    static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V>
-    {
+    static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V> {
 
         abstract int height();
 
@@ -103,6 +102,8 @@ public class AvlTree {
 
         abstract void setValue(V value);
 
+        abstract void deleteMin(MinResult<K,V> result); // <-- NEU
+
     }
 
     private static abstract class AbstractNodeChange<K extends Comparable<K>, V> {
@@ -113,14 +114,17 @@ public class AvlTree {
 
         private final K key;
 
-        private volatile int height;
-
         AbstractNodeChange(AbstractNode<K,V> left, K key, AbstractNode<K,V> right) {
             this.left = left;
             this.right = right;
             this.key = key;
-            this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
         }
+
+        abstract AbstractNode<K,V> left();
+
+        abstract AbstractNode<K,V> right();
+
+        abstract int height();
 
         abstract AbstractNode<K,V> implement();
 
@@ -202,20 +206,22 @@ public class AvlTree {
             int cmp = keyToFind.compareTo(this.key);
             if (cmp < 0) {
                 // go left
-                if (this.left == null) {
+                AbstractNode<K,V> l = this.left;
+                if (l == null) {
                     return null;
                 }
                 else{
-                    return this.left.find(keyToFind);
+                    return l.find(keyToFind);
                 }
             }
             if (cmp > 0) {
                 // go right
-                if (this.right == null) {
+                AbstractNode<K,V> r = this.right;
+                if (r == null) {
                     return null;
                 }
                 else{
-                    return this.right.find(keyToFind);
+                    return r.find(keyToFind);
                 }
             }
             return this;
@@ -226,7 +232,6 @@ public class AvlTree {
             int cmp = valueToRemove.compareTo(this.key);
 
             if (cmp < 0) {
-                // go left
                 AbstractNode<K,V> oldLeft;
                 while(true) {
                     synchronized (this) {
@@ -241,90 +246,76 @@ public class AvlTree {
                             if(newLeft == null){
                                 return null;
                             }
+                            int oldHeight = this.height;
                             this.left = newLeft.implement();
-                            if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > newLeft.height + 1) {
-                                // right heavy
-                                if (this.right.left() == null || (this.right.right() != null && this.right.left().height() <= this.right.right().height())) {
-                                    // RR
-                                    //return rightA.callRotateLeft(this);
-                                    return this.rotateLeftNew(rightA);
-                                } else {
-                                    // RL
-                                    //return rightA.callRotateRightLeft(this);
+
+                            if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > newLeft.height() + 1) {
+                                synchronized (rightA) {
+                                    AbstractNode<K, V> rightLeft = rightA.left();
+                                    if (rightLeft == null) {
+                                        return this.rotateLeftNew(rightA);
+                                    }
+                                    AbstractNode<K, V> rightRight = rightA.right();
+                                    if (rightRight != null && rightLeft.height() <= rightRight.height()) {
+                                        return this.rotateLeftNew(rightA);
+                                    }
                                     return this.rotateRightLeftNew(rightA);
                                 }
                             }
+
                             this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
-                            return null;
+                            if (this.height == oldHeight) {
+                                return null;
+                            }
+                            return this.change(this.left, this.right); // <-- FIX: Signal an Parent!
                         }
                     }
                 }
             }
 
             if (cmp == 0) {
-                // found node
-                // 1. The simple cases (0 or 1 child)
+                // Wir halten den Lock für die gesamte Operation! Kein "Mutate and Discard" mehr möglich.
                 synchronized (this) {
                     if (this.left == null && this.right == null) {
-                        // delete this node - successor not needed
                         return new NodeChangeToNull<>();
                     }
                     if (this.left == null) {
-                        // delete this node - successor is right
-                        return new AbstractNodeChange<>(null, null, null) {
-                            @Override AbstractNode<K,V> implement() { return AbstractBalancedNode.this.right; }
-                        };
-                    }
-                    if (this.right == null) {
-                        // delete this node - successor is left
-                        return new NodeChangeToExisting<>(this.left);
-                    }
-                }
-                // delete this node - new value is smallest (left) at right
-                // 2. Case with 2 children: find the successor.
-                // Lock-frei lesen ist hier okay, da wir den Status später validieren!
-                AbstractNode<K,V> succ = this.right;
-                while (succ.left() != null) {
-                    succ = succ.left();
-                }
-                K succKey = succ.key();
-                V succValue = succ.value();
-
-                AbstractNode<K,V> oldRight;
-                while(true) {
-                    synchronized (this) {
-                        oldRight = this.right;
-                    }
-
-                    // 3. Remove the successor from the right subtree.
-                    AbstractNodeChange<K,V> newRight = oldRight.delete(succKey);
-
-                    synchronized (this) {
-                        // 4. Validate whether anything has changed in the meantime.
-                        if (this.right == oldRight) {
-                            AbstractNode<K,V> finalRight = (newRight == null) ? oldRight : newRight.implement();
-
-                            // 5. Create a new replacement node
-                            AbstractBalancedNode<K,V> replacement = this.cloneWithNewData(succKey, succValue, this.left, finalRight);
-
-                            // 6. Perform the balance check for the NEW node.
-                            if (replacement.left != null && replacement.left instanceof AvlTree.AbstractBalancedNode<K,V> leftA && leftA.height > (finalRight == null ? 0 : finalRight.height()) + 1) {
-                                // left heavy
-                                if (leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height())) {
-                                    return replacement.rotateRightNew(leftA);
-                                } else {
-                                    return replacement.rotateLeftRightNew(leftA);
-                                }
-                            }
-
-                            // 7. Pass the clean, newly created node to the parent.
-                            return new NodeChangeToExisting<>(replacement);
+                        //return new NodeChangeToExisting<>(this.right);
+                        synchronized (this.right) {
+                            return new MapNodeChange<>(this.right.left(), this.right.key(), this.right.value(), this.right.right());
                         }
                     }
+                    if (this.right == null) {
+                        //return new NodeChangeToExisting<>(this.left);
+                        synchronized (this.left) {
+                            return new MapNodeChange<>(this.left.left(), this.left.key(), this.left.value(), this.left.right());
+                        }
+                    }
+
+                    // Atomares Extrahieren UND Löschen des absoluten Minimums im rechten Teilbaum
+                    MinResult<K,V> minResult = new MinResult<>();
+                    this.right.deleteMin(minResult);
+
+                    AbstractNodeChange<K,V> newRight = minResult.change;
+                    AbstractNode<K,V> finalRight = (newRight == null) ? this.right : newRight.implement();
+
+                    AbstractBalancedNode<K,V> replacement = this.cloneWithNewData(minResult.key, minResult.value, this.left, finalRight);
+
+                    // Rebalancing (identisch zu vorher, nur 100% sicher innerhalb des Locks)
+                    if (replacement.left() != null && replacement.left() instanceof AvlTree.AbstractBalancedNode<K,V> leftA && leftA.height() > (finalRight == null ? 0 : finalRight.height()) + 1) {
+                        synchronized (leftA) {
+                            if (leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height())) {
+                                return replacement.rotateRightNew(leftA);
+                            } else {
+                                return replacement.rotateLeftRightNew(leftA);
+                            }
+                        }
+                    }
+                    //return new NodeChangeToExisting<>(replacement);
+                    return new MapNodeChange<>(replacement.left(), replacement.key(), replacement.value(), replacement.right());
                 }
             }
 
-            // go right
             AbstractNode<K,V> oldRight;
             while(true) {
                 synchronized (this) {
@@ -339,25 +330,89 @@ public class AvlTree {
                         if(newRight == null){
                             return null;
                         }
+                        int oldHeight = this.height;
                         this.right = newRight.implement();
-                        if (this.left != null && this.left instanceof AvlTree.AbstractBalancedNode<K,V> leftA && leftA.height > newRight.height + 1) {
-                            // left heavy
-                            if ( leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height()) ) {
-                                // LL
-                                //return leftA.callRotateRight(this);
-                                return this.rotateRightNew(leftA);
-                            } else {
-                                // LR
-                                //return leftA.callRotateLeftRight(this);
-                                return this.rotateLeftRightNew(leftA);
+
+                        if (this.left != null && this.left instanceof AvlTree.AbstractBalancedNode<K,V> leftA && leftA.height > newRight.height() + 1) {
+                            synchronized (leftA) {
+                                if ( leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height()) ) {
+                                    return this.rotateRightNew(leftA);
+                                } else {
+                                    return this.rotateLeftRightNew(leftA);
+                                }
                             }
                         }
+
                         this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
-                        return null;
+                        if (this.height == oldHeight) {
+                            return null;
+                        }
+                        return this.change(this.left, this.right); // <-- FIX: Signal an Parent!
                     }
                 }
             }
+        }
 
+        @Override
+        void deleteMin(MinResult<K,V> result) {
+            AbstractNode<K,V> oldLeft;
+            while(true) {
+                synchronized (this) {
+                    if (this.left == null) {
+                        result.key = this.key;
+                        result.value = this.value();
+                        if(this.right == null){
+                            result.change = new NodeChangeToNull<>();
+                        }
+                        else{
+                            //result.change = new NodeChangeToExisting<>(this.right);
+                            synchronized (this.right) {
+                                result.change = new MapNodeChange<>(this.right.left(), this.right.key(), this.right.value(), this.right.right());
+                            }
+                        }
+                        return;
+                    }
+                    oldLeft = this.left;
+                }
+
+                oldLeft.deleteMin(result);
+
+                synchronized (this) {
+                    if (this.left == oldLeft) {
+                        if (result.change == null) {
+                            return; // Höhe des Teilbaums hat sich nicht verändert
+                        }
+                        int oldHeight = this.height;
+                        this.left = result.change.implement();
+
+                        // Rebalancing beim Aufstieg
+                        if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > result.change.height() + 1) {
+                            synchronized (rightA) {
+                                AbstractNode<K, V> rightLeft = rightA.left();
+                                if (rightLeft == null) {
+                                    result.change = this.rotateLeftNew(rightA);
+                                    return;
+                                }
+                                AbstractNode<K, V> rightRight = rightA.right();
+                                if (rightRight != null && rightLeft.height() <= rightRight.height()) {
+                                    result.change = this.rotateLeftNew(rightA);
+                                    return;
+                                }
+                                result.change = this.rotateRightLeftNew(rightA);
+                                return;
+                            }
+                        }
+
+                        this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
+                        if (this.height == oldHeight) {
+                            result.change = null;
+                            return;
+                        }
+                        result.change = this.change(this.left, this.right);
+                        return;
+                    }
+                }
+            }
         }
 
         @Override
@@ -367,8 +422,8 @@ public class AvlTree {
 
         abstract AbstractBalancedNode<K,V> cloneWithNewData(K newKey, V newValue, AbstractNode<K,V> newLeft, AbstractNode<K,V> newRight);
 
-        // Insert a key into the AVL tree and return the new root of the subtree
         @Override
+        // Insert a key into the AVL tree and return the new root of the subtree
         AbstractNodeChange<K,V> insert(K keyToInsert, ValueFactory<V> v, ValueUpdate<V> u) {
             int cmp = keyToInsert.compareTo(this.key);
             if (cmp < 0){
@@ -376,7 +431,6 @@ public class AvlTree {
                 while(true) {
                     synchronized (this) {
                         if (this.left == null) {
-                            //return new SetNodeFactoryN<>(nodeToInsert, this.key, this.right);
                             return this.change(this.createLeaf(keyToInsert, v), this.right);
                         }
                         oldLeft = this.left;
@@ -384,26 +438,30 @@ public class AvlTree {
                     AbstractNodeChange<K,V> newLeft = oldLeft.insert(keyToInsert, v, u);
                     synchronized (this) {
                         if (this.left != oldLeft) {
-                            // another thread changed this.left ==> retry
                             continue;
                         }
-                        // no other thread changed this.left in between
                         if(newLeft == null){
-                            return null;
+                            return null; // Nichts hat sich strukturell/in der Höhe verändert
                         }
-                        if ( //newLeft instanceof AvlTree.AbstractBalancedNode<K,K> newLeftA &&
-                                newLeft.height - 1 > (this.right == null ? 0 : this.right.height())) {
-                            // left heavy
-                            if (newLeft.right == null || (newLeft.left != null && newLeft.left.height() >= newLeft.right.height())) {
-                                // LL
+                        // FIX: Methodenaufrufe .right() und .left() nutzen statt Felder!
+                        if (newLeft.height() - 1 > (this.right == null ? 0 : this.right.height())) {
+                            if (newLeft.right() == null || (newLeft.left() != null && newLeft.left().height() >= newLeft.right().height())) {
                                 return this.rotateRightNew(newLeft);
                             }
-                            // left.right HIGHER ==> LR
                             return this.rotateLeftRightNew(newLeft);
                         }
+
+                        // FIX: Bubble-Up Logik für Höhen-Änderungen
+                        int oldHeight = this.height;
                         this.left = newLeft.implement();
-                        return null;
-                        //return new SetNodeFactoryN<>(newLeft, this.key, this.right);
+                        this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
+
+                        // Wenn die Höhe gleich geblieben ist, können wir den Abbruch signalisieren
+                        if (this.height == oldHeight) {
+                            return null;
+                        }
+                        // Andernfalls MÜSSEN wir den Parent informieren, indem wir einen echten Change zurückgeben!
+                        return this.change(this.left, this.right);
                     }
                 }
             }
@@ -419,32 +477,35 @@ public class AvlTree {
                     AbstractNodeChange<K,V> newRight = oldRight.insert(keyToInsert, v, u);
                     synchronized (this) {
                         if (this.right == oldRight) {
-                            // no other thread changed this.right in between
                             if(newRight == null){
                                 return null;
                             }
-                            if (//newRight instanceof AvlTree.AbstractBalancedNode<K,K> newRightA &&
-                                    newRight.height - 1 > (this.left == null ? 0 : this.left.height())){
-                                // right heavy
-                                if (newRight.left == null || (newRight.right != null && newRight.left.height() <= newRight.right.height())) {
-                                    // RR
+                            // FIX: Methodenaufrufe
+                            if (newRight.height() - 1 > (this.left == null ? 0 : this.left.height())){
+                                if (newRight.left() == null || (newRight.right() != null && newRight.left().height() <= newRight.right().height())) {
                                     return this.rotateLeftNew(newRight);
                                 }
-                                // right.left HIGHER ==> RL
                                 return this.rotateRightLeftNew(newRight);
                             }
+
+                            // FIX: Bubble-Up Logik
+                            int oldHeight = this.height;
                             this.right = newRight.implement();
-                            return null;
-                        }   // else: another thread changed this.left ==> retry
+                            this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
+
+                            if (this.height == oldHeight) {
+                                return null;
+                            }
+                            return this.change(this.left, this.right);
+                        }
                     }
                 }
             }
             // insert in this node ==> replace data
             synchronized (this) {
                 this.updateValue( u );
-                return null;//new SetNodeFactory<>(this.left, this.key, this.right);
+                return null;
             }
-
         }
 
         abstract void updateValue(ValueUpdate<V> valueUpdater);
@@ -466,7 +527,7 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
             // newRoot is new ==> we can change it
             newRoot.right = this.create(newRoot.right, this.right);
             // Update heights
-            newRoot.height = AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
+            //newRoot.height = AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
             return newRoot;
         }
 
@@ -492,7 +553,7 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
             // newRoot is new ==> we can change it
             // Perform rotation
             newRoot.left = this.create(this.left, newRoot.left);
-            newRoot.height = AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
+            //newRoot.height = AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
             return newRoot;
         }
 
@@ -518,7 +579,7 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
             // newLeft is new ==> update it
             AbstractNode<K,V> newLeftRight = newLeft.right; // but remember data before update
             newLeft.right = newLeft.right.left();
-            newLeft.height = AbstractBalancedNode.calculateHeight(newLeft.left, newLeft.right);
+            //newLeft.height = AbstractBalancedNode.calculateHeight(newLeft.left, newLeft.right);
             return newLeftRight.change(
                     newLeft.implement(),
                     this.create(newLeftRight.right(), this.right)
@@ -548,7 +609,7 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
             // newRight is new ==> update it
             AbstractNode<K,V> newRightLeft = newRight.left; // but remember data before update
             newRight.left = newRight.left.right();
-            newRight.height = AbstractBalancedNode.calculateHeight(newRight.left, newRight.right);
+            //newRight.height = AbstractBalancedNode.calculateHeight(newRight.left, newRight.right);
             return newRightLeft.change(
                     this.create(this.left, newRightLeft.left()),
                     newRight.implement()
@@ -573,6 +634,16 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
 
         AbstractLeafNode(K key) {
             this.key = key;
+        }
+
+        // --- NEU ---
+        @Override
+        void deleteMin(MinResult<K,V> result) {
+            synchronized (this) {
+                result.key = this.key;
+                result.value = this.value();
+                result.change = new NodeChangeToNull<>();
+            }
         }
 
         @Override
@@ -780,12 +851,30 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
 
         NodeChangeToExisting(AbstractNode<K,V> alreadyCreatedNode) {
             super(null, null, null);
+            if(alreadyCreatedNode == null){
+                System.out.println("Warning: NodeChangeToExisting with null node. This should not happen. Check the code.");
+            }
             this.alreadyCreatedNode = alreadyCreatedNode;
         }
 
         @Override
         AbstractNode<K,V> implement() {
             return this.alreadyCreatedNode;
+        }
+
+        @Override
+        AbstractNode<K, V> left() {
+            return this.alreadyCreatedNode.left();
+        }
+
+        @Override
+        AbstractNode<K, V> right() {
+            return this.alreadyCreatedNode.right();
+        }
+
+        @Override
+        final int height() {
+            return this.alreadyCreatedNode.height();
         }
 
     }
@@ -801,6 +890,21 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
             return null;
         }
 
+        @Override
+        AbstractNode<K, V> left() {
+            return null;
+        }
+
+        @Override
+        AbstractNode<K, V> right() {
+            return null;
+        }
+
+        @Override
+        final int height() {
+            return 0;
+        }
+
     }
 
     private static class SetNodeChange<K extends Comparable<K>> extends AbstractNodeChange<K,K> {
@@ -811,7 +915,22 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
 
         @Override
         AbstractNode<K,K> implement() {
-            return new SetNode<>(super.left, super.key, super.right, super.height);
+            return new SetNode<>(super.left, super.key, super.right, this.height());
+        }
+
+        @Override
+        AbstractNode<K, K> left() {
+            return super.left;
+        }
+
+        @Override
+        AbstractNode<K, K> right() {
+            return super.right;
+        }
+
+        @Override
+        final int height() {
+            return AbstractBalancedNode.calculateHeight(super.left, super.right);
         }
 
     }
@@ -985,7 +1104,22 @@ In deinen Rotations-Methoden (z. B. rotateRightNew) veränderst du newRoot.right
 
         @Override
         AbstractNode<K,V> implement() {
-            return new MapNode<>(super.left, super.key, this.value, super.right, super.height);
+            return new MapNode<>(super.left, super.key, this.value, super.right, this.height());
+        }
+
+        @Override
+        AbstractNode<K, V> left() {
+            return super.left;
+        }
+
+        @Override
+        AbstractNode<K, V> right() {
+            return super.right;
+        }
+
+        @Override
+        final int height() {
+            return AbstractBalancedNode.calculateHeight(super.left, super.right);
         }
 
     }
@@ -1402,6 +1536,12 @@ Die Atomarität ist also durch deinen Lock-Mechanismus architektonisch vollkomme
         public Entry<K, V> next() {
             return super.nextNode();
         }
+    }
+
+    private static class MinResult<K extends Comparable<K>, V> {
+        K key;
+        V value;
+        AbstractNodeChange<K,V> change;
     }
 
 }
