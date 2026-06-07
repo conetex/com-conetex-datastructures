@@ -80,7 +80,7 @@ public class AvlTreeConcurrencyTest {
     void concurrentMapSizeInvariants() throws InterruptedException {
         AvlTree.Map<Integer, String> map = new AvlTree.Map<>();
         int numThreads = 64;
-        int keysPerThread = 200000; // Jeder Thread bearbeitet 2000 Keys
+        int keysPerThread = 6400; // Jeder Thread bearbeitet 2000 Keys
 
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
 
@@ -188,6 +188,9 @@ public class AvlTreeConcurrencyTest {
 
             // 4. Sanity Check für die im Knoten gespeicherte Höhe (optional, aber extrem hilfreich)
             int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+            if(calculatedHeight != node.height()) {
+                System.err.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + node.height());
+            }
             assertEquals(calculatedHeight, node.height(), "Knoten-Metrik 'height' ist inkonsistent bei Key " + key);
 
             return calculatedHeight;

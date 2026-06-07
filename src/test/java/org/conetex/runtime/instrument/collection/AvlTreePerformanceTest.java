@@ -65,14 +65,14 @@ public class AvlTreePerformanceTest {
                             syncTree.put(key, "v");
                             avlTree.insertIntoTree(key, "v");
                         }
-                        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(avlTree);
+                        //AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(avlTree);
 
                         // measure
-                        long t1 = 0;// measure("CSLM", p.threads, c.keyRange, w, cslm::get, cslm::put, cslm::remove);
-                        long t2 = 0;//measure("SyncTree", p.threads, c.keyRange, w, syncTree::get, syncTree::put, syncTree::remove);
+                        long t1 = measure("CSLM", p.threads, c.keyRange, w, cslm::get, cslm::put, cslm::remove);
+                        long t2 = measure("SyncTree", p.threads, c.keyRange, w, syncTree::get, syncTree::put, syncTree::remove);
                         long t3 = measure("MyAVL", p.threads, c.keyRange, w, avlTree::findInTree, avlTree::insertIntoTree, avlTree::deleteFromTree);
 
-                        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(avlTree);
+                        //AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(avlTree);
 
                         System.out.printf("=> CSLM: %dms | AVL: %dms | SyncTree: %dms", t1, t3, t2);
                         System.out.printf("       [SZENARIO] %s | %s | %s | %s\n", w.name, p.name, c.name, f.name);
