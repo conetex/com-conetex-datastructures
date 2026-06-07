@@ -187,10 +187,14 @@ public class AvlTree {
                         // right heavy
                         if (newRightA.left == null || (newRightA.right != null && newRightA.left.height() <= newRightA.right.height())) {
                             // RR
-                            return re.rotateLeftNew(newRightA).build();
+                            AbstractNodeBuilder<K, V> builder = re.rotateLeftNew(newRightA);
+                            AbstractNode<K, V> result = builder.build();
+                            return result;
                         }
                         // right.left HIGHER ==> RL
-                        return re.rotateRightLeftNew(newRightA).build();
+                        AbstractNodeBuilder<K, V> builder = re.rotateRightLeftNew(newRightA);
+                        AbstractNode<K, V> result = builder.build();
+                        return result;
                     }
                 }
             }
