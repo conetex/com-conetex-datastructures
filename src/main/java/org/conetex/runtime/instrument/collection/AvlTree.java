@@ -349,16 +349,17 @@ public class AvlTree {
                                 AbstractNode<K,V> newLeftBuild = newLeft.build();
                                 if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA) {
                                     synchronized (rightA) {
+                                        AbstractBalancedNode<K, V> newThis = this.createSibling(newLeftBuild, rightA);
                                         if (newLeftBuild == null || rightA.height > newLeftBuild.height() + 1) {
                                             // right heavy
                                             if (rightA.left == null || (rightA.right != null && rightA.left.height() <= rightA.right.height())) {
                                                 // RR
                                                 //return rightA.callRotateLeft(this);
-                                                return this.rotateLeftNew(rightA);
+                                                return newThis.rotateLeftNew(rightA);
                                             } else {
                                                 // RL
                                                 //return rightA.callRotateRightLeft(this);
-                                                return this.rotateRightLeftNew(rightA);
+                                                return newThis.rotateRightLeftNew(rightA);
                                             }
                                         }
                                     }
@@ -399,16 +400,17 @@ public class AvlTree {
                                 AbstractNode<K,V> newRightBuild = newRight.build();
                                 if (this.left != null && this.left instanceof AvlTree.AbstractBalancedNode<K,V> leftA) {
                                     synchronized (leftA) {
-                                        if (this.right == null || leftA.height > this.right.height() + 1) {
+                                        AbstractBalancedNode<K, V> newThis = this.createSibling(leftA, newRightBuild);
+                                        if (newRightBuild == null || leftA.height > newRightBuild.height() + 1) {
                                             // left heavy
                                             if (leftA.right == null || (leftA.left != null && leftA.left.height() >= leftA.right.height())) {
                                                 // LL
                                                 //return leftA.callRotateRight(this);
-                                                return this.rotateRightNew(leftA);
+                                                return newThis.rotateRightNew(leftA);
                                             } else {
                                                 // LR
                                                 //return leftA.callRotateLeftRight(this);
-                                                return this.rotateLeftRightNew(leftA);
+                                                return newThis.rotateLeftRightNew(leftA);
                                             }
                                         }
                                     }

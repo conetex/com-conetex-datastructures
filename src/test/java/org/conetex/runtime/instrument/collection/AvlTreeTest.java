@@ -94,6 +94,7 @@ class AvlTreeTest {
 
         // Traversal methods aufrufen (Coverage)
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -108,6 +109,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -122,6 +124,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -136,6 +139,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -149,6 +153,7 @@ class AvlTreeTest {
 
         List<String> expected = Arrays.asList("a","b","c");
         assertEquals(expected, collectInOrderReflectively(tree));
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -156,6 +161,7 @@ class AvlTreeTest {
         AvlTree.Set<Integer> tree = new AvlTree.Set<>();
         //assertThrows(NullPointerException.class, () -> tree.insertIntoTree(null));
         assertDoesNotThrow(() -> tree.insertIntoTree(null));
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -176,6 +182,7 @@ class AvlTreeTest {
 
         // Traversals aufrufen, damit auch synchronized-Rotationspfade betreten werden
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
 
@@ -203,8 +210,8 @@ class AvlTreeTest {
 
         List<Integer> expected = Arrays.asList(10,25,30,35,40,45);
         assertEquals(expected, collectInOrderReflectively(tree));
-
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
 
@@ -214,16 +221,20 @@ class AvlTreeTest {
         // Aufbau für LR-Fall nach Löschung: linkes Kind hat rechten schweren Teil
         int[] inserts = {30, 10, 40, 5, 20, 15, 25, 17};
         for (int v : inserts) tree.insertIntoTree(v);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
         // Lösche einen Knoten im rechten Bereich, so dass die linke Seite relativ schwerer wird
         tree.deleteFromTree(40);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
         tree.deleteFromTree(30);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
 
         List<Integer> expected = Arrays.asList(5,10,15,17,20,25);
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -241,6 +252,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -287,7 +299,7 @@ class AvlTreeTest {
 
         // Traversals to cover those methods
         invokeTraversals(tree);
-
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
     }
 
@@ -309,6 +321,7 @@ class AvlTreeTest {
         assertEquals(Arrays.asList(5,10,12,15,17,30), after);
 
         invokeTraversals(tree);
+        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -319,22 +332,22 @@ class AvlTreeTest {
     private static void smokeTestImplementation() {
         AvlTree.Set<Integer> tree = new AvlTree.Set<>();
 
-        tree.insertIntoTree(3);
-        tree.insertIntoTree(2);
-        tree.insertIntoTree(1);
+        tree.insertIntoTree(3);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(2);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(1);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(4);
-        tree.insertIntoTree(5);
-        tree.insertIntoTree(6);
+        tree.insertIntoTree(4);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(5);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(6);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(7);
-        tree.insertIntoTree(16);
-        tree.insertIntoTree(25);
+        tree.insertIntoTree(7);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(16);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(25);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(19);
-        tree.insertIntoTree(20);
+        tree.insertIntoTree(19);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(20);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(5);
+        tree.insertIntoTree(5);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
         tree.preOrder(tree.getRoot());
@@ -348,13 +361,13 @@ class AvlTreeTest {
         tree.postOrder(tree.getRoot());
         System.out.println();
 
-        tree.deleteFromTree(19);
-        tree.deleteFromTree(6);
+        tree.deleteFromTree(19);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(6);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.deleteFromTree(7);
+        tree.deleteFromTree(7);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
-        tree.deleteFromTree(4);
-        tree.deleteFromTree(16);
+        tree.deleteFromTree(4);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(16);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
         tree.preOrder(tree.getRoot());
