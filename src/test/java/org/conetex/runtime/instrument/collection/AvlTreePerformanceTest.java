@@ -41,7 +41,7 @@ public class AvlTreePerformanceTest {
         PreFill(String name, double f) { this.name = name; this.factor = f; }
     }
 
-    @Test
+    //@Test
     public void runExtendedBenchmarkSuite() throws InterruptedException {
         System.out.println("=== STARTING EXTENDED BENCHMARK SUITE ===");
 

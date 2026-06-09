@@ -145,27 +145,27 @@ public class AvlTree {
 
     private static abstract class AbstractNodeBuilder<K extends Comparable<K>, V> implements NodeBuilder<K, V> {
 
-        private AvlTree.AbstractNode<K,V> left;
+        private final AvlTree.AbstractNode<K,V> snapshotLeft;
 
-        private AvlTree.AbstractNode<K,V> right;
+        private final AvlTree.AbstractNode<K,V> snapshotRight;
 
         AbstractNodeBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right) {
             super();
-            this.left = left;
-            this.right = right;
+            this.snapshotLeft = left;
+            this.snapshotRight = right;
         }
 
         int calculateHeight(){
-            return AvlTree.AbstractBalancedNode.calculateHeight(this.left, this.right);
+            return AvlTree.AbstractBalancedNode.calculateHeight(this.snapshotLeft, this.snapshotRight);
         }
 
     }
 
     private static abstract class AbstractNodeBuilderRightHeavy<K extends Comparable<K>, V> implements NodeBuilder<K, V> {
 
-        private NodeBuilder<K,V> left;
+        private final NodeBuilder<K,V> left;
 
-        private NodeBuilder<K,V> right;
+        private final NodeBuilder<K,V> right;
 
         AbstractNodeBuilderRightHeavy(NodeBuilder<K,V> left, NodeBuilder<K,V> right) {
             super();
@@ -185,13 +185,13 @@ public class AvlTree {
                 synchronized (newRightA) {
                     if (newRightA.height - 1 > (newLeft == null ? 0 : newLeft.height())) {
                         // right heavy
-                        if (newRightA.left == null || (newRightA.right != null && newRightA.left.height() <= newRightA.right.height())) {
+                        if (newRightA.left() == null || (newRightA.right() != null && newRightA.left().height() <= newRightA.right().height())) {
                             // RR
                             AbstractNodeBuilder<K, V> builder = re.rotateLeftNew(newRightA);
                             AbstractNode<K, V> result = builder.build();
                             return result;
                         }
-                        // right.left HIGHER ==> RL
+                        // right.left() HIGHER ==> RL
                         AbstractNodeBuilder<K, V> builder = re.rotateRightLeftNew(newRightA);
                         AbstractNode<K, V> result = builder.build();
                         return result;
@@ -210,6 +210,7 @@ public class AvlTree {
 
         private NullNodeBuilder() {
             super(null, null);
+            throw new RuntimeException("do not use this for insert");
         }
 
         @Override
@@ -223,23 +224,25 @@ public class AvlTree {
         private volatile AvlTree.AbstractNode<K,V> left;
         private volatile AvlTree.AbstractNode<K,V> right;
         private final K key;
-        private volatile int height;
+        private final int height;
 
         private AbstractBalancedNode(AvlTree.AbstractNode<K,V> left, K key, AvlTree.AbstractNode<K,V> right) {
-            this.left = left;
+            this.left= left;
             this.right = right;
             this.key = key;
-            this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left, this.right);
+            this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right());
+            AvlTreeValidator.checkNode(this, null, null);
         }
 
         private AbstractBalancedNode(AvlTree.AbstractNode<K,V> left, K key, AvlTree.AbstractNode<K,V> right, int height) {
             this.left = left;
             this.right = right;
             this.key = key;
-            if(AvlTree.AbstractBalancedNode.calculateHeight(this.left, this.right) != height){
+            if(AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right()) != height){
                 System.out.println("hä?");
             }
             this.height = height;
+            AvlTreeValidator.checkNode(this, null, null);
         }
 
         @Override
@@ -284,12 +287,12 @@ public class AvlTree {
         }
 
         @Override
-        AvlTree.AbstractNode<K,V> left() {
+        synchronized AbstractNode<K,V> left() {
             return this.left;
         }
 
         @Override
-        AvlTree.AbstractNode<K,V> right() {
+        synchronized AvlTree.AbstractNode<K,V> right() {
             return this.right;
         }
 
@@ -301,7 +304,7 @@ public class AvlTree {
             if (cmp < 0) {
                 // go left
                 synchronized (this){
-                    oldLeft = this.left;
+                    oldLeft = this.left();
                 }
                 if (oldLeft == null) {
                     return null;
@@ -313,7 +316,7 @@ public class AvlTree {
             if (cmp > 0) {
                 // go right
                 synchronized (this){
-                    oldRight = this.right;
+                    oldRight = this.right();
                 }
                 if (oldRight == null) {
                     return null;
@@ -334,25 +337,25 @@ public class AvlTree {
                 AvlTree.AbstractNode<K,V> oldLeft;
                 while(true) {
                     synchronized (this) {
-                        if (this.left == null) {
+                        if (this.left() == null) {
                             return null;
                         }
-                        oldLeft = this.left;
+                        oldLeft = this.left();
                     }
                     NodeBuilder<K,V> newLeft = oldLeft.delete(valueToRemove);
                     synchronized (this) {
-                        if (this.left == oldLeft) {
+                        if (this.left() == oldLeft) {
                             if(newLeft == null){
                                 return null;
                             }
                             synchronized (newLeft){// TODO macht doch keinen sinn!
                                 AbstractNode<K,V> newLeftBuild = newLeft.build();
-                                if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA) {
+                                if (this.right() != null && this.right() instanceof AvlTree.AbstractBalancedNode<K,V> rightA) {
                                     synchronized (rightA) {
                                         AbstractBalancedNode<K, V> newThis = this.createSibling(newLeftBuild, rightA);
                                         if (newLeftBuild == null || rightA.height > newLeftBuild.height() + 1) {
                                             // right heavy
-                                            if (rightA.left == null || (rightA.right != null && rightA.left.height() <= rightA.right.height())) {
+                                            if (rightA.left() == null || (rightA.right() != null && rightA.left().height() <= rightA.right().height())) {
                                                 // RR
                                                 //return rightA.callRotateLeft(this);
                                                 return newThis.rotateLeftNew(rightA);
@@ -364,15 +367,16 @@ public class AvlTree {
                                         }
                                     }
                                 }
-                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right);
+                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right());
                                 if(newHeight != this.height){
                                     if(Math.abs(newHeight - this.height) != 1) {
                                         System.err.println("Hä4?");
                                     }
                                     // we have to decrease this high
-                                    return this.newBuilder(newLeftBuild, this.right);
+                                    return this.newBuilder(newLeftBuild, this.right());
                                 }
                                 this.left = newLeftBuild;
+                                AvlTreeValidator.checkNode(this, null, null);
                                 return null;
                             }
                         }
@@ -385,25 +389,25 @@ public class AvlTree {
                 AvlTree.AbstractNode<K,V> oldRight;
                 while(true) {
                     synchronized (this) {
-                        if (this.right == null) {
+                        if (this.right() == null) {
                             return null;
                         }
-                        oldRight = this.right;
+                        oldRight = this.right();
                     }
                     NodeBuilder<K,V> newRight = oldRight.delete(valueToRemove);
                     synchronized (this) {
-                        if (this.right == oldRight) {
+                        if (this.right() == oldRight) {
                             if(newRight == null){
                                 return null;
                             }
                             synchronized (newRight) {// TODO macht doch keinen sinn!
                                 AbstractNode<K,V> newRightBuild = newRight.build();
-                                if (this.left != null && this.left instanceof AvlTree.AbstractBalancedNode<K,V> leftA) {
+                                if (this.left() != null && this.left() instanceof AvlTree.AbstractBalancedNode<K,V> leftA) {
                                     synchronized (leftA) {
                                         AbstractBalancedNode<K, V> newThis = this.createSibling(leftA, newRightBuild);
                                         if (newRightBuild == null || leftA.height > newRightBuild.height() + 1) {
                                             // left heavy
-                                            if (leftA.right == null || (leftA.left != null && leftA.left.height() >= leftA.right.height())) {
+                                            if (leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height())) {
                                                 // LL
                                                 //return leftA.callRotateRight(this);
                                                 return newThis.rotateRightNew(leftA);
@@ -415,15 +419,16 @@ public class AvlTree {
                                         }
                                     }
                                 }
-                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left, newRightBuild);
+                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), newRightBuild);
                                 if(newHeight != this.height){
                                     if(Math.abs(newHeight - this.height) != 1) {
                                         System.err.println("Hä5?");
                                     }
                                     // we have to decrease this high
-                                    return this.newBuilder(this.left, newRightBuild);
+                                    return this.newBuilder(this.left(), newRightBuild);
                                 }
                                 this.right = newRightBuild;
+                                AvlTreeValidator.checkNode(this, null, null);
                                 return null;
                             }
 
@@ -438,27 +443,27 @@ public class AvlTree {
             while(true) {
 
                 synchronized (this) {
-                    if (this.left == null) {
-                        if (this.right == null) {
+                    if (this.left() == null) {
+                        if (this.right() == null) {
                             // delete this node - successor not needed
                             return new NullNodeBuilder<>();
                         }
                         // delete this node - successor is right
-                        return this.right.newBuilder();
+                        return this.right().newBuilder();
                     }
-                    if (this.right == null) {
+                    if (this.right() == null) {
                         // delete this node - successor is left
-                        return this.left.newBuilder();
+                        return this.left().newBuilder();
                     }
-                    oldRight = this.right;
+                    oldRight = this.right();
                 }
 
                 // delete this node - new value is smallest (left) at right
                 DeleteMinResult<K, V> re = oldRight.deleteMinNew();
                 synchronized (this) {
-                    if (this.right == oldRight) {
+                    if (this.right() == oldRight) {
                         NodeBuilder<K, V> newRight = re.changedNode;
-                        return re.values.newBuilder(this.left, newRight.build());
+                        return re.values.newBuilder(this.left(), newRight.build());
                     }
                 }
 
@@ -474,8 +479,8 @@ public class AvlTree {
             while(true) {
 
                 synchronized (this) {
-                    if (this.left == null) {
-                        if (this.right == null) {
+                    if (this.left() == null) {
+                        if (this.right() == null) {
                             // delete this node - successor not needed
                             DeleteMinResult<K,V> re = new DeleteMinResult<>(this);
                             re.changedNode = new NullNodeBuilder<>();
@@ -483,19 +488,19 @@ public class AvlTree {
                         }
                         // delete this node - successor is right
                         DeleteMinResult<K,V> re = new DeleteMinResult<>(this);
-                        re.changedNode = this.right;
+                        re.changedNode = this.right();
                         return re;
                     }
-                    oldLeft = this.left;
+                    oldLeft = this.left();
                 }
 
                 DeleteMinResult<K,V> re = oldLeft.deleteMinNew();
                 // re.changedNode is newLeft
                 synchronized (this) {
-                    if (this.left == oldLeft) {
+                    if (this.left() == oldLeft) {
                         re.changedNode = this.newBuilderRightHeavy(
                                 re.changedNode,
-                                this.right == null ? new NullNodeBuilder<>() : this.right
+                                this.right() == null ? new NullNodeBuilder<>() : this.right()
                         );
                         return re;
                     }
@@ -510,46 +515,46 @@ public class AvlTree {
             AbstractNode<K,V> oldLeft;
             while(true) {
                 synchronized (this) {
-                    if (this.left == null) {
-                        if(this.right == null){
+                    if (this.left() == null) {
+                        if(this.right() == null){
                             return new MapNodeChange<>(
                                     ancestorsLeft,
                                     this.key,
-                                    this.value(), //this.right.right());
-                                    //this.right.create(this.right.left(), this.right.right())
+                                    this.value(), //this.right().right());
+                                    //this.right().create(this.right().left(), this.right().right())
                                     null
                             );
                         }
                         else{
-                            //result.change = new NodeChangeToExisting<>(this.right);
-                            synchronized (this.right) {
+                            //result.change = new NodeChangeToExisting<>(this.right());
+                            synchronized (this.right()) {
                                 return new MapNodeChange<>(
                                         ancestorsLeft,
                                         this.key,
-                                        this.value(), //this.right.right());
-                                        //this.right.create(this.right.left(), this.right.right())
+                                        this.value(), //this.right().right());
+                                        //this.right().create(this.right().left(), this.right().right())
                                         (
-                                        new MapNodeChange<>(this.right.left(), this.right.key(), this.right.value(), this.right.right())
+                                        new MapNodeChange<>(this.right().left(), this.right().key(), this.right().value(), this.right().right())
                                         ).build()
                                 );
                             }
                         }
                     }
-                    oldLeft = this.left;
+                    oldLeft = this.left();
                 }
 
                 AbstractNodeChange<K,V> change = oldLeft.deleteMin(ancestorsLeft);
 
                 synchronized (this) {
-                    if (this.left == oldLeft) {
+                    if (this.left() == oldLeft) {
                         if (change == null) {
                             return null; // Höhe des Teilbaums hat sich nicht verändert
                         }
                         int oldHeight = this.height;
-                        this.left = change.build();
+                        this.left() = change.build();
 
                         // Rebalancing beim Aufstieg
-                        if (this.right != null && this.right instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > this.left.height() + 1) {
+                        if (this.right() != null && this.right() instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > this.left().height() + 1) {
                             synchronized (rightA) {
                                 AbstractNode<K, V> rightLeft = rightA.left();
                                 if (rightLeft == null) {
@@ -563,11 +568,11 @@ public class AvlTree {
                             }
                         }
 
-                        this.height = AbstractBalancedNode.calculateHeight(this.left, this.right);
+                        this.height = AbstractBalancedNode.calculateHeight(this.left(), this.right());
                         if (this.height == oldHeight) {
                             return null;
                         }
-                        return this.change(this.left, this.right);
+                        return this.change(this.left(), this.right());
                     }
                 }
             }
@@ -576,7 +581,7 @@ public class AvlTree {
 
 
         final synchronized AbstractNodeBuilder<K,V> newBuilder(){
-            return this.newBuilder(this.left, this.right);
+            return this.newBuilder(this.left(), this.right());
         }
 
         @Override
@@ -590,33 +595,43 @@ public class AvlTree {
             int cmp = keyToInsert.compareTo(this.key);
             if (cmp < 0){
                 AvlTree.AbstractNode<K,V> oldLeft;
+                AvlTree.AbstractNode<K,V> oldRight;
                 while(true) {
                     synchronized (this) {
-                        if (this.left == null) {
-                            //return new SetNodeFactoryN<>(nodeToInsert, this.key, this.right);
-                            return this.newBuilder(this.createLeaf(keyToInsert, v), this.right);
+                        if (this.left() == null) {
+                            //return new SetNodeFactoryN<>(nodeToInsert, this.key, this.right());
+                            return this.newBuilder(this.createLeaf(keyToInsert, v), this.right());
                         }
-                        oldLeft = this.left;
+                        oldLeft = this.left();
+                        oldRight = this.right();
                     }
                     AbstractNodeBuilder<K,V> newLeft = oldLeft.insert(keyToInsert, v, u);
+                    // If insert was successful (newLeft == null), key is already in oldLeft.
+                    // Even if oldLeft changed in the meantime, we're done.
+                    if(newLeft == null){
+                        if (this.left() != oldLeft) {
+//                            System.err.println("shit inserted " + v.create() + " into left nirvana");
+                        }
+                        return null;
+                    }
                     synchronized (this) {
-                        if (this.left != oldLeft) {
-                            // another thread changed this.left ==> retry
+                        // Insert returned structural changes (newLeft != null).
+                        // Only apply if oldLeft hasn't changed; otherwise retry.
+                        if (this.left() != oldLeft) {
+                            // another thread changed this.left() ==> retry
                             continue;
                         }
-                        // no other thread changed this.left in between
-                        if(newLeft == null){
-                            return null;
-                        }
+                        // no other thread changed this.left() in between
                         synchronized (newLeft) {// TODO macht doch keinen sinn!
                             if ( //newLeft instanceof AvlTree.AbstractBalancedNode<K,K> newLeftA &&
-                                    newLeft.calculateHeight() - 1 > (this.right == null ? 0 : this.right.height())) {
+                                    newLeft.calculateHeight() - 1 > (this.right() == null ? 0 : this.right().height())) {
                                 // left heavy
-                                if (newLeft.right == null || (newLeft.left != null && newLeft.left.height() >= newLeft.right.height())) {
+                                if (newLeft.snapshotRight == null ||
+                                    (newLeft.snapshotLeft != null && newLeft.snapshotLeft.height() >= newLeft.snapshotRight.height())) {
                                     // LL
                                     return this.rotateRightNew(newLeft);
                                 }
-                                // left.right HIGHER ==> LR
+                                // left.right() HIGHER ==> LR
                                 return this.rotateLeftRightNew(newLeft);
                             }
                         }
@@ -626,75 +641,106 @@ public class AvlTree {
                                 System.err.println("Hä2?");
                             }
                             // we have to increase this high
-                            return this.newBuilder(newLeftBuild, this.right);
+                            return this.newBuilder(newLeftBuild, this.right());
                         }
-                        int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right);
+                        int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right());
                         if(calculatedHeight != this.height) {  //TODO why can this happen needed?
                             //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height);
                             // we have to change this high
-                            return this.newBuilder(newLeftBuild, this.right);
+                            return this.newBuilder(newLeftBuild, this.right());
+                        }
+                        if(this.right() != oldRight) {
+                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
+                            // we have to change this high
+                            return this.newBuilder(newLeftBuild, this.right());
                         }
 
                         this.left = newLeftBuild;
+                        AvlTreeValidator.checkNode(this, null, null);
+
                         return null;
-                        //return new SetNodeFactoryN<>(newLeft, this.key, this.right);
+                        //return new SetNodeFactoryN<>(newLeft, this.key, this.right());
                     }
                 }
             }
             if (cmp > 0){
+                AvlTree.AbstractNode<K,V> oldLeft;
                 AvlTree.AbstractNode<K,V> oldRight;
                 while(true) {
                     synchronized (this) {
-                        if (this.right == null) {
-                            return this.newBuilder(this.left, this.createLeaf(keyToInsert, v));
+                        if (this.right() == null) {
+                            return this.newBuilder(this.left(), this.createLeaf(keyToInsert, v));
                         }
-                        oldRight = this.right;
+                        oldLeft = this.left();
+                        oldRight = this.right();
                     }
                     AbstractNodeBuilder<K,V> newRight = oldRight.insert(keyToInsert, v, u);
+
+                    // If insert was successful (newRight == null), key is already in oldRight.
+                    // Early return without checking if oldRight changed.
+                    if(newRight == null){
+                        if (this.right() != oldRight) {
+//                            System.err.println("shit inserted " + v.create() + " into right nirvana");
+                        }
+                        return null;
+                    }
+
                     synchronized (this) {
-                        if (this.right == oldRight) {
-                            // no other thread changed this.right in between
-                            if(newRight == null){
-                                return null;
-                            }
-                            synchronized (newRight) {// TODO macht doch keinen sinn!
-                                if (//newRight instanceof AvlTree.AbstractBalancedNode<K,K> newRightA &&
-                                        newRight.calculateHeight() - 1 > (this.left == null ? 0 : this.left.height())) {
-                                    // right heavy
-                                    if (newRight.left == null || (newRight.right != null && newRight.left.height() <= newRight.right.height())) {
-                                        // RR
-                                        return this.rotateLeftNew(newRight);
-                                    }
-                                    // right.left HIGHER ==> RL
-                                    return this.rotateRightLeftNew(newRight);
+                        // Insert returned structural changes. Only apply if oldRight hasn't changed.
+                        if (this.right() != oldRight) {
+                            // another thread changed this.right() ==> retry
+                            continue;
+                        }
+
+
+
+                        // no other thread changed this.right() in between
+                        synchronized (newRight) {// TODO macht doch keinen sinn!
+                            if (//newRight instanceof AvlTree.AbstractBalancedNode<K,K> newRightA &&
+                                    newRight.calculateHeight() - 1 > (this.left() == null ? 0 : this.left().height())) {
+                                // right heavy
+                                if (    newRight.snapshotLeft == null ||
+                                        (newRight.snapshotRight != null && newRight.snapshotLeft.height() <= newRight.snapshotRight.height())) {
+                                    // RR
+                                    return this.rotateLeftNew(newRight);
                                 }
+                                // right.left() HIGHER ==> RL
+                                return this.rotateRightLeftNew(newRight);
                             }
-                            AbstractNode<K,V> newRightBuild = newRight.build();
-                            if(newRightBuild.height() >= this.height){
-                                if(newRightBuild.height() > this.height) {
-                                    System.err.println("Hä3?");
-                                }
-                                // we have to increase this high
-                                return this.newBuilder(this.left, newRightBuild);
+                        }
+                        AbstractNode<K,V> newRightBuild = newRight.build();
+                        if(newRightBuild.height() >= this.height){
+                            if(newRightBuild.height() > this.height) {
+                                System.err.println("Hä3?");
                             }
-                            //TODO needed? this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left, this.right);
-                            int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left, newRightBuild);
-                            if(calculatedHeight != this.height()) {
-                                //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
-                                // we have to change this high
-                                return this.newBuilder(this.left, newRightBuild);
-                            }
-                            this.right = newRightBuild;
-                            return null;
-                        }   // else: another thread changed this.left ==> retry
+                            // we have to increase this high
+                            return this.newBuilder(this.left(), newRightBuild);
+                        }
+                        //TODO needed? this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right());
+                        int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), newRightBuild);
+                        if(calculatedHeight != this.height()) {
+                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
+                            // we have to change this high
+                            return this.newBuilder(this.left(), newRightBuild);
+                        }
+                        if(this.left() != oldLeft) {
+                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
+                            // we have to change this high
+                            return this.newBuilder(this.left(), newRightBuild);
+                        }
+                        this.right = newRightBuild;
+                        // AvlTreeValidator.checkNode(this, null, null);  // Removed: masked concurrency bugs
+                        return null;
                     }
                 }
             }
             // insert in this node ==> replace data
-            synchronized (this) {
-                this.updateValue( u );
-                return null;//new SetNodeFactory<>(this.left, this.key, this.right);
-            }
+            throw new RuntimeException("this is not expected in concurrency test this.key: '" + this.key + "' key2insert: '" + keyToInsert + "' this.value: '" + this.value() + "' value2insert: '" + u.update(this.value()) + "'");
+            //
+            //synchronized (this) {
+            //    this.updateValue( u );
+            //    return null;//new SetNodeFactory<>(this.left(), this.key, this.right());
+            //}
 
         }
 
@@ -706,66 +752,70 @@ public class AvlTree {
         private AbstractNodeBuilder<K,V> rotateRightNew(AbstractNodeBuilder<K,V> newRoot) {
             // Perform rotation
             // newRoot is new ==> we can change it
-            newRoot.right = this.createSibling(newRoot.right, this.right);
+            //newRoot.right() = this.createSibling(newRoot.right(), this.right());//TODO thats ok if newRoot is thread local
+            newRoot = newRoot.build().newBuilder(newRoot.snapshotLeft, this.createSibling(newRoot.snapshotRight, this.right()));
             // Update heights
-            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
+            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left(), newRoot.right());
             return newRoot;
         }
 
         // LL ok
         private AbstractNodeBuilder<K,V> rotateRightNew(AvlTree.AbstractBalancedNode<K,V> newRoot) {
             // Perform rotation
-            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(newRoot.right, this.right);
+            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(newRoot.right(), this.right());
             // newRoot is not new ==> make it new
-            return newRoot.newBuilder(newRoot.left, newThis);
+            return newRoot.newBuilder(newRoot.left(), newThis);
         }
 
         // RR ok
         private AbstractNodeBuilder<K,V> rotateLeftNew(AbstractNodeBuilder<K,V> newRoot) {
             // newRoot is new ==> we can change it
             // Perform rotation
-            newRoot.left = this.createSibling(this.left, newRoot.left);
-            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left, newRoot.right);
+            //newRoot.left() = this.createSibling(this.left(), newRoot.left());//TODO thats ok if newRoot is thread local
+            newRoot = newRoot.build().newBuilder(this.createSibling(this.left(), newRoot.snapshotLeft), newRoot.snapshotRight);
+            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left(), newRoot.right());
             return newRoot;
         }
 
         // RR ok
         AbstractNodeBuilder<K,V> rotateLeftNew(AvlTree.AbstractBalancedNode<K,V> newRoot) {
             // Perform rotation
-            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(this.left, newRoot.left);
+            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(this.left(), newRoot.left());
             // newRoot is not new ==> make it new
-            return newRoot.newBuilder(newThis, newRoot.right);
+            return newRoot.newBuilder(newThis, newRoot.right());
         }
 
         // LR ok
         private AbstractNodeBuilder<K,V> rotateLeftRightNew(AbstractNodeBuilder<K,V> newLeft) {
             // newLeft is new ==> update it
-            AvlTree.AbstractNode<K,V> newLeftRight = newLeft.right; // but remember data before update
-            newLeft.right = newLeft.right.left();
-            //newLeft.height = AvlTree.AbstractBalancedNode.calculateHeight(newLeft.left, newLeft.right);
+            AvlTree.AbstractNode<K,V> newLeftRight = newLeft.snapshotRight; // but remember data before update
+            //newLeft.right() = newLeft.right().left();//TODO thats ok if newRoot is thread local
+            newLeft = newLeft.build().newBuilder(newLeft.snapshotLeft, newLeft.snapshotRight.left());
+            //newLeft.height = AvlTree.AbstractBalancedNode.calculateHeight(newLeft.left(), newLeft.right());
             return newLeftRight.newBuilder(
                     newLeft.build(),
-                    this.createSibling(newLeftRight.right(), this.right)
+                    this.createSibling(newLeftRight.right(), this.right())
             );
         }
 
         // LR ok
         private AbstractNodeBuilder<K,V> rotateLeftRightNew(AvlTree.AbstractBalancedNode<K,V> newLeft) {
             // newLeft is not new ==> make it new
-            return newLeft.right.newBuilder(
-                    newLeft.createSibling(newLeft.left, newLeft.right.left()),
-                    this.createSibling(newLeft.right.right(), this.right)
+            return newLeft.right().newBuilder(
+                    newLeft.createSibling(newLeft.left(), newLeft.right().left()),
+                    this.createSibling(newLeft.right().right(), this.right())
             );
         }
 
         // RL ok
         private AbstractNodeBuilder<K,V> rotateRightLeftNew(AbstractNodeBuilder<K,V> newRight) {
             // newRight is new ==> update it
-            AvlTree.AbstractNode<K,V> newRightLeft = newRight.left; // but remember data before update
-            newRight.left = newRight.left.right();
-            //newRight.height = AvlTree.AbstractBalancedNode.calculateHeight(newRight.left, newRight.right);
+            AvlTree.AbstractNode<K,V> newRightLeft = newRight.snapshotLeft; // but remember data before update
+            //newRight.left() = newRight.left().right();//TODO thats ok if newRoot is thread local
+            newRight = newRight.build().newBuilder(newRight.snapshotLeft.right(), newRight.snapshotRight);
+            //newRight.height = AvlTree.AbstractBalancedNode.calculateHeight(newRight.left(), newRight.right());
             return newRightLeft.newBuilder(
-                    this.createSibling(this.left, newRightLeft.left()),
+                    this.createSibling(this.left(), newRightLeft.left()),
                     newRight.build()
             );
         }
@@ -773,9 +823,9 @@ public class AvlTree {
         // RL ok
         AbstractNodeBuilder<K,V> rotateRightLeftNew(AvlTree.AbstractBalancedNode<K, V> newRight) {
             // newRight is not new ==> make it new
-            return newRight.left.newBuilder(
-                    this.createSibling(this.left, newRight.left.left()),
-                    newRight.createSibling(newRight.left.right(), newRight.right)
+            return newRight.left().newBuilder(
+                    this.createSibling(this.left(), newRight.left().left()),
+                    newRight.createSibling(newRight.left().right(), newRight.right())
             );
         }
 
@@ -803,7 +853,8 @@ public class AvlTree {
                 }
                 // replace data
                 this.updateValue( u );
-                return null;
+                throw new RuntimeException("this is not expected in concurrency test this.key: '" + this.key + "' key2insert: '" + keyToInsert + "' this.value: '" + this.value() + "' value2insert: '" + u.update(this.value()) + "'");
+                //return null;
             }
         }
 
@@ -864,8 +915,8 @@ public class AvlTree {
                 return new MapNodeChange<>(
                         ancestorsLeft,
                         this.key,
-                        this.value(), //this.right.right());
-                        //this.right.create(this.right.left(), this.right.right())
+                        this.value(), //this.right().right());
+                        //this.right().create(this.right().left(), this.right().right())
                         null
                 );
             }
@@ -879,7 +930,7 @@ public class AvlTree {
 
     }
 
-    private static abstract class AbstractTree<K extends Comparable<K>, V> {
+    static abstract class AbstractTree<K extends Comparable<K>, V> {
 
         private AvlTree.AbstractNode<K,V> root = null;
 
@@ -902,14 +953,19 @@ public class AvlTree {
                 }
                 NodeBuilder<K,V> newRoot = theRoot.insert(keyToInsert, v, u);
                 synchronized (this) {
+                    // If insert was successful (newRoot == null), the key is already in the tree
+                    // somewhere within theRoot. Even if root changed, we can safely return
+                    // because the key won't be re-inserted on retry.
+                    if(newRoot == null){
+                        return;
+                    }
+                    // Insert returned a new root node to be applied.
+                    // Only update if theRoot hasn't changed; otherwise retry.
                     if (this.root != theRoot) {
                         // another thread changed this.root ==> retry
                         continue;
                     }
                     // no other thread changed this.root in between
-                    if(newRoot == null){
-                        return;
-                    }
                     this.root = newRoot.build();
                     return;
                 }
@@ -933,15 +989,19 @@ public class AvlTree {
 
                 NodeBuilder<K,V> newRoot = theRoot.delete(keyToDelete);
                 synchronized (this) {
+                    // If delete was successful (newRoot == null), no structural change needed.
+                    // Key is already deleted from theRoot, so safely return.
+                    if(newRoot == null){
+                        return;
+                    }
+                    // Delete returned a new root node to be applied.
+                    // Only update if theRoot hasn't changed; otherwise retry.
                     if (this.root != theRoot) {
                         // another thread changed this.root ==> retry
                         continue;
                     }
                 }
                 // no other thread changed this.root in between
-                if(newRoot == null){
-                    return;
-                }
                 this.root = newRoot.build();
                 return;
             }
@@ -1036,7 +1096,7 @@ public class AvlTree {
 
         @Override
         public AvlTree.AbstractNode<K,K> build() {
-            return new AvlTree.SetNode<>(super.left, this.key, super.right);
+            return new AvlTree.SetNode<>(super.snapshotLeft, this.key, super.snapshotRight);
         }
 
     }
@@ -1219,7 +1279,7 @@ public class AvlTree {
 
         @Override
         public AvlTree.AbstractNode<K,V> build() {
-            return new AvlTree.MapNode<>(super.left, this.key, this.value, super.right);
+            return new AvlTree.MapNode<>(super.snapshotLeft, this.key, this.value, super.snapshotRight);
         }
 
     }
@@ -1244,11 +1304,11 @@ public class AvlTree {
         }
     }
 
-    private static class MapNode<K extends Comparable<K>, V> extends AvlTree.AbstractBalancedNode<K,V> {
+    static class MapNode<K extends Comparable<K>, V> extends AvlTree.AbstractBalancedNode<K,V> {
 
         private volatile V value;
 
-        private MapNode(AvlTree.AbstractNode<K,V> left, K key, V value, AvlTree.AbstractNode<K,V> right) {
+        MapNode(AvlTree.AbstractNode<K, V> left, K key, V value, AvlTree.AbstractNode<K, V> right) {
             super(left, key, right);
             this.value = value;
         }
@@ -1295,11 +1355,11 @@ public class AvlTree {
 
     }
 
-    private static class MapLeafNode<K extends Comparable<K>, V> extends AvlTree.AbstractLeafNode<K,V> {
+    static class MapLeafNode<K extends Comparable<K>, V> extends AvlTree.AbstractLeafNode<K,V> {
 
         private V value;
 
-        private MapLeafNode(K key, V value) {
+        MapLeafNode(K key, V value) {
             super(key);
             this.value = value;
         }

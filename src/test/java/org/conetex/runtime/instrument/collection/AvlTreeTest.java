@@ -94,7 +94,7 @@ class AvlTreeTest {
 
         // Traversal methods aufrufen (Coverage)
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -109,7 +109,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -124,7 +124,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -139,7 +139,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -153,7 +153,7 @@ class AvlTreeTest {
 
         List<String> expected = Arrays.asList("a","b","c");
         assertEquals(expected, collectInOrderReflectively(tree));
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -161,7 +161,7 @@ class AvlTreeTest {
         AvlTree.Set<Integer> tree = new AvlTree.Set<>();
         //assertThrows(NullPointerException.class, () -> tree.insertIntoTree(null));
         assertDoesNotThrow(() -> tree.insertIntoTree(null));
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -182,7 +182,7 @@ class AvlTreeTest {
 
         // Traversals aufrufen, damit auch synchronized-Rotationspfade betreten werden
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
 
@@ -211,7 +211,7 @@ class AvlTreeTest {
         List<Integer> expected = Arrays.asList(10,25,30,35,40,45);
         assertEquals(expected, collectInOrderReflectively(tree));
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
 
@@ -221,20 +221,20 @@ class AvlTreeTest {
         // Aufbau für LR-Fall nach Löschung: linkes Kind hat rechten schweren Teil
         int[] inserts = {30, 10, 40, 5, 20, 15, 25, 17};
         for (int v : inserts) tree.insertIntoTree(v);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
 
         // Lösche einen Knoten im rechten Bereich, so dass die linke Seite relativ schwerer wird
         tree.deleteFromTree(40);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
         tree.deleteFromTree(30);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
 
 
         List<Integer> expected = Arrays.asList(5,10,15,17,20,25);
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -252,7 +252,7 @@ class AvlTreeTest {
         assertEquals(expected, collectInOrderReflectively(tree));
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -299,7 +299,7 @@ class AvlTreeTest {
 
         // Traversals to cover those methods
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
 
     }
 
@@ -321,7 +321,7 @@ class AvlTreeTest {
         assertEquals(Arrays.asList(5,10,12,15,17,30), after);
 
         invokeTraversals(tree);
-        AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        AvlTreeValidator.validateTree(tree);
     }
 
     @Test
@@ -332,22 +332,34 @@ class AvlTreeTest {
     private static void smokeTestImplementation() {
         AvlTree.Set<Integer> tree = new AvlTree.Set<>();
 
-        tree.insertIntoTree(3);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(2);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(1);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(3);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(2);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(1);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(4);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(5);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(6);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(4);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(5);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(6);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(7);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(16);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(25);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(7);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(16);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(25);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(19);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.insertIntoTree(20);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(19);
+        AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(20);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.insertIntoTree(5);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.insertIntoTree(5);
+        AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
         tree.preOrder(tree.getRoot());
@@ -361,13 +373,18 @@ class AvlTreeTest {
         tree.postOrder(tree.getRoot());
         System.out.println();
 
-        tree.deleteFromTree(19);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.deleteFromTree(6);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(19);
+        AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(6);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.deleteFromTree(7);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(7);
+        AvlTreeValidator.validateTree(tree);
 
-        tree.deleteFromTree(4);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
-        tree.deleteFromTree(16);AvlTreeConcurrencyTest.AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(4);
+        AvlTreeValidator.validateTree(tree);
+        tree.deleteFromTree(16);
+        AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
         tree.preOrder(tree.getRoot());
@@ -382,5 +399,198 @@ class AvlTreeTest {
         System.out.println();
 
     }
+
+
+    @SuppressWarnings("unchecked")
+    private static <K extends Comparable<K>, V> void setRoot(AvlTree.Map<K, V> map,
+                                                             AvlTree.AbstractNode<K, V> root) {
+        try {
+            Class<?> abstractTreeClass = AvlTree.AbstractTree.class;
+            Field rootField = abstractTreeClass.getDeclaredField("root");
+            rootField.setAccessible(true);
+            rootField.set(map, root);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Unable to set root via reflection", e);
+        }
+    }
+
+    @Test
+    void deleteOnNodeWithTwoChildrenUsesDeleteMinAndTriggersRebalanceInRightSubtree() {
+        /*
+         * Wir konstruieren einen balancierten Map-Teilbaum:
+         *
+         *                50
+         *              /    \
+         *            30      80
+         *           /  \    /  \
+         *         20   40 60   90
+         *                      /
+         *                     85
+         *
+         * - 50 (root) hat left und right -> delete(50) muss den deleteMin-Zweig im rechten Teilbaum (80) nehmen.
+         * - Minimum im rechten Teilbaum von 50 ist 60.
+         * - 60 ist einfaches Blatt, aber unter 90 hängt noch 85, so dass die Höhenverteilung im rechten Teilbaum
+         *   nach dem Entfernen von 60 aus dem 80-Teilbaum eine Rotation nötig machen kann.
+         *
+         * Du kannst mit deiner Invariantenprüfung verifizieren, dass der Startbaum AVL-konform ist,
+         * und dann per Breakpoint beobachten, wie delete(50) -> deleteMinNew() im rechten Teilbaum durchläuft
+         * und auf dem Rückweg rotiert.
+         */
+
+        // Blätter
+        AvlTree.MapLeafNode<Integer, String> n20 =
+                new AvlTree.MapLeafNode<>(20, "20");
+        AvlTree.MapLeafNode<Integer, String> n40 =
+                new AvlTree.MapLeafNode<>(40, "40");
+        AvlTree.MapLeafNode<Integer, String> n60 =
+                new AvlTree.MapLeafNode<>(60, "60");
+        AvlTree.MapLeafNode<Integer, String> n85 =
+                new AvlTree.MapLeafNode<>(85, "85");
+
+        // Rechter oberer Teil
+        AvlTree.MapNode<Integer, String> n90 =
+                new AvlTree.MapNode<>(n85, 90, "90", null);
+
+        AvlTree.MapNode<Integer, String> n80 =
+                new AvlTree.MapNode<>(n60, 80, "80", n90);
+
+        // Linker Teilbaum von 50
+        AvlTree.MapNode<Integer, String> n30 =
+                new AvlTree.MapNode<>(n20, 30, "30", n40);
+
+        // Wurzel
+        AvlTree.MapNode<Integer, String> root =
+                new AvlTree.MapNode<>(n30, 50, "50", n80);
+
+        // Vorbedingungen: find() sollte alle Werte zurückgeben
+        assertEquals("20", root.find(20).value());
+        assertEquals("30", root.find(30).value());
+        assertEquals("40", root.find(40).value());
+        assertEquals("50", root.find(50).value());
+        assertEquals("60", root.find(60).value());
+        assertEquals("80", root.find(80).value());
+        assertEquals("85", root.find(85).value());
+        assertEquals("90", root.find(90).value());
+
+        // Optional: hier könntest du deine AVL-Invariantenprüfung auf 'root' anwenden
+        // validateAvlInvariants(root);
+
+        // Aktion: delete(50) auf root ausführen
+        AvlTree.NodeBuilder<Integer, String> builder = root.delete(50);
+
+        // delete() kann:
+        // - null liefern, falls nichts zu tun war (soll hier nicht passieren),
+        // - oder einen NodeBuilder, der den neuen Wurzelknoten baut.
+        assertNotNull(builder, "delete(50) sollte eine Strukturänderung bewirken");
+
+        AvlTree.AbstractNode<Integer, String> newRoot = builder.build();
+        assertNotNull(newRoot);
+
+        // 50 muss verschwunden sein
+        assertNull(newRoot.find(50));
+
+        // Andere Keys müssen noch vorhanden sein
+        assertEquals("20", newRoot.find(20).value());
+        assertEquals("30", newRoot.find(30).value());
+        assertEquals("40", newRoot.find(40).value());
+        assertEquals("60", newRoot.find(60).value());
+        assertEquals("80", newRoot.find(80).value());
+        assertEquals("85", newRoot.find(85).value());
+        assertEquals("90", newRoot.find(90).value());
+
+        AvlTreeValidator.checkNode(newRoot, null, null);
+        // Optional: jetzt erneut deine AVL-Invariantenprüfung auf newRoot
+        // validateAvlInvariants(newRoot);
+    }
+
+    @Test
+    void deleteOnNodeWithTwoChildrenTriggersRebalanceInRightSubtree_RRCaseCandidate() {
+        /*
+         * Baum:
+         *
+         *              50
+         *            /    \
+         *          30      80
+         *         /  \    /  \
+         *       20   40  70   90
+         *               / \
+         *              60  75
+         *
+         * - 50 hat zwei Kinder -> delete(50) verwendet deleteMinNew() im rechten Teilbaum (Wurzel 80).
+         * - Minimum im rechten Teilbaum von 50 ist 60 (unter 70).
+         * - 70 hat zwei Kinder 60 und 75; 80 hat links=70, rechts=90.
+         *   Das Entfernen des Minimums im Teilbaum 70 verändert dessen Höhe und kann im Aufstieg an 80
+         *   ein right-heavy-Szenario erzeugen, in dem dein AbstractNodeBuilderRightHeavy.build()
+         *   in den RR-Zweig (rotateLeftNew(newRightA)) geht.
+         *
+         * Du kannst:
+         * - vor und nach delete(50) deine AVL-Invarianten prüfen,
+         * - in deleteMinNew / AbstractNodeBuilderRightHeavy.build() / rotateLeftNew(...) Breakpoints setzen,
+         *   um zu sehen, dass hier die Rotation stattfindet.
+         */
+
+        // Blätter im linken Teilbaum
+        AvlTree.MapLeafNode<Integer, String> n10 =
+                new AvlTree.MapLeafNode<>(10, "10");
+
+        AvlTree.MapNode<Integer, String> n20 =
+                new AvlTree.MapNode<>(n10,20, "20", null);
+
+        AvlTree.MapLeafNode<Integer, String> n40 =
+                new AvlTree.MapLeafNode<>(40, "40");
+
+        AvlTree.MapNode<Integer, String> n30 =
+                new AvlTree.MapNode<>(n20, 30, "30", n40);
+
+        // Rechter Teilbaum:
+        // 70 mit Kindern 60 und 75
+        AvlTree.MapLeafNode<Integer, String> n60 =
+                new AvlTree.MapLeafNode<>(60, "60");
+
+        AvlTree.MapLeafNode<Integer, String> n77 =
+                new AvlTree.MapLeafNode<>(77, "77");
+
+        AvlTree.MapNode<Integer, String> n75 =
+                new AvlTree.MapNode<>(null,75, "75", n77);
+
+        AvlTree.MapNode<Integer, String> n70 =
+                new AvlTree.MapNode<>(n60, 70, "70", n75);
+
+        AvlTree.MapLeafNode<Integer, String> n100 =
+                new AvlTree.MapLeafNode<>(100, "100");
+
+        AvlTree.MapNode<Integer, String> n90 =
+                new AvlTree.MapNode<>(null, 90, "90", n100);
+
+        AvlTree.MapNode<Integer, String> n80 =
+                new AvlTree.MapNode<>(n70, 80, "80", n90);
+
+        // Wurzel 50
+        AvlTree.MapNode<Integer, String> root =
+                new AvlTree.MapNode<>(n30, 50, "50", n80);
+
+        // Vorbedingungen: Suchbaumeigenschaft und Erreichbarkeit
+        AvlTreeValidator.checkNode(root, null, null);
+
+        // Optional: hier deine AVL-Invariantenprüfung auf root
+        // validateAvlInvariants(root);
+
+        // Aktion: delete(50)
+        AvlTree.NodeBuilder<Integer, String> builder = root.delete(50);
+        assertNotNull(builder, "delete(50) sollte eine Änderung bewirken");
+
+        AvlTree.AbstractNode<Integer, String> newRoot = builder.build();
+        assertNotNull(newRoot);
+
+        // 50 muss verschwunden sein
+        assertNull(newRoot.find(50));
+
+        // Andere Keys müssen noch vorhanden sein
+        AvlTreeValidator.checkNode(newRoot, null, null);
+
+        // Optional: AVL-Invarianten nachher prüfen
+        // validateAvlInvariants(newRoot);
+    }
+
 
 }
