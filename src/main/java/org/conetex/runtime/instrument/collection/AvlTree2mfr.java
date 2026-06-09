@@ -33,10 +33,10 @@ public final class AvlTree2mfr {
 
         private Thread lockOwner;
         private int lockDepth;
-        private K key;
-        private V value;
-        private Node<K, V> left;
-        private Node<K, V> right;
+        private final K key;
+        private volatile V value;
+        private volatile Node<K, V> left;
+        private volatile Node<K, V> right;
         private int height = 1;
 
         private Node(K key, V value) {
@@ -135,8 +135,8 @@ public final class AvlTree2mfr {
                 }
                 leftUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
                 synchronized (this) {
-                    if(this.left == null) {
-                        this.left = this.left.rebalance();
+                    if(this.left != null) {
+                        //this.left = this.left.rebalance();
                     }
                 }
             } else {
@@ -151,8 +151,8 @@ public final class AvlTree2mfr {
                 }
                 rightUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
                 synchronized (this) {
-                    if(this.right == null) {
-                        this.right = this.right.rebalance();
+                    if(this.right != null) {
+                        //this.right = this.right.rebalance();
                     }
                 }
             }
@@ -163,7 +163,7 @@ public final class AvlTree2mfr {
             int thisBalance = this.balanceLocked();
             if (thisBalance > 1) {
                 // left heavy
-                if (this.right != null && this.right.balanceLocked() < 0) {
+                if (this.left != null && this.left.balanceLocked() < 0) {
                     // left right heavy
                     return this.rotateLeftRight();
                 }
@@ -173,7 +173,7 @@ public final class AvlTree2mfr {
             }
             else if (thisBalance < -1) {
                 // right heavy
-                if (this.left != null && this.left.balanceLocked() > 0) {
+                if (this.right != null && this.right.balanceLocked() > 0) {
                     // right left heavy
                     return this.rotateRightLeft();
                 }
@@ -185,14 +185,14 @@ public final class AvlTree2mfr {
         }
 
         /**
-         * Left rotation returns the new root
+         * Left rotation returns the new root r
          *
          * <pre>
          *     this                 r
          *     /  \               /  \
-         *         r     ==>   this
+         *    x    r     ==>   this   y
          *        / \          /  \
-         *      rl                 rl
+         *      rl   y        x    rl
          * </pre>
          */
         public synchronized Node<K, V> rotateLeft(){
@@ -210,14 +210,14 @@ public final class AvlTree2mfr {
         }
 
         /**
-         * Right rotation returns the new root
+         * Right rotation returns the new root l
          *
          * <pre>
          *         this                l
-         *         /  \              /  \
-         *        l          ==>        this
+         *         /  \               / \
+         *        l    y     ==>     x  this
          *       / \                    /  \
-         *          lr                lr
+         *      x   lr                lr    y
          * </pre>
          */
         public synchronized Node<K, V> rotateRight(){
@@ -330,7 +330,7 @@ public final class AvlTree2mfr {
         }
         return node.height();
     }
-
+/*
     private static <K extends Comparable<K>, V> void rebalancePath(Path<K, V> path) {
         for (PathEntry<K, V> current = path.head; current != null; current = current.next) {
             rebalanceAt(current.node);
@@ -416,7 +416,7 @@ public final class AvlTree2mfr {
             node.unlockNode();
         }
     }
-
+*/
 
 
     /**
@@ -429,8 +429,8 @@ public final class AvlTree2mfr {
      *         / \            /         \
      *        B   C          A           B
      * </pre>
-     */
-    private static <K extends Comparable<K>, V> void rotateLeftLocked(Node<K, V> upper, Node<K, V> lowerRight) {
+
+    private static <K extends Comparable<K>, V> void xrotateLeftLocked(Node<K, V> upper, Node<K, V> lowerRight) {
         if (upper.right != lowerRight) {
             return;
         }
@@ -453,11 +453,11 @@ public final class AvlTree2mfr {
 
         lowerRight.recalculateHeightLocked();
         upper.recalculateHeightLocked();
-    }
+    }*/
 
     /**
      * Right rotation without replacing the subtree root object.
-     */
+
     private static <K extends Comparable<K>, V> void rotateRightLocked(Node<K, V> upper, Node<K, V> lowerLeft) {
         if (upper.left != lowerLeft) {
             return;
@@ -481,7 +481,7 @@ public final class AvlTree2mfr {
 
         lowerLeft.recalculateHeightLocked();
         upper.recalculateHeightLocked();
-    }
+    }*/
 
     static abstract class AbstractTree<K extends Comparable<K>, V> {
 
@@ -513,7 +513,7 @@ public final class AvlTree2mfr {
 //            Path<K, V> path = new Path<>();
             this.root.insert(keyToInsert, valueFactory, valueUpdate);
             synchronized (this) {
-                this.root = this.root.rebalance();
+//                this.root = this.root.rebalance();
             }
 //            synchronized (this.rotationLock) {
 //                rebalancePath(path);
