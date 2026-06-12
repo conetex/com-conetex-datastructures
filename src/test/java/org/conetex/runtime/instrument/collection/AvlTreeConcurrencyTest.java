@@ -11,77 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 public class AvlTreeConcurrencyTest {
 
     @Test
-    void concurrentStress() throws Exception {
-        // braucht so um die 14-16 sec ohne delete
-
-        AvlTree2mfr.Set<Integer> tree = new AvlTree2mfr.Set<>();
-        int numThreads = 64;
-        int operationsPerThread = 1_000_000;
-
-        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(numThreads);
-        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(numThreads);
-
-        // Eine Thread-sichere Liste, um eventuelle Exceptions aus den Threads aufzufangen
-        List<Throwable> exceptions = java.util.Collections.synchronizedList(new ArrayList<>());
-
-        // START DES DAUERFEUERS
-        for (int i = 0; i < numThreads; i++) {
-            executor.submit(() -> {
-                try {
-                    for (int j = 0; j < operationsPerThread; j++) {
-                        // WICHTIG: Wir nutzen eine extrem kleine Range (0-50)!
-                        // Dadurch zwingen wir die Threads, sich permanent um dieselben
-                        // Knoten zu streiten und massive Rotationen auszulösen.
-                        int val = java.util.concurrent.ThreadLocalRandom.current().nextInt(50);
-                        int op = java.util.concurrent.ThreadLocalRandom.current().nextInt(100);
-
-                        if (op < 40) {
-                            tree.insertIntoTree(val);       // 40% Inserts
-                        } else if (op < 80) {
-                            //tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
-                        } else {
-                            tree.findInTree(val);           // 20% Lock-Free Reads
-                        }
-                    }
-                } catch (Throwable t) {
-                    exceptions.add(t);
-                } finally {
-                    latch.countDown();
-                }
-            });
-        }
-
-        // Warten, bis alle Threads fertig sind (Timeout zur Sicherheit gegen Deadlocks)
-        boolean completed = latch.await(240, java.util.concurrent.TimeUnit.SECONDS);
-        executor.shutdown();
-
-        // 1. Crash-Check: Lief alles durch?
-        assertTrue(completed, "Der Test lief in einen Deadlock (Timeout überschritten)!");
-        if (!exceptions.isEmpty()) {
-            exceptions.get(0).printStackTrace();
-            fail("Es sind Exceptions in den Worker-Threads aufgetreten (z.B. NPEs oder ConcurrentModification). Siehe Konsole.");
-        }
-
-        // 2. Invarianten-Check: Ist der Suchbaum nach dem Chaos noch strukturell intakt?
-        // Wir nutzen hierfür den regulären Iterator, um zu prüfen, ob die Sortierung
-        // strictly ascending (streng aufsteigend) geblieben ist und keine Knoten "verloren" gingen.
-        Integer prev = null;
-        int count = 0;
-        for (Integer current : tree) {
-            if (prev != null) {
-                if (current <= prev) {
-                    System.err.println("BST-Invariante gebrochen! Der Baum ist nicht mehr korrekt sortiert. " + prev + " ist nicht kleiner als " + current);
-                }
-                assertTrue(current > prev, "BST-Invariante gebrochen! Der Baum ist nicht mehr korrekt sortiert. " + prev + " ist nicht kleiner als " + current);
-            }
-            prev = current;
-            count++;
-        }
-
-        System.out.println("Stress-Test erfolgreich! Überlebende Knoten im Baum: " + count);
-    }
-
-    @Test
     void concurrentMapSizeInvariants() throws InterruptedException {
 
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
@@ -92,6 +21,8 @@ public class AvlTreeConcurrencyTest {
         //int keysPerThread = 6400; // Jeder Thread bearbeitet 2000 Keys
         int numThreads = 128;
         int keysPerThread = 1000; // Jeder Thread bearbeitet 2000 Keys
+        //int numThreads = 4;
+        //int keysPerThread = 3200; // Jeder Thread bearbeitet 2000 Keys
 
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
 
@@ -130,11 +61,10 @@ public class AvlTreeConcurrencyTest {
             });
         }
 
-
-
         // Threads abwarten (Quiescence)
         executor.shutdown();
         boolean finished = executor.awaitTermination(360, TimeUnit.SECONDS);
+        System.out.println("concurrentMapSizeInvariants insert done");
         assertTrue(finished, "Der Map-Concurrency-Test lief in ein Timeout!");
 
         if(doneThreads.size() != numThreads){
@@ -169,12 +99,25 @@ public class AvlTreeConcurrencyTest {
 
         for(Integer key : benchmark){
             if(map.findInTree(key) == null){
-                System.err.println("missing " + key);
+                System.err.print("missing " + key);
+
+                if(aSet.contains(key)){
+                    System.err.print(" ... is aber da " + key + " ");
+
+                    for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                        if(current.key().equals(key)){
+                            System.err.print("... schau " + current.key() + " ");
+                            break;
+                        }
+                    }
+
+                }
+                System.err.println();
             };
         }
 
         // Kriterium 2: Ist der Baum trotz des Chaos sauber sortiert und balanciert?
-        //TODO easy: int height = map.validateTree();
+        int height = map.validateTree();
 
 
 //        assertEquals(expectedSize,avlMapSize, "Die Anzahl der überlebenden Knoten in der Map ist falsch!");
@@ -182,7 +125,7 @@ public class AvlTreeConcurrencyTest {
 //96000 != 190749 we are not like benchmark
         System.out.println("=== Map Concurrency Test bestanden ===");
         System.out.println("Überlebende Knoten: " + map.size());
-        //TODO easy:         System.out.println("Finale Baumhöhe:    " + height);
+        System.out.println("Finale Baumhöhe:    " + height);
     }
 
 
@@ -214,7 +157,7 @@ public class AvlTreeConcurrencyTest {
             }
             assertEquals(keys.length, count, "unexpected key count after rotation case");
 
-            //TODO easy: map.validateTree();
+            map.validateTree();
 
         }
     }
@@ -231,13 +174,14 @@ public class AvlTreeConcurrencyTest {
                 map.insertIntoTree(key, threadId + "-value-" + key);
             }
         }
+        System.out.println("sequentialRoundRobinInsertKeepsAllKeys insert done");
 
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "round-robin insert lost or duplicated keys");
         for (int key = 0; key < expectedSize; key++) {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
-        //TODO easy: map.validateTree();
+        map.validateTree();
     }
 
     @Test
@@ -265,6 +209,8 @@ public class AvlTreeConcurrencyTest {
         assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 insert test timed out");
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
+        System.out.println("concurrentMapInsertKeepsAllKeys insert done");
+
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
@@ -272,7 +218,7 @@ public class AvlTreeConcurrencyTest {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
 
-        //TODO easy: map.validateTree();
+        map.validateTree();
 
     }
 
@@ -305,6 +251,7 @@ public class AvlTreeConcurrencyTest {
                     doneThreads.add(id);
                 }
                 catch (Throwable failure) {
+                    System.err.println(failure.getMessage());
                     failures.add(failure);
                 }
             });
@@ -312,13 +259,17 @@ public class AvlTreeConcurrencyTest {
 
         executor.shutdown();
         assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 trap test timed out");
+
+        System.out.println("concurrentMapInsertNeverUpdatesUniqueKeys insert done");
+
         assertTrue(failures.isEmpty(), () -> "unexpected update path during unique inserts: " + failures.get(0));
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
-        int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
-        //TODO easy: map.validateTree();
+        int expectedSize = numThreads * keysPerThread;
+       assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+
+        map.validateTree();
 
     }
 
@@ -354,6 +305,7 @@ public class AvlTreeConcurrencyTest {
                     doneThreads.add(id);
                 }
                 catch (Throwable failure) {
+                    System.err.println(failure.getMessage());
                     failures.add(failure);
                 }
             });
@@ -361,23 +313,107 @@ public class AvlTreeConcurrencyTest {
 
         executor.shutdown();
         assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 slow-factory trap test timed out");
+
+        System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
+
         assertTrue(failures.isEmpty(), () -> "unexpected failure during slow-factory unique inserts: " + failures.get(0));
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
+        System.err.println();
         for (int key = 0; key < expectedSize; key++) {
             if (map.findInTree(key) == null){
-                System.err.println("mfr missing " + key);
+                System.err.print("mfr missing " + key);
+                for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                    if(current.key().equals(key)){
+                        System.err.print("... aber da - schau " + current.key() + " ");
+                        break;
+                    }
+                }
+                System.err.println();
             }
         }
         for (int key = 0; key < expectedSize; key++) {
             assertNotNull(map.findInTree(key), "mfr missing " + key);
         }
 
-        //TODO easy: map.validateTree();
+        map.validateTree();
 
     }
-    
+
+    @Test
+    void concurrentStress() throws Exception {
+        // braucht so um die 14-16 sec ohne delete
+
+        AvlTree2mfr.Set<Integer> tree = new AvlTree2mfr.Set<>();
+        int numThreads = 64;
+        int operationsPerThread = 1_000_000;
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(numThreads);
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(numThreads);
+
+        // Eine Thread-sichere Liste, um eventuelle Exceptions aus den Threads aufzufangen
+        List<Throwable> exceptions = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        // START DES DAUERFEUERS
+        for (int i = 0; i < numThreads; i++) {
+            executor.submit(() -> {
+                try {
+                    for (int j = 0; j < operationsPerThread; j++) {
+                        // WICHTIG: Wir nutzen eine extrem kleine Range (0-50)!
+                        // Dadurch zwingen wir die Threads, sich permanent um dieselben
+                        // Knoten zu streiten und massive Rotationen auszulösen.
+                        int val = java.util.concurrent.ThreadLocalRandom.current().nextInt(50);
+                        int op = java.util.concurrent.ThreadLocalRandom.current().nextInt(100);
+
+                        if (op < 40) {
+                            tree.insertIntoTree(val);       // 40% Inserts
+                        } else if (op < 80) {
+                            //tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
+                        } else {
+                            tree.findInTree(val);           // 20% Lock-Free Reads
+                        }
+                    }
+                } catch (Throwable t) {
+                    exceptions.add(t);
+                    System.err.println(t.getMessage());
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        System.out.println("concurrentStress insert done");
+
+        // Warten, bis alle Threads fertig sind (Timeout zur Sicherheit gegen Deadlocks)
+        boolean completed = latch.await(240, java.util.concurrent.TimeUnit.SECONDS);
+        executor.shutdown();
+
+        // 1. Crash-Check: Lief alles durch?
+        assertTrue(completed, "Der Test lief in einen Deadlock (Timeout überschritten)!");
+        if (!exceptions.isEmpty()) {
+            exceptions.get(0).printStackTrace();
+            fail("Es sind Exceptions in den Worker-Threads aufgetreten (z.B. NPEs oder ConcurrentModification). Siehe Konsole.");
+        }
+
+        // 2. Invarianten-Check: Ist der Suchbaum nach dem Chaos noch strukturell intakt?
+        // Wir nutzen hierfür den regulären Iterator, um zu prüfen, ob die Sortierung
+        // strictly ascending (streng aufsteigend) geblieben ist und keine Knoten "verloren" gingen.
+        Integer prev = null;
+        int count = 0;
+        for (Integer current : tree) {
+            if (prev != null) {
+                if (current <= prev) {
+                    System.err.println("BST-Invariante gebrochen! Der Baum ist nicht mehr korrekt sortiert. " + prev + " ist nicht kleiner als " + current);
+                }
+                assertTrue(current > prev, "BST-Invariante gebrochen! Der Baum ist nicht mehr korrekt sortiert. " + prev + " ist nicht kleiner als " + current);
+            }
+            prev = current;
+            count++;
+        }
+
+        System.out.println("Stress-Test erfolgreich! Überlebende Knoten im Baum: " + count);
+    }
+
 }

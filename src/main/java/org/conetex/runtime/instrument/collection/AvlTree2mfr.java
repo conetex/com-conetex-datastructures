@@ -29,15 +29,16 @@ public final class AvlTree2mfr {
 
     private AvlTree2mfr() {}
 
-    private static final class Node<K extends Comparable<K>, V> implements Entry<K, V> {
+    private static final class Node<K extends Comparable<K>, V>  {
 
         private Thread lockOwner;
         private int lockDepth;
+
         private final K key;
         private volatile V value;
         private volatile Node<K, V> left;
         private volatile Node<K, V> right;
-        private int height = 1;
+        private volatile int height = 1;
 
         private Node(K key, V value) {
             this.key = key;
@@ -74,54 +75,60 @@ public final class AvlTree2mfr {
             }
         }
 
-        @Override
-        public K key() {
-            this.lockNode();
-            try {
-                return this.key;
-            }
-            finally {
-                this.unlockNode();
-            }
-        }
-
-        @Override
-        public V value() {
-            this.lockNode();
-            try {
-                return this.value;
-            }
-            finally {
-                this.unlockNode();
-            }
-        }
-
-        private int height() {
-            this.lockNode();
-            try {
-                return this.height;
-            }
-            finally {
-                this.unlockNode();
-            }
-        }
-
         private int balanceLocked() {
-            return heightOf(this.left) - heightOf(this.right);
+            synchronized (this) {
+                if(this.left == null) {
+                    if(this.right == null) {
+                        return 0;
+                    }
+                    synchronized (this.right) {
+                        return -this.right.height;
+                    }
+                }
+                synchronized (this.left) {
+                    if(this.right == null) {
+                        return this.left.height;
+                    }
+                    synchronized (this.right) {
+                        return this.left.height - this.right.height;
+                    }
+                }
+            }
         }
 
         private void recalculateHeightLocked() {
-            this.height = Math.max(heightOf(this.left), heightOf(this.right)) + 1;
+            synchronized (this) {
+                if(this.left == null) {
+                    if(this.right == null) {
+                        this.height = 1;
+                        return;
+                    }
+                    synchronized (this.right) {
+                        this.height = this.right.height + 1;
+                        return;
+                    }
+                }
+                synchronized (this.left) {
+                    if(this.right == null) {
+                        this.height = this.left.height + 1;
+                        return;
+                    }
+                    synchronized (this.right) {
+                        this.height = Math.max(this.left.height, this.right.height) + 1;
+                        return;
+                    }
+                }
+            }
         }
 
-        private void insert(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
-            Node<K, V> current = this;
-            int cmp = keyToInsert.compareTo(current.key);
+        private Path<K, V> insert(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
+            //Node<K, V> current = this;
+            int cmp = keyToInsert.compareTo(this.key);
             if (cmp == 0) {
                 synchronized (this) {
-                    current.value = valueUpdate.update(current.value);
+                    this.value = valueUpdate.update(this.value);
                 }
-                return;
+                return null;
             }
             if (cmp < 0) {
                 Node<K, V> leftUnlocked;
@@ -129,79 +136,187 @@ public final class AvlTree2mfr {
                     if (this.left == null) {
                         this.left = new Node<>(keyToInsert, valueFactory.create());
                         this.recalculateHeightLocked();
-                        return;
+                        Path<K, V> p = new Path<>(this.left);
+                        p.push(this);
+                        return p;
                     }
                     leftUnlocked = this.left;
                 }
-                leftUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                Path<K, V> p = leftUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                if (p == null) {
+                    return null;
+                }
+                p.push(this);
                 synchronized (this) {
                     if(this.left != null) {
-                        //this.left = this.left.rebalance();
+                        synchronized (this.left) {
+                            this.left = rebalance(this.left, this);
+                        }
                     }
                 }
+                return p;
             } else {
                 Node<K, V> rightUnlocked;
                 synchronized (this) {
                     if (this.right == null) {
                         this.right = new Node<>(keyToInsert, valueFactory.create());
                         this.recalculateHeightLocked();
-                        return;
+                        Path<K, V> p = new Path<>(this.right);
+                        p.push(this);
+                        return p;
                     }
                     rightUnlocked = this.right;
                 }
-                rightUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                Path<K, V> p = rightUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                if (p == null) {
+                    return null;
+                }
+                p.push(this);
                 synchronized (this) {
                     if(this.right != null) {
-                        //this.right = this.right.rebalance();
+                        synchronized (this.right) {
+                            this.right = rebalance(this.right, this);
+                        }
                     }
                 }
+                return p;
             }
         }
 
-        private synchronized Node<K, V> rebalance(){
-            this.recalculateHeightLocked();
-            int thisBalance = this.balanceLocked();
+        private static <K extends Comparable<K>, V> Node<K, V> rebalance(Node<K, V> thiz, Node<K, V> parent){
+            thiz.recalculateHeightLocked();
+            int thisBalance = thiz.balanceLocked();
             if (thisBalance > 1) {
                 // left heavy
-                if (this.left != null && this.left.balanceLocked() < 0) {
+                if (thiz.left != null && thiz.left.balanceLocked() < 0) {
                     // left right heavy
-                    return this.rotateLeftRight();
+                    return thiz;//.rotateLeftRight();
                 }
                 else{
-                    return this.rotateRight();
+                    return thiz.rotateRight(thisBalance, parent);
                 }
             }
             else if (thisBalance < -1) {
                 // right heavy
-                if (this.right != null && this.right.balanceLocked() > 0) {
+                if (thiz.right != null && thiz.right.balanceLocked() > 0) {
                     // right left heavy
-                    return this.rotateRightLeft();
+                    return thiz;//.rotateRightLeft();
                 }
                 else{
-                    return this.rotateLeft();
+                    return thiz.rotateLeft(thisBalance, parent);
                 }
             }
-            return this;
+            return thiz;
         }
 
         /**
          * Left rotation returns the new root r
          *
          * <pre>
-         *     this                 r
+         *     this 0               r 1
          *     /  \               /  \
-         *    x    r     ==>   this   y
+         *    x    r 1   ==>   this 0  y 2
          *        / \          /  \
-         *      rl   y        x    rl
+         *      rl   y 2      x    rl
          * </pre>
          */
-        public synchronized Node<K, V> rotateLeft(){
-            return this.right.rotateLeft(this);
+        public Node<K, V> rotateLeft(int assumedBalance, Node<K, V> parent){
+            synchronized (this) {
+                synchronized (this.right) {
+                    if(this.left != null){
+                        synchronized (this.left) {
+                            if (assumedBalance != this.balanceLocked()) {
+                                //return this;
+                            }
+                        }
+                    }
+                    if (assumedBalance != this.balanceLocked()) {
+                        //return this;
+                    }
+
+                        if (this.right.left == null) {
+                            //synchronized (this.right.left) {
+
+                            Node<K, V> r = this.right;
+
+                            if(r.key.compareTo(this.key) < 0){
+                                System.err.println("r < this");
+                            }
+                            //if(this.key.compareTo(r.left.key) > 0){
+                            //    System.err.println("this > rl");
+                            //}
+                            return this;/*
+                            this.right = r.left;
+                            r.left = this;
+                            this.recalculateHeightLocked();
+                            r.recalculateHeightLocked();
+                            return r;*/
+
+                            //}
+                        } else {
+                            synchronized (this.right.left) {
+
+                            Node<K, V> r = this.right;
+
+                                if(r.key.compareTo(this.key) < 0){
+                                    System.err.println("this > r");
+                                }
+                                if(this.key.compareTo(r.left.key) > 0){
+                                    System.err.println("this > rl");
+                                }
+
+                                if(r.left.key.compareTo(this.key) < 0){
+                                    System.out.println("r.left < this");
+                                    return this;
+                                }
+
+                                if(parent!=null){
+                                    if(parent.right == this){
+                                        if(r.key.compareTo(parent.key) < 0){
+                                            System.out.println("r < parent");
+                                            return this;
+                                        }
+                                    }
+                                    else if(parent.left == this){
+                                        if(r.key.compareTo(parent.key) > 0){
+                                            System.out.println("r > parent");
+                                            return this;
+                                        }
+                                    }
+                                    else {
+                                        System.err.println("parent does not point to this");
+                                        return this;
+                                    }
+                                }
+
+                                if(r.left.key.compareTo(this.key) < 0){
+                                    System.out.println("lr < this");
+                                    return this;
+                                }
+                                if(r.key.compareTo(this.key) < 0){
+                                    System.out.println("r < this");
+                                    return this;
+                                }
+
+
+                            this.right = r.left;
+                            r.left = this;
+                            this.recalculateHeightLocked();
+                            r.recalculateHeightLocked();
+                            return r;
+
+                            }
+                        }
+
+
+                }
+            }
+            // return this.right.rotateLeft(this);
         }
         private synchronized Node<K, V> rotateLeft(Node<K, V> parent){
             Node<K, V> r = parent.right;
             synchronized (r){
-                parent.right = r.left;
+                parent.right = parent.right.left;
                 this.left = parent;
                 parent.recalculateHeightLocked();
                 this.recalculateHeightLocked();
@@ -220,30 +335,125 @@ public final class AvlTree2mfr {
          *      x   lr                lr    y
          * </pre>
          */
-        public synchronized Node<K, V> rotateRight(){
-            return this.left.rotateRight(this);
+        public Node<K, V> rotateRight(int assumedBalance, Node<K, V> parent){
+            synchronized (this) {
+                synchronized (this.left) {
+                    if(this.right != null){
+                        synchronized (this.right) {
+                            if (assumedBalance != this.balanceLocked()) {
+                                //return this;
+                            }
+                        }
+                    }
+
+                        if (assumedBalance != this.balanceLocked()) {
+                            //return this;
+                        }
+                        if (this.left.right == null) {
+                            //synchronized (this.left.right) {
+
+                            Node<K, V> l = this.left;
+
+                            if(l.key.compareTo(this.key) > 0){
+                                System.err.println("l > this");
+                            }
+                            //if(this.key.compareTo(l.right.key) < 0){
+                            //    System.err.println("this < lr");
+                            //}
+                            return this;/*
+                            this.left = l.right;
+                            l.right = this;
+                            this.recalculateHeightLocked();
+                            l.recalculateHeightLocked();
+                            return l;*/
+
+                            //}
+                        } else {
+                            synchronized (this.left.right) {
+
+                            Node<K, V> l = this.left;
+
+                                if(l.key.compareTo(this.key) > 0){
+                                    System.err.println("l > this");
+                                }
+                                if(this.key.compareTo(l.right.key) < 0){
+                                    System.err.println("this < lr");
+                                }
+
+                                if(l.right.key.compareTo(this.key) > 0){
+                                    System.out.println("l.right > this");
+                                    return this;
+                                }
+
+                            if(parent!=null){
+                                if(parent.right == this){
+                                    if(l.key.compareTo(parent.key) < 0){
+                                        System.out.println("l < parent");
+                                        return this;
+                                    }
+                                }
+                                else if(parent.left == this){
+                                    if(l.key.compareTo(parent.key) > 0){
+                                        System.out.println("l > parent");
+                                        return this;
+                                    }
+
+                                }
+                                else {
+                                    System.err.println("parent does not point to this");
+                                    return this;
+                                }
+                            }
+
+                                if(l.right.key.compareTo(this.key) > 0){
+                                    System.out.println("lr > this");
+                                    return this;
+                                }
+                                if(l.key.compareTo(this.key) > 0){
+                                    System.out.println("l > this");
+                                    return this;
+                                }
+
+
+                            this.left = l.right;
+                            l.right = this;
+                            this.recalculateHeightLocked();
+                            l.recalculateHeightLocked();
+                            return l;
+
+                            }
+                        }
+
+                }
+            }
+            //return this.left.rotateRight(this);
         }
         private synchronized Node<K, V> rotateRight(Node<K, V> parent){
+            Node<K, V> l = parent.left;
             parent.left = this.right;
             this.right = parent;
             parent.recalculateHeightLocked();
             this.recalculateHeightLocked();
-            return this;
+            return l;
         }
 
         public synchronized Node<K, V> rotateRightLeft(){
-            this.right = this.right.rotateRight();
-            return this.rotateLeft();
+            this.right = this.right.rotateRight(0, null);
+            return this.rotateLeft(0, null);
         }
 
         public synchronized Node<K, V> rotateLeftRight(){
-            this.left = this.left.rotateLeft();
-            return this.rotateRight();
+            this.left = this.left.rotateLeft(0, null);
+            return this.rotateRight(0, null);
         }
 
     }
 
     private static final class Path<K extends Comparable<K>, V> {
+
+        private Path(Node<K, V> node){
+            this.head = new PathEntry<>(node, null);
+        }
 
         private PathEntry<K, V> head;
 
@@ -324,12 +534,7 @@ public final class AvlTree2mfr {
 
     }
 
-    private static int heightOf(Node<?, ?> node) {
-        if (node == null) {
-            return 0;
-        }
-        return node.height();
-    }
+
 /*
     private static <K extends Comparable<K>, V> void rebalancePath(Path<K, V> path) {
         for (PathEntry<K, V> current = path.head; current != null; current = current.next) {
@@ -513,7 +718,9 @@ public final class AvlTree2mfr {
 //            Path<K, V> path = new Path<>();
             this.root.insert(keyToInsert, valueFactory, valueUpdate);
             synchronized (this) {
-//                this.root = this.root.rebalance();
+                synchronized (this.root) {
+                    this.root = Node.rebalance(this.root, null);
+                }
             }
 //            synchronized (this.rotationLock) {
 //                rebalancePath(path);
