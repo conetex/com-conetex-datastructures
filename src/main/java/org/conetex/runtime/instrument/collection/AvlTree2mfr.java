@@ -1,5 +1,7 @@
 package org.conetex.runtime.instrument.collection;
 
+import java.util.function.Consumer;
+
 /**
  * Experimental AVL tree implementation that keeps node identities stable.
  *
@@ -12,7 +14,7 @@ package org.conetex.runtime.instrument.collection;
 public final class AvlTree2mfr {
 
     public interface ValueFactory<V> {
-        V create();
+        V create(String lr);
     }
 
     public interface ValueUpdate<V> {
@@ -23,26 +25,51 @@ public final class AvlTree2mfr {
         K key();
 
         V value();
+
+        Node<K, V> n();
     }
 
-    private record SnapshotEntry<K extends Comparable<K>, V>(K key, V value) implements Entry<K, V> {}
+    private record SnapshotEntry<K extends Comparable<K>, V>(K key, V value, Node<K, V> n) implements Entry<K, V> {}
 
     private AvlTree2mfr() {}
 
-    private static final class Node<K extends Comparable<K>, V>  {
+    static final class Node<K extends Comparable<K>, V>  {
 
         private Thread lockOwner;
         private int lockDepth;
 
-        private final K key;
-        private volatile V value;
-        private volatile Node<K, V> left;
-        private volatile Node<K, V> right;
+        final K key;
+        volatile V value;
+        volatile Node<K, V> left;
+        volatile Node<K, V> right;
         private volatile int height = 1;
 
-        private Node(K key, V value) {
+        public volatile String pathAtCtor = "";
+
+        private Node(K key, V value, String path) {
             this.key = key;
             this.value = value;
+            this.pathAtCtor = path;
+        }
+
+        private void validateNode() {
+
+            Node<K, V> left;
+            Node<K, V> right;
+            K key;
+
+            left = this.left;
+            right = this.right;
+            key = this.key;
+
+            if (left != null && key.compareTo(left.key) <= 0) {
+                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
+            }
+            if (right != null && key.compareTo(right.key) >= 0) {
+                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
+            }
+
+            return;
         }
 
         private synchronized void lockNode() {
@@ -121,8 +148,9 @@ public final class AvlTree2mfr {
             }
         }
 
-        private Path<K, V> insert(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
+        private Path<K, V> insert(String path, K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
             //Node<K, V> current = this;
+            path = path + this.key + ",";
             int cmp = keyToInsert.compareTo(this.key);
             if (cmp == 0) {
                 synchronized (this) {
@@ -131,18 +159,21 @@ public final class AvlTree2mfr {
                 return null;
             }
             if (cmp < 0) {
+                path = path + "l:";
                 Node<K, V> leftUnlocked;
-                synchronized (this) {
-                    if (this.left == null) {
-                        this.left = new Node<>(keyToInsert, valueFactory.create());
-                        this.recalculateHeightLocked();
-                        Path<K, V> p = new Path<>(this.left);
-                        p.push(this);
-                        return p;
+                //synchronized (parent) {
+                    synchronized (this) {
+                        if (this.left == null) {
+                            this.left = new Node<>(keyToInsert, valueFactory.create( this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")  ), path+keyToInsert+"N");
+                            this.recalculateHeightLocked();
+                            Path<K, V> p = new Path<>(this.left);
+                            p.push(this);
+                            return p;
+                        }
+                        leftUnlocked = this.left;
                     }
-                    leftUnlocked = this.left;
-                }
-                Path<K, V> p = leftUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                //}
+                Path<K, V> p = leftUnlocked.insert(path, keyToInsert, valueFactory, valueUpdate);
                 if (p == null) {
                     return null;
                 }
@@ -156,18 +187,21 @@ public final class AvlTree2mfr {
                 }
                 return p;
             } else {
+                path = path + "r:";
                 Node<K, V> rightUnlocked;
-                synchronized (this) {
-                    if (this.right == null) {
-                        this.right = new Node<>(keyToInsert, valueFactory.create());
-                        this.recalculateHeightLocked();
-                        Path<K, V> p = new Path<>(this.right);
-                        p.push(this);
-                        return p;
+                //synchronized (parent) {
+                    synchronized (this) {
+                        if (this.right == null) {
+                            this.right = new Node<>(keyToInsert, valueFactory.create( this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n") ), path+keyToInsert+"N");
+                            this.recalculateHeightLocked();
+                            Path<K, V> p = new Path<>(this.right);
+                            p.push(this);
+                            return p;
+                        }
+                        rightUnlocked = this.right;
                     }
-                    rightUnlocked = this.right;
-                }
-                Path<K, V> p = rightUnlocked.insert(keyToInsert, valueFactory, valueUpdate);
+                //}
+                Path<K, V> p = rightUnlocked.insert(path, keyToInsert, valueFactory, valueUpdate);
                 if (p == null) {
                     return null;
                 }
@@ -190,7 +224,7 @@ public final class AvlTree2mfr {
                 // left heavy
                 if (thiz.left != null && thiz.left.balanceLocked() < 0) {
                     // left right heavy
-                    return thiz;//.rotateLeftRight();
+                    return thiz;//thiz.rotateLeft(thisBalance, parent);//.rotateLeftRight();
                 }
                 else{
                     return thiz.rotateRight(thisBalance, parent);
@@ -200,10 +234,10 @@ public final class AvlTree2mfr {
                 // right heavy
                 if (thiz.right != null && thiz.right.balanceLocked() > 0) {
                     // right left heavy
-                    return thiz;//.rotateRightLeft();
+                    return thiz;//thiz.rotateRight(thisBalance, parent);//.rotateRightLeft();
                 }
                 else{
-                    return thiz.rotateLeft(thisBalance, parent);
+                    return thiz;//.rotateLeft(thisBalance, parent);
                 }
             }
             return thiz;
@@ -256,7 +290,12 @@ public final class AvlTree2mfr {
                         } else {
                             synchronized (this.right.left) {
 
+
                             Node<K, V> r = this.right;
+
+                                r.validateNode();
+                                this.validateNode();
+
 
                                 if(r.key.compareTo(this.key) < 0){
                                     System.err.println("this > r");
@@ -298,11 +337,16 @@ public final class AvlTree2mfr {
                                     return this;
                                 }
 
-
-                            this.right = r.left;
+                                Node<K, V> rl = r.left;
+                            //this.right = r.left;
                             r.left = this;
+                                this.right = rl;
                             this.recalculateHeightLocked();
                             r.recalculateHeightLocked();
+
+                                r.validateNode();
+                                this.validateNode();
+
                             return r;
 
                             }
@@ -373,6 +417,9 @@ public final class AvlTree2mfr {
 
                             Node<K, V> l = this.left;
 
+                                l.validateNode();
+                                this.validateNode();
+
                                 if(l.key.compareTo(this.key) > 0){
                                     System.err.println("l > this");
                                 }
@@ -414,11 +461,19 @@ public final class AvlTree2mfr {
                                     return this;
                                 }
 
+                                Node<K, V> lr = l.right;
 
-                            this.left = l.right;
+                            //this.left = l.right;
                             l.right = this;
+                                this.left = lr;
                             this.recalculateHeightLocked();
                             l.recalculateHeightLocked();
+
+                                l.validateNode();
+                                this.validateNode();
+
+                                java.util.concurrent.locks.LockSupport.parkNanos(500_000L);
+
                             return l;
 
                             }
@@ -716,12 +771,12 @@ public final class AvlTree2mfr {
 //            }
 
 //            Path<K, V> path = new Path<>();
-            this.root.insert(keyToInsert, valueFactory, valueUpdate);
-            synchronized (this) {
+            this.root.insert("S", keyToInsert, valueFactory, valueUpdate);
+            /*synchronized (this) {
                 synchronized (this.root) {
                     this.root = Node.rebalance(this.root, null);
                 }
-            }
+            }*/
 //            synchronized (this.rotationLock) {
 //                rebalancePath(path);
 //            }
@@ -751,11 +806,11 @@ public final class AvlTree2mfr {
 
         EntryChain<K, V> snapshotEntries() {
             EntryChain<K, V> entries = new EntryChain<>();
-            inOrder(this.root, entries);
+            inOrder("x", this.root, entries);
             return entries;
         }
 
-        private void inOrder(Node<K, V> node, EntryChain<K, V> entries) {
+        private void inOrder(String leftRight, Node<K, V> node, EntryChain<K, V> entries) {
             if (node == null) {
                 return;
             }
@@ -775,14 +830,31 @@ public final class AvlTree2mfr {
                 node.unlockNode();
             }
 
-            inOrder(left, entries);
-            entries.add(new SnapshotEntry<>(key, value));
-            inOrder(right, entries);
+            inOrder("l", left, entries);
+            entries.add(new SnapshotEntry<>(key, value, node));
+            inOrder("r", right, entries);
+        }
+
+        static <K extends Comparable<K>, V> Node<K, V> inOrder(Node<K, V> node, K stopAtKey, Consumer<Node<K, V>> consumer) {
+            if (node == null) {
+                return null;
+            }
+            if( node.key.equals(stopAtKey) ){
+                consumer.accept(node);
+                return node;
+            }
+            Node<K, V> re = inOrder(node.left, stopAtKey, consumer);
+            if(re != null){
+                return re;
+            }
+            return inOrder(node.right, stopAtKey, consumer);
         }
 
         int validateTree() {
             return validateNode(this.root, null, null);
         }
+
+
 
         private int validateNode(Node<K, V> node, K min, K max) {
             if (node == null) {
@@ -802,6 +874,13 @@ public final class AvlTree2mfr {
             }
             finally {
                 node.unlockNode();
+            }
+
+            if (left != null && key.compareTo(left.key) <= 0) {
+                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
+            }
+            if (right != null && key.compareTo(right.key) >= 0) {
+                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
             }
 
             if (min != null && key.compareTo(min) <= 0) {
@@ -837,12 +916,12 @@ public final class AvlTree2mfr {
         public Set() {}
 
         public void insertIntoTree(K keyToInsert) {
-            super.insert(keyToInsert, () -> keyToInsert, existing -> existing);
+            super.insert(keyToInsert, (lr) -> keyToInsert, existing -> existing);
         }
 
         @Override
         Node<K, K> create(K keyToInsert, AvlTree2mfr.ValueFactory<K> valueFactory) {
-            return new Node<>(keyToInsert, valueFactory.create());
+            return new Node<>(keyToInsert, valueFactory.create("?"), "?");
         }
 
         @Override
@@ -874,7 +953,7 @@ public final class AvlTree2mfr {
         public Map() {}
 
         public void insertIntoTree(K keyToInsert, V valueToInsert) {
-            super.insert(keyToInsert, () -> valueToInsert, existing -> valueToInsert);
+            super.insert(keyToInsert, (lr) -> valueToInsert, existing -> valueToInsert);
         }
 
         public void insertIntoTree(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
@@ -883,7 +962,7 @@ public final class AvlTree2mfr {
 
         @Override
         Node<K, V> create(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory) {
-            return new Node<>(keyToInsert, valueFactory.create());
+            return new Node<>(keyToInsert, valueFactory.create("X" + keyToInsert + "X\n"), "Y");
         }
 
         @Override

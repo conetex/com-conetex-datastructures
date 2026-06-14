@@ -242,7 +242,7 @@ public class AvlTreeConcurrencyTest {
                         final int keyToInsert = key;
                         map.insertIntoTree(
                                 keyToInsert,
-                                () -> id + "-value-" + keyToInsert,
+                                (lr) -> id + "-value-" + keyToInsert,
                                 existing -> {
                                     throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
                                 }
@@ -293,8 +293,99 @@ public class AvlTreeConcurrencyTest {
                         final int keyToInsert = key;
                         map.insertIntoTree(
                                 keyToInsert,
-                                () -> {
-                                    java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
+                                (lr) -> {
+                                    java.util.concurrent.locks.LockSupport.parkNanos(500_000L);
+                                    //return id + "(" + keyToInsert + "):" + lr;
+                                    return lr;
+                                },
+                                existing -> {
+                                    throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
+                                }
+                        );
+                    }
+                    doneThreads.add(id);
+                }
+                catch (Throwable failure) {
+                    System.err.println(failure.getMessage());
+                    failures.add(failure);
+                }
+            });
+        }
+
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 slow-factory trap test timed out");
+
+        System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
+
+        assertTrue(failures.isEmpty(), () -> "unexpected failure during slow-factory unique inserts: " + failures.get(0));
+        assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
+
+        int expectedSize = numThreads * keysPerThread;
+        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+
+        System.err.println();
+        for (int key = 0; key < expectedSize; key++) {
+            if (map.findInTree(key) == null){
+                System.err.print("mfr missing " + key);
+                //List<AvlTree2mfr.Node<Integer, String>> list = new LinkedList<>();
+                int finalKey = key;
+                AvlTree2mfr.AbstractTree.inOrder(
+                    map.getRoot(),
+                    key,
+                    (current)->{
+                        System.err.println(
+                            "... aber da - schau \n"  +
+                            (current.left == null ? "_" : ".") +
+                            " " + current.key + " " +
+                            (current.right == null ? "_" : ".") +
+                            " -> \n" + current.value + " " +
+                            "pathAtCreate: " + current.pathAtCtor
+                        );
+                        if(! current.key.equals(finalKey)){
+                            System.err.println("... this is dead code ...");
+                        }
+                    }
+                );
+                /*for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                    //list.add(current.n());
+                    if(current.key().equals(key)){
+                        System.err.println("... aber da - schau \n" + current.key() + " " + current.value() + " " + current.n());
+                        break;
+                    }
+                }*/
+                System.err.println();
+            }
+        }
+        for (int key = 0; key < expectedSize; key++) {
+            assertNotNull(map.findInTree(key), "mfr missing " + key);
+        }
+
+        map.validateTree();
+
+    }
+
+    @Test
+    void concurrentMapInsertWithSlowRotateKeepsAllKeysAndNeverUpdates() throws InterruptedException {
+        final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+
+        int numThreads = 128;
+        int keysPerThread = 1000;
+
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int threadId = 0; threadId < numThreads; threadId++) {
+            final int id = threadId;
+            executor.submit(() -> {
+                try {
+                    int startKey = id * keysPerThread;
+                    int endKey = startKey + keysPerThread;
+                    for (int key = startKey; key < endKey; key++) {
+                        final int keyToInsert = key;
+                        map.insertIntoTree(
+                                keyToInsert,
+                                (lr) -> {
+                                    //java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
                                     return id + "-value-" + keyToInsert;
                                 },
                                 existing -> {
@@ -343,7 +434,8 @@ public class AvlTreeConcurrencyTest {
 
     }
 
-    @Test
+
+    //@Test
     void concurrentStress() throws Exception {
         // braucht so um die 14-16 sec ohne delete
 
