@@ -1,5 +1,6 @@
 package org.conetex.runtime.instrument.collection;
 
+import java.util.Stack;
 import java.util.function.Consumer;
 
 /**
@@ -72,7 +73,7 @@ public final class AvlTree2mfr {
             return;
         }
 
-        private synchronized void lockNode() {
+        private synchronized void xlockNode() {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
             while (this.lockOwner != null && this.lockOwner != current) {
@@ -90,7 +91,7 @@ public final class AvlTree2mfr {
             }
         }
 
-        private synchronized void unlockNode() {
+        private synchronized void xunlockNode() {
             Thread current = Thread.currentThread();
             if (this.lockOwner != current) {
                 throw new IllegalMonitorStateException("node is not locked by current thread");
@@ -102,53 +103,99 @@ public final class AvlTree2mfr {
             }
         }
 
-        private int balanceLocked() {
-            synchronized (this) {
+        private int xbalanceLocked() {
+            //synchronized (this) {
                 if(this.left == null) {
                     if(this.right == null) {
                         return 0;
                     }
-                    synchronized (this.right) {
+                    //synchronized (this.right) {
                         return -this.right.height;
-                    }
+                    //}
                 }
-                synchronized (this.left) {
+                //synchronized (this.left) {
                     if(this.right == null) {
                         return this.left.height;
                     }
-                    synchronized (this.right) {
+                    //synchronized (this.right) {
                         return this.left.height - this.right.height;
-                    }
-                }
-            }
+                    //}
+                //}
+            //}
         }
 
-        private void recalculateHeightLocked() {
-            synchronized (this) {
+        private int balanceNEW() {
+            //synchronized (this) {
+            if(this.left == null) {
+                if(this.right == null) {
+                    return 0;
+                }
+                //synchronized (this.right) {
+                return -this.right.height;
+                //}
+            }
+            //synchronized (this.left) {
+            if(this.right == null) {
+                return this.left.height;
+            }
+            //synchronized (this.right) {
+            return this.left.height - this.right.height;
+            //}
+            //}
+            //}
+        }
+
+        private void recalculateHeightNEW() {
+            //synchronized (this) {
+            if(this.left == null) {
+                if(this.right == null) {
+                    this.height = 1;
+                    return;
+                }
+                //synchronized (this.right) {
+                this.height = this.right.height + 1;
+                return;
+                //}
+            }
+            //synchronized (this.left) {
+            if(this.right == null) {
+                this.height = this.left.height + 1;
+                return;
+            }
+            //synchronized (this.right) {
+            this.height = Math.max(this.left.height, this.right.height) + 1;
+            return;
+            //}
+            //}
+            //}
+        }
+
+        private void xrecalculateHeightLocked() {
+            //synchronized (this) {
                 if(this.left == null) {
                     if(this.right == null) {
                         this.height = 1;
                         return;
                     }
-                    synchronized (this.right) {
+                    //synchronized (this.right) {
                         this.height = this.right.height + 1;
                         return;
-                    }
+                    //}
                 }
-                synchronized (this.left) {
+                //synchronized (this.left) {
                     if(this.right == null) {
                         this.height = this.left.height + 1;
                         return;
                     }
-                    synchronized (this.right) {
+                    //synchronized (this.right) {
                         this.height = Math.max(this.left.height, this.right.height) + 1;
                         return;
-                    }
-                }
-            }
+                    //}
+                //}
+            //}
         }
 
-        private Path<K, V> insert(String path, K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
+        private Path<K, V> xinsert(String path, K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
             //Node<K, V> current = this;
             path = path + this.key + ",";
             int cmp = keyToInsert.compareTo(this.key);
@@ -165,7 +212,7 @@ public final class AvlTree2mfr {
                     synchronized (this) {
                         if (this.left == null) {
                             this.left = new Node<>(keyToInsert, valueFactory.create( this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")  ), path+keyToInsert+"N");
-                            this.recalculateHeightLocked();
+                            this.xrecalculateHeightLocked();
                             Path<K, V> p = new Path<>(this.left);
                             p.push(this);
                             return p;
@@ -173,7 +220,7 @@ public final class AvlTree2mfr {
                         leftUnlocked = this.left;
                     }
                 //}
-                Path<K, V> p = leftUnlocked.insert(path, keyToInsert, valueFactory, valueUpdate);
+                Path<K, V> p = leftUnlocked.xinsert(path, keyToInsert, valueFactory, valueUpdate);
                 if (p == null) {
                     return null;
                 }
@@ -181,7 +228,7 @@ public final class AvlTree2mfr {
                 synchronized (this) {
                     if(this.left != null) {
                         synchronized (this.left) {
-                            this.left = rebalance(this.left, this);
+                            this.left = xrebalance(this.left, this);
                         }
                     }
                 }
@@ -193,7 +240,7 @@ public final class AvlTree2mfr {
                     synchronized (this) {
                         if (this.right == null) {
                             this.right = new Node<>(keyToInsert, valueFactory.create( this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n") ), path+keyToInsert+"N");
-                            this.recalculateHeightLocked();
+                            this.xrecalculateHeightLocked();
                             Path<K, V> p = new Path<>(this.right);
                             p.push(this);
                             return p;
@@ -201,7 +248,7 @@ public final class AvlTree2mfr {
                         rightUnlocked = this.right;
                     }
                 //}
-                Path<K, V> p = rightUnlocked.insert(path, keyToInsert, valueFactory, valueUpdate);
+                Path<K, V> p = rightUnlocked.xinsert(path, keyToInsert, valueFactory, valueUpdate);
                 if (p == null) {
                     return null;
                 }
@@ -209,7 +256,7 @@ public final class AvlTree2mfr {
                 synchronized (this) {
                     if(this.right != null) {
                         synchronized (this.right) {
-                            this.right = rebalance(this.right, this);
+                            this.right = xrebalance(this.right, this);
                         }
                     }
                 }
@@ -217,22 +264,67 @@ public final class AvlTree2mfr {
             }
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rebalance(Node<K, V> thiz, Node<K, V> parent){
-            thiz.recalculateHeightLocked();
-            int thisBalance = thiz.balanceLocked();
+        private void insertRecursiveNEW(String path, final Object parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            path = path + this.key + ",";
+            int cmp = keyToInsert.compareTo(this.key);
+
+            if (cmp == 0) {
+                synchronized (parent) {
+                    synchronized (this) {
+                        this.value = valueUpdate.update(this.value);
+                        return;
+                    }
+                }
+            }
+            Node<K, V> childNode;
+            if (cmp < 0) {
+                synchronized (parent) {
+                    synchronized (this) {
+                        if (this.left == null) {
+                            this.left = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
+                            this.recalculateHeightNEW();
+                            Node.rebalanceLeftSTATIC(this);
+                            return;
+                        }
+                        childNode = this.left;
+                    }
+                }
+                childNode.insertRecursiveNEW(path, this, keyToInsert, valueFactory, valueUpdate);
+                Node.rebalanceLeftSTATIC(this);
+            } else {
+                synchronized (parent) {
+                    synchronized (this) {
+                        if (this.right == null) {
+                            this.right = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
+                            this.recalculateHeightNEW();
+                            Node.rebalanceRightSTATIC(this);
+                            return;
+                        }
+                        childNode = this.right;
+                    }
+                }
+                childNode.insertRecursiveNEW(path, this, keyToInsert, valueFactory, valueUpdate);
+                Node.rebalanceRightSTATIC(this);
+            }
+
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> xrebalance(Node<K, V> thiz, Node<K, V> parent){
+            thiz.xrecalculateHeightLocked();
+            int thisBalance = thiz.xbalanceLocked();
             if (thisBalance > 1) {
                 // left heavy
-                if (thiz.left != null && thiz.left.balanceLocked() < 0) {
+                if (thiz.left != null && thiz.left.xbalanceLocked() < 0) {
                     // left right heavy
                     return thiz;//thiz.rotateLeft(thisBalance, parent);//.rotateLeftRight();
                 }
                 else{
-                    return thiz.rotateRight(thisBalance, parent);
+                    return thiz.xrotateRight(thisBalance, parent);
                 }
             }
             else if (thisBalance < -1) {
                 // right heavy
-                if (thiz.right != null && thiz.right.balanceLocked() > 0) {
+                if (thiz.right != null && thiz.right.xbalanceLocked() > 0) {
                     // right left heavy
                     return thiz;//thiz.rotateRight(thisBalance, parent);//.rotateRightLeft();
                 }
@@ -243,28 +335,152 @@ public final class AvlTree2mfr {
             return thiz;
         }
 
+        private static <K extends Comparable<K>, V> void rebalanceRootSTATIC(AbstractTree<K, V> parent){
+            synchronized (parent) {
+                if (parent.root == null) {
+                    return;
+                }
+                synchronized (parent.root) {
+                    parent.root = rebalanceSTATIC(parent.root);
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> void rebalanceLeftSTATIC(Node<K, V> parent){
+            synchronized (parent) {
+                if (parent.left == null) {
+                    return;
+                }
+                synchronized (parent.left) {
+                    parent.left = rebalanceSTATIC(parent.left);
+                    parent.recalculateHeightNEW();
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> void rebalanceRightSTATIC(Node<K, V> parent){
+            synchronized (parent) {
+                if (parent.right == null) {
+                    return;
+                }
+                synchronized (parent.right) {
+                    parent.right = rebalanceSTATIC(parent.right);
+                    parent.recalculateHeightNEW();
+                }
+            }
+        }
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceSTATIC(Node<K, V> thiz){
+            int thisBalance = thiz.balanceNEW();
+            if (thisBalance > 1) {
+                // left heavy
+                synchronized (thiz.left) {
+                    if (thiz.balanceNEW() > 1) {
+                        if (thiz.left.balanceNEW() < 0) {
+                            if (thiz.left.right == null) {
+                                System.out.println("why is this?");
+                            }
+                            // left right heavy
+                            /*synchronized (thiz.left.right) {
+                                // rotate leftRight
+                                Node<K, V> re = thiz.left.right;
+                                rotateLeftNEW(thiz.left);
+                                thiz.left = re;
+                                rotateRightNEW(thiz);
+                                return re;
+                            }*/
+                        } else {
+                            Node<K, V> re = thiz.left;
+                            rotateRightNEW(thiz);
+                            return re;
+                        }
+                    }
+                    return thiz;
+                }
+            } else if (thisBalance < -1) {
+                // right heavy
+                synchronized (thiz.right) {
+                    if (thiz.balanceNEW() < -1) {
+                        if (thiz.right.balanceNEW() > 0) {
+                            if (thiz.right.left == null) {
+                                System.out.println("why is this?");
+                            }
+                            // right left heavy
+                            /*synchronized (thiz.right.left) {
+                                // rotate rightLeft
+                                Node<K, V> re = thiz.right.left;
+                                rotateRightNEW(thiz.right);
+                                thiz.right = re;
+                                rotateLeftNEW(thiz);
+                                return re;
+                            }*/
+                        } else {
+                            Node<K, V> re = thiz.right;
+                            rotateLeftNEW(thiz);
+                            return re;
+                        }
+                    }
+                    return thiz;
+                }
+            }
+            return thiz;
+
+        }
+
+
+
         /**
          * Left rotation returns the new root r
          *
          * <pre>
-         *     this 0               r 1
-         *     /  \               /  \
-         *    x    r 1   ==>   this 0  y 2
-         *        / \          /  \
-         *      rl   y 2      x    rl
+         *     this                r
+         *     /  \              /  \
+         *    x    r    ==>   this   y
+         *        / \         /  \
+         *      rl   y       x    rl
          * </pre>
          */
-        public Node<K, V> rotateLeft(int assumedBalance, Node<K, V> parent){
+        public static <K extends Comparable<K>, V> void rotateLeftNEW(Node<K, V> thiz){
+
+                Node<K, V> r = thiz.right;
+                thiz.right = r.left;
+                r.left = thiz;
+                thiz.recalculateHeightNEW();
+                r.recalculateHeightNEW();
+
+        }
+
+        /**
+         * Right rotation returns the new root l
+         *
+         * <pre>
+         *         this                l
+         *         /  \               / \
+         *        l    y     ==>     x  this
+         *       / \                    /  \
+         *      x   lr                lr    y
+         * </pre>
+         */
+        public static <K extends Comparable<K>, V> void rotateRightNEW( Node<K, V> thiz){
+
+            Node<K, V> l = thiz.left;
+            thiz.left = l.right;
+            l.right = thiz;
+            thiz.recalculateHeightNEW();
+            l.recalculateHeightNEW();
+
+        }
+
+        public Node<K, V> xrotateLeft(int assumedBalance, Node<K, V> parent){
             synchronized (this) {
                 synchronized (this.right) {
                     if(this.left != null){
                         synchronized (this.left) {
-                            if (assumedBalance != this.balanceLocked()) {
+                            if (assumedBalance != this.xbalanceLocked()) {
                                 //return this;
                             }
                         }
                     }
-                    if (assumedBalance != this.balanceLocked()) {
+                    if (assumedBalance != this.xbalanceLocked()) {
                         //return this;
                     }
 
@@ -341,8 +557,8 @@ public final class AvlTree2mfr {
                             //this.right = r.left;
                             r.left = this;
                                 this.right = rl;
-                            this.recalculateHeightLocked();
-                            r.recalculateHeightLocked();
+                            this.xrecalculateHeightLocked();
+                            r.xrecalculateHeightLocked();
 
                                 r.validateNode();
                                 this.validateNode();
@@ -357,40 +573,30 @@ public final class AvlTree2mfr {
             }
             // return this.right.rotateLeft(this);
         }
-        private synchronized Node<K, V> rotateLeft(Node<K, V> parent){
+        private synchronized Node<K, V> xrotateLeft(Node<K, V> parent){
             Node<K, V> r = parent.right;
             synchronized (r){
                 parent.right = parent.right.left;
                 this.left = parent;
-                parent.recalculateHeightLocked();
-                this.recalculateHeightLocked();
+                parent.xrecalculateHeightLocked();
+                this.xrecalculateHeightLocked();
             }
             return r;
         }
 
-        /**
-         * Right rotation returns the new root l
-         *
-         * <pre>
-         *         this                l
-         *         /  \               / \
-         *        l    y     ==>     x  this
-         *       / \                    /  \
-         *      x   lr                lr    y
-         * </pre>
-         */
-        public Node<K, V> rotateRight(int assumedBalance, Node<K, V> parent){
+
+        public Node<K, V> xrotateRight(int assumedBalance, Node<K, V> parent){
             synchronized (this) {
                 synchronized (this.left) {
                     if(this.right != null){
                         synchronized (this.right) {
-                            if (assumedBalance != this.balanceLocked()) {
+                            if (assumedBalance != this.xbalanceLocked()) {
                                 //return this;
                             }
                         }
                     }
 
-                        if (assumedBalance != this.balanceLocked()) {
+                        if (assumedBalance != this.xbalanceLocked()) {
                             //return this;
                         }
                         if (this.left.right == null) {
@@ -466,8 +672,8 @@ public final class AvlTree2mfr {
                             //this.left = l.right;
                             l.right = this;
                                 this.left = lr;
-                            this.recalculateHeightLocked();
-                            l.recalculateHeightLocked();
+                            this.xrecalculateHeightLocked();
+                            l.xrecalculateHeightLocked();
 
                                 l.validateNode();
                                 this.validateNode();
@@ -483,23 +689,23 @@ public final class AvlTree2mfr {
             }
             //return this.left.rotateRight(this);
         }
-        private synchronized Node<K, V> rotateRight(Node<K, V> parent){
+        private synchronized Node<K, V> xrotateRight(Node<K, V> parent){
             Node<K, V> l = parent.left;
             parent.left = this.right;
             this.right = parent;
-            parent.recalculateHeightLocked();
-            this.recalculateHeightLocked();
+            parent.xrecalculateHeightLocked();
+            this.xrecalculateHeightLocked();
             return l;
         }
 
-        public synchronized Node<K, V> rotateRightLeft(){
-            this.right = this.right.rotateRight(0, null);
-            return this.rotateLeft(0, null);
+        public synchronized Node<K, V> xrotateRightLeft(){
+            this.right = this.right.xrotateRight(0, null);
+            return this.xrotateLeft(0, null);
         }
 
-        public synchronized Node<K, V> rotateLeftRight(){
-            this.left = this.left.rotateLeft(0, null);
-            return this.rotateRight(0, null);
+        public synchronized Node<K, V> xrotateLeftRight(){
+            this.left = this.left.xrotateLeft(0, null);
+            return this.xrotateRight(0, null);
         }
 
     }
@@ -743,6 +949,16 @@ public final class AvlTree2mfr {
         upper.recalculateHeightLocked();
     }*/
 
+    @FunctionalInterface
+    interface TreeOperation<K extends Comparable<K>, V> {
+        void execute(AbstractTree<K, V> tree, Node<K, V> root);
+    }
+
+    @FunctionalInterface
+    interface Operation {
+        void execute();
+    }
+
     static abstract class AbstractTree<K extends Comparable<K>, V> {
 
         private final Object rotationLock = new Object();
@@ -752,9 +968,19 @@ public final class AvlTree2mfr {
             return this.root;
         }
 
+        synchronized void executeOperation(TreeOperation<K, V> operation) {
+            if (this.root != null) {
+                operation.execute(this, this.root);
+            }
+        }
+
+        synchronized void synchron(Operation operation) {
+            operation.execute();
+        }
+
         abstract Node<K, V> create(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory);
 
-        void insert(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
+        void insertOLD(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
             if (keyToInsert == null) {
                 return;
             }
@@ -771,7 +997,7 @@ public final class AvlTree2mfr {
 //            }
 
 //            Path<K, V> path = new Path<>();
-            this.root.insert("S", keyToInsert, valueFactory, valueUpdate);
+            this.root.xinsert("S", keyToInsert, valueFactory, valueUpdate);
             /*synchronized (this) {
                 synchronized (this.root) {
                     this.root = Node.rebalance(this.root, null);
@@ -782,6 +1008,100 @@ public final class AvlTree2mfr {
 //            }
         }
 
+        void insertNEW(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
+            if (keyToInsert == null) {
+                return;
+            }
+
+//            Node<K, V> rootSnapshot = this.root;
+//            if (rootSnapshot == null) {
+            synchronized (this) {
+                if (this.root == null) {
+                    this.root = this.create(keyToInsert, valueFactory);
+                    return;
+                }
+//                    rootSnapshot = this.root;
+            }
+//            }
+
+//            Path<K, V> path = new Path<>();
+//            insertStatic("S", this, this.root, keyToInsert, valueFactory, valueUpdate);
+
+            this.root.insertRecursiveNEW("S", this, keyToInsert, valueFactory, valueUpdate);
+            Node.rebalanceRootSTATIC(this);
+
+            /*synchronized (this) {
+                synchronized (this.root) {
+                    this.root = Node.rebalance(this.root, null);
+                }
+            }*/
+//            synchronized (this.rotationLock) {
+//                rebalancePath(path);
+//            }
+        }
+
+        static <K extends Comparable<K>, V> void insertStatic(String path, AbstractTree tree, Node<K,V> current, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            path = path + current.key + ",";
+            Path<K, V> p = new Path<>(null);
+
+            Stack<Node<K,V>> stack = new Stack<>();
+            Object parent = tree;
+            while(true){
+                int cmp = keyToInsert.compareTo(current.key);
+                synchronized (parent) {
+                    synchronized (current) {
+                        if (cmp == 0) {
+                            // insert here means update
+                            current.value = valueUpdate.update(current.value);
+                            break;
+                        }
+                        if (cmp < 0) {
+                            // insert left
+                            if (current.left == null) {
+                                current.left = new Node<>(keyToInsert, valueFactory.create(current.value + " " + keyToInsert + " Lof " + current.key + (current.right == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
+                                current.xrecalculateHeightLocked();
+                                p.push(current.left);
+                                break;
+                            }
+                            parent = current;
+                            current = current.left;
+                        } else {
+                            // insert right
+                            if (current.right == null) {
+                                current.right = new Node<>(keyToInsert, valueFactory.create(current.value + " " + keyToInsert + " Rof " + current.key + (current.left == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
+                                current.xrecalculateHeightLocked();
+                                p.push(current.right);
+                                break;
+                            }
+                            parent = current;
+                            current = current.right;
+                        }
+                        p.push(current);
+                        stack.push(current);
+                    }
+                }
+            }
+
+
+            while(! stack.isEmpty()){
+                Node<K,V> node2rebalance = stack.pop();
+                Node.rebalanceLeftSTATIC(node2rebalance);
+                Node.rebalanceRightSTATIC(node2rebalance);
+            }
+            Node.rebalanceRootSTATIC(tree);
+        }
+
+        /*static <K extends Comparable<K>, V> void insertStaticRecursive(String path, AbstractTree tree, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            if (tree.root == null) {
+                return;
+            }
+            tree.root.insertRecursiveNEW(path, tree, keyToInsert, valueFactory, valueUpdate);
+            Node.rebalanceRootSTATIC(tree);
+        }*/
+
+
+
+
         public V findInTree(K keyToFind) {
             if (keyToFind == null) {
                 return null;
@@ -789,7 +1109,7 @@ public final class AvlTree2mfr {
             Node<K, V> current = this.root;
             while (current != null) {
                 Node<K, V> locked = current;
-                locked.lockNode();
+                locked.xlockNode();
                 try {
                     int cmp = keyToFind.compareTo(locked.key);
                     if (cmp == 0) {
@@ -798,7 +1118,7 @@ public final class AvlTree2mfr {
                     current = cmp < 0 ? locked.left : locked.right;
                 }
                 finally {
-                    locked.unlockNode();
+                    locked.xunlockNode();
                 }
             }
             return null;
@@ -819,7 +1139,7 @@ public final class AvlTree2mfr {
             Node<K, V> right;
             K key;
             V value;
-            node.lockNode();
+            node.xlockNode();
             try {
                 left = node.left;
                 right = node.right;
@@ -827,7 +1147,7 @@ public final class AvlTree2mfr {
                 value = node.value;
             }
             finally {
-                node.unlockNode();
+                node.xunlockNode();
             }
 
             inOrder("l", left, entries);
@@ -865,7 +1185,7 @@ public final class AvlTree2mfr {
             Node<K, V> right;
             K key;
             int storedHeight;
-            node.lockNode();
+            node.xlockNode();
             try {
                 left = node.left;
                 right = node.right;
@@ -873,7 +1193,7 @@ public final class AvlTree2mfr {
                 storedHeight = node.height;
             }
             finally {
-                node.unlockNode();
+                node.xunlockNode();
             }
 
             if (left != null && key.compareTo(left.key) <= 0) {
@@ -916,7 +1236,7 @@ public final class AvlTree2mfr {
         public Set() {}
 
         public void insertIntoTree(K keyToInsert) {
-            super.insert(keyToInsert, (lr) -> keyToInsert, existing -> existing);
+            super.insertNEW(keyToInsert, (lr) -> keyToInsert, existing -> existing);
         }
 
         @Override
@@ -953,11 +1273,11 @@ public final class AvlTree2mfr {
         public Map() {}
 
         public void insertIntoTree(K keyToInsert, V valueToInsert) {
-            super.insert(keyToInsert, (lr) -> valueToInsert, existing -> valueToInsert);
+            super.insertNEW(keyToInsert, (lr) -> valueToInsert, existing -> valueToInsert);
         }
 
         public void insertIntoTree(K keyToInsert, AvlTree2mfr.ValueFactory<V> valueFactory, AvlTree2mfr.ValueUpdate<V> valueUpdate) {
-            super.insert(keyToInsert, valueFactory, valueUpdate);
+            super.insertNEW(keyToInsert, valueFactory, valueUpdate);
         }
 
         @Override
