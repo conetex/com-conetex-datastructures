@@ -264,18 +264,20 @@ public final class AvlTree2mfr {
             }
         }
 
-        private void insertRecursiveNEW(String path, final Object parent, Child<K,V> child, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-
-            Node<K,V> thiz;
-            synchronized (parent) {
-                thiz = child.get();
-                if(this != thiz){
-                    System.err.println("falsch abgebogen");
-                    thiz.insertRecursiveNEW(path, parent, child, keyToInsert, valueFactory, valueUpdate);
-                    return;
+        private static <K extends Comparable<K>, V> void insertRecursiveBNEW(String path, AbstractTree<K,V> t, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            Node<K, V> blocker = new Node<>(keyToInsert, valueFactory.create("???"), "???");
+            synchronized (blocker) {
+                Node<K, V> childNode;
+                synchronized (t) {
+                    childNode = t.root;
+                    t.root = blocker;
                 }
+                childNode.insertRecursiveNEW(path, t, blocker, () -> {
+                    t.root = childNode;
+                }, keyToInsert, valueFactory, valueUpdate);
             }
-
+        }
+        private void insertRecursiveNEW(String path, Object parent, Node<K,V> blocker, Child<K,V> child, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             path = path + this.key + ",";
             int cmp = keyToInsert.compareTo(this.key);
@@ -283,15 +285,18 @@ public final class AvlTree2mfr {
             if (cmp == 0) {
                 synchronized (parent) {
                     synchronized (this) {
+                        child.set();
                         this.value = valueUpdate.update(this.value);
                         return;
                     }
                 }
             }
+            Node<K, V> thiz = this;
             Node<K, V> childNode;
             if (cmp < 0) {
-                //synchronized (parent) {
+                synchronized (parent) {
                     synchronized (this) {
+                        child.set();
                         if (this.left == null) {
                             this.left = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
@@ -299,13 +304,15 @@ public final class AvlTree2mfr {
                             return;
                         }
                         childNode = this.left;
+                        this.left = blocker;
                     }
-                //}
-                childNode.insertRecursiveNEW(path, this, ()->this.left, keyToInsert, valueFactory, valueUpdate);
+                }
+                childNode.insertRecursiveNEW(path, this, blocker, ()->{thiz.left=childNode;}, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceLeftSTATIC(this);
             } else {
-                //synchronized (parent) {
+                synchronized (parent) {
                     synchronized (this) {
+                        child.set();
                         if (this.right == null) {
                             this.right = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
@@ -313,9 +320,10 @@ public final class AvlTree2mfr {
                             return;
                         }
                         childNode = this.right;
+                        this.right = blocker;
                     }
-                //}
-                childNode.insertRecursiveNEW(path, this, ()->this.right, keyToInsert, valueFactory, valueUpdate);
+                }
+                childNode.insertRecursiveNEW(path, this, blocker, ()->{thiz.right=childNode;}, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceRightSTATIC(this);
             }
 
@@ -973,7 +981,7 @@ public final class AvlTree2mfr {
 
     @FunctionalInterface
     interface Child<K extends Comparable<K>, V> {
-        Node<K, V> get();
+        void set();
     }
 
     static abstract class AbstractTree<K extends Comparable<K>, V> {
@@ -1044,7 +1052,8 @@ public final class AvlTree2mfr {
 //            Path<K, V> path = new Path<>();
 //            insertStatic("S", this, this.root, keyToInsert, valueFactory, valueUpdate);
 
-            this.root.insertRecursiveNEW("S", this, ()->this.root, keyToInsert, valueFactory, valueUpdate);
+            //this.root.insertRecursiveNEW("S", this, ()->{}, keyToInsert, valueFactory, valueUpdate);
+            Node.insertRecursiveBNEW("?", this, keyToInsert, valueFactory, valueUpdate);
             Node.rebalanceRootSTATIC(this);
 
             /*synchronized (this) {
