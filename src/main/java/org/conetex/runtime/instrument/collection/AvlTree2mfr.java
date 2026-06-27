@@ -34,7 +34,7 @@ public final class AvlTree2mfr {
 
     private AvlTree2mfr() {}
 
-    static final class Node<K extends Comparable<K>, V>  {
+    static class Node<K extends Comparable<K>, V>  {
 
         private Thread lockOwner;
         private int lockDepth;
@@ -47,10 +47,20 @@ public final class AvlTree2mfr {
 
         public volatile String pathAtCtor = "";
 
+        public volatile boolean blockerDone = false;
+
         private Node(K key, V value, String path) {
             this.key = key;
             this.value = value;
             this.pathAtCtor = path;
+        }
+
+        public boolean isBlocker(){
+            return false;
+        }
+
+        public synchronized void waitForMe() {
+            System.out.println("this should never be called");
         }
 
         private void validateNode() {
@@ -265,19 +275,52 @@ public final class AvlTree2mfr {
         }
 
         private static <K extends Comparable<K>, V> void insertRecursiveBNEW(String path, AbstractTree<K,V> t, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            Node<K, V> blocker = new Node<>(keyToInsert, valueFactory.create("???"), "???");
-            synchronized (blocker) {
-                Node<K, V> childNode;
-                synchronized (t) {
-                    childNode = t.root;
-                    t.root = blocker;
+            Node<K, V> blocker2 = new Node<K, V>(keyToInsert, valueFactory.create("???"), "???"){
+                public boolean isBlocker(){
+                    return true;
                 }
-                childNode.insertRecursiveNEW(path, t, blocker, () -> {
-                    t.root = childNode;
-                }, keyToInsert, valueFactory, valueUpdate);
+                public int insertRecursiveNEW(String path, Object parent, Node<K,V> blockerX, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+                    System.err.println("trap");
+                    return -1;
+                }
+                public synchronized void waitForMe() {
+                    while(!blockerDone){
+                        try {
+                            this.wait();
+                            System.out.println("aufgewacht root " + Thread.currentThread().getName());
+                        } catch (InterruptedException e) {
+                            throw new RuntimeException(e);
+                        }
+                        catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                    }
+                }
+            };
+
+            Node<K, V> childNode;
+            synchronized (t) {
+                System.out.println("should i wait " + Thread.currentThread().getName());
+                while (t.root.isBlocker() && !t.root.blockerDone) {
+                    System.out.println("i will wait " + Thread.currentThread().getName());
+                    t.root.waitForMe();
+                }
+                childNode = t.root;
+                t.root = blocker2;
             }
+            Node<K, V> finalChildNode = childNode;
+            childNode.insertRecursiveNEW(path, t, blocker2, () -> {
+                synchronized (blocker2) {
+                synchronized (t) {
+                    t.root = childNode;
+                    blocker2.blockerDone = true;
+                    blocker2.notifyAll();
+                }}
+            }, keyToInsert, valueFactory, valueUpdate);
+            Node.rebalanceRootSTATIC(t);
+
         }
-        private void insertRecursiveNEW(String path, Object parent, Node<K,V> blocker, Child<K,V> child, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEW(String path, Object parent, Node<K,V> blockerX, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             path = path + this.key + ",";
             int cmp = keyToInsert.compareTo(this.key);
@@ -285,46 +328,97 @@ public final class AvlTree2mfr {
             if (cmp == 0) {
                 synchronized (parent) {
                     synchronized (this) {
-                        child.set();
                         this.value = valueUpdate.update(this.value);
-                        return;
+                    }
+                    makeThisParentsChilds.execute();
+                    return 0;
+                }
+
+            }
+
+            Node<K, V> blocker2 = new Node<K, V>(keyToInsert, valueFactory.create("???"), "???"){
+                public boolean isBlocker(){
+                    return true;
+                }
+                public int insertRecursiveNEW(String path, Object parent, Node<K,V> blockerX, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+                    System.err.println("trap");
+                    return -1;
+                }
+                public synchronized void waitForMe() {
+                    while(!blockerDone){
+                        try {
+                            this.wait();
+                            System.out.println("aufgewacht " + Thread.currentThread().getName());
+                        } catch (InterruptedException e) {
+                            throw new RuntimeException(e);
+                        }catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
                     }
                 }
-            }
-            Node<K, V> thiz = this;
+            };
+
+            Node<K, V> nextParent = this;
             Node<K, V> childNode;
             if (cmp < 0) {
                 synchronized (parent) {
                     synchronized (this) {
-                        child.set();
                         if (this.left == null) {
                             this.left = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
                             Node.rebalanceLeftSTATIC(this);
-                            return;
+                            return 1;
+                        }
+                        System.out.println("s i wait " + Thread.currentThread().getName());
+                        while (this.left.isBlocker() && !this.left.blockerDone) {
+                            System.out.println("i wait " + Thread.currentThread().getName());
+                            this.left.waitForMe();
                         }
                         childNode = this.left;
-                        this.left = blocker;
+                        this.left = blocker2;
                     }
+                    makeThisParentsChilds.execute();
                 }
-                childNode.insertRecursiveNEW(path, this, blocker, ()->{thiz.left=childNode;}, keyToInsert, valueFactory, valueUpdate);
+                int re = childNode.insertRecursiveNEW(path, this, blocker2, ()->{
+                        synchronized (blocker2) {
+                        synchronized (this) {
+                            this.left = childNode;
+                            blocker2.blockerDone = true;
+                            System.out.println("hallo " + Thread.currentThread().getName());
+                            blocker2.notifyAll();
+                        }}
+                    }, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceLeftSTATIC(this);
+                return re;
             } else {
                 synchronized (parent) {
                     synchronized (this) {
-                        child.set();
                         if (this.right == null) {
                             this.right = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
                             Node.rebalanceRightSTATIC(this);
-                            return;
+                            return 1;
+                        }
+                        while (this.right.isBlocker() && !this.right.blockerDone) {
+                            this.right.waitForMe();
                         }
                         childNode = this.right;
-                        this.right = blocker;
+                        this.right = blocker2;
                     }
+                    makeThisParentsChilds.execute();
                 }
-                childNode.insertRecursiveNEW(path, this, blocker, ()->{thiz.right=childNode;}, keyToInsert, valueFactory, valueUpdate);
+                int re = childNode.insertRecursiveNEW(path, this, blocker2, ()->{
+                    synchronized (blocker2) {
+                        synchronized (this) {
+                            this.right = childNode;
+                            blocker2.blockerDone = true;
+                            System.out.println("hallo " + Thread.currentThread().getName());
+                            blocker2.notifyAll();
+                        }
+                    }
+                    }, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceRightSTATIC(this);
+                return re;
             }
 
         }
@@ -356,94 +450,155 @@ public final class AvlTree2mfr {
         }
 
         private static <K extends Comparable<K>, V> void rebalanceRootSTATIC(AbstractTree<K, V> parent){
-            synchronized (parent) {
-                if (parent.root == null) {
-                    return;
+            Node<K, V> blocker = null;
+            while (true) {
+                if(blocker != null) {
+                    blocker.waitForMe();
                 }
-                synchronized (parent.root) {
-                    parent.root = rebalanceSTATIC(parent.root);
+                synchronized (parent) {
+                    if (parent.root == null) {
+                        return;
+                    }
+                    if (parent.root.isBlocker()) {
+                        blocker = parent.root;
+                        continue;
+                    }
+                    synchronized (parent.root) {
+                        int re = rebalanceSTATIC(parent, parent.root, (child) -> {
+                            parent.root = child;
+                        });
+                        if(re < 0){
+                            continue;
+                        }
+                        break;
+                    }
                 }
             }
         }
 
         private static <K extends Comparable<K>, V> void rebalanceLeftSTATIC(Node<K, V> parent){
-            synchronized (parent) {
-                if (parent.left == null) {
-                    return;
+            Node<K, V> blocker = null;
+            while (true) {
+                if(blocker != null) {
+                    blocker.waitForMe();
                 }
-                synchronized (parent.left) {
-                    parent.left = rebalanceSTATIC(parent.left);
-                    parent.recalculateHeightNEW();
+                synchronized (parent) {
+                    if (parent.left == null) {
+                        return;
+                    }
+                    if (parent.left.isBlocker()) {
+                        blocker = parent.left;
+                        continue;
+                    }
+                    synchronized (parent.left) {
+                        int re =
+                        rebalanceSTATIC(parent, parent.left, (child) -> {
+                            parent.left = child;
+                        });
+                        if(re < 0){
+                            continue;
+                        }
+                        parent.recalculateHeightNEW();
+                        break;
+                    }
                 }
             }
         }
 
         private static <K extends Comparable<K>, V> void rebalanceRightSTATIC(Node<K, V> parent){
-            synchronized (parent) {
-                if (parent.right == null) {
-                    return;
+            Node<K, V> blocker = null;
+            while (true) {
+                if(blocker != null) {
+                    blocker.waitForMe();
                 }
-                synchronized (parent.right) {
-                    parent.right = rebalanceSTATIC(parent.right);
-                    parent.recalculateHeightNEW();
+                synchronized (parent) {
+                    if (parent.right == null) {
+                        return;
+                    }
+                    if (parent.right.isBlocker()) {
+                        blocker = parent.right;
+                        continue;
+                    }
+                    synchronized (parent.right) {
+                        if(
+                            rebalanceSTATIC(parent, parent.right, (child) -> {
+                                parent.right = child;
+                            }) < 0
+                        ){
+                            continue;
+                        }
+                        parent.recalculateHeightNEW();
+                        break;
+                    }
                 }
             }
         }
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceSTATIC(Node<K, V> thiz){
-            int thisBalance = thiz.balanceNEW();
-            if (thisBalance > 1) {
-                // left heavy
-                synchronized (thiz.left) {
-                    if (thiz.balanceNEW() > 1) {
-                        if (thiz.left.balanceNEW() < 0) {
-                            if (thiz.left.right == null) {
-                                System.out.println("why is this?");
-                            }
-                            // left right heavy
-                            /*synchronized (thiz.left.right) {
-                                // rotate leftRight
-                                Node<K, V> re = thiz.left.right;
-                                rotateLeftNEW(thiz.left);
-                                thiz.left = re;
-                                rotateRightNEW(thiz);
-                                return re;
-                            }*/
-                        } else {
-                            Node<K, V> re = thiz.left;
-                            rotateRightNEW(thiz);
-                            return re;
-                        }
-                    }
-                    return thiz;
-                }
-            } else if (thisBalance < -1) {
-                // right heavy
-                synchronized (thiz.right) {
-                    if (thiz.balanceNEW() < -1) {
-                        if (thiz.right.balanceNEW() > 0) {
-                            if (thiz.right.left == null) {
-                                System.out.println("why is this?");
-                            }
-                            // right left heavy
-                            /*synchronized (thiz.right.left) {
-                                // rotate rightLeft
-                                Node<K, V> re = thiz.right.left;
-                                rotateRightNEW(thiz.right);
-                                thiz.right = re;
-                                rotateLeftNEW(thiz);
-                                return re;
-                            }*/
-                        } else {
-                            Node<K, V> re = thiz.right;
-                            rotateLeftNEW(thiz);
-                            return re;
-                        }
-                    }
-                    return thiz;
-                }
-            }
-            return thiz;
 
+        private static <K extends Comparable<K>, V> int rebalanceSTATIC(Object parent, Node<K, V> thiz, Assigment<K, V> assigment) {
+            //while (true) {
+                    int thisBalance = thiz.balanceNEW();
+                    if (thisBalance > 1) {
+                        // left heavy
+                        if(thiz.left.isBlocker()){return -1;}
+                        synchronized (thiz.left) {
+                            if (thiz.balanceNEW() > 1) {
+                                if (thiz.left.balanceNEW() < 0) {
+                                    if (thiz.left.right == null) {
+                                        System.out.println("why is this?");
+                                    }
+                                    // left right heavy
+                                    if(thiz.left.right.isBlocker()){return -1;}
+                                    synchronized (thiz.left.right) {
+                                        // rotate leftRight
+                                        Node<K, V> re = thiz.left.right;
+                                        rotateLeftNEW(thiz.left);
+                                        thiz.left = re;
+                                        rotateRightNEW(thiz);
+                                        assigment.assign(re);
+                                        return 1;// re;
+                                    }
+                                } else {
+                                    Node<K, V> re = thiz.left;
+                                    rotateRightNEW(thiz);
+                                    assigment.assign(re);
+                                    return 1;// re;
+                                }
+                            }
+                            return 0;// thiz;
+                        }
+                    } else if (thisBalance < -1) {
+                        // right heavy
+                        if(thiz.right.isBlocker()){return -1;}
+                        synchronized (thiz.right) {
+                            if (thiz.balanceNEW() < -1) {
+                                if (thiz.right.balanceNEW() > 0) {
+                                    if (thiz.right.left == null) {
+                                        System.out.println("why is this?");
+                                    }
+                                    // right left heavy
+                                    if(thiz.right.left.isBlocker()){return -1;}
+                                    synchronized (thiz.right.left) {
+                                        // rotate rightLeft
+                                        Node<K, V> re = thiz.right.left;
+                                        rotateRightNEW(thiz.right);
+                                        thiz.right = re;
+                                        rotateLeftNEW(thiz);
+                                        assigment.assign(re);
+                                        return 1;// re;
+                                    }
+                                } else {
+                                    Node<K, V> re = thiz.right;
+                                    rotateLeftNEW(thiz);
+                                    assigment.assign(re);
+                                    return 1;// re;
+                                }
+                            }
+                            return 0;// thiz;
+                        }
+                    }
+                    return 0;// thiz;
+
+            //}
         }
 
 
@@ -977,6 +1132,11 @@ public final class AvlTree2mfr {
     @FunctionalInterface
     interface Operation {
         void execute();
+    }
+
+    @FunctionalInterface
+    interface Assigment <K extends Comparable<K>, V> {
+        void assign(Node<K, V> newNode);
     }
 
     @FunctionalInterface
