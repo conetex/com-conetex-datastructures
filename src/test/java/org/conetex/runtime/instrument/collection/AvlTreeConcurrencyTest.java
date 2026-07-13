@@ -366,6 +366,7 @@ public class AvlTreeConcurrencyTest {
 
     @Test
     void concurrentMapInsertWithSlowRotateKeepsAllKeysAndNeverUpdates() throws InterruptedException {
+        System.out.println("start");
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
         final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();

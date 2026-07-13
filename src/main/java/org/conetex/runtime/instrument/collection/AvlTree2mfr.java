@@ -275,6 +275,7 @@ public final class AvlTree2mfr {
         }
 
         private static <K extends Comparable<K>, V> void insertRecursiveBNEW(String path, AbstractTree<K,V> t, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
             Node<K, V> blocker2 = new Node<K, V>(keyToInsert, valueFactory.create("???"), "???"){
                 public boolean isBlocker(){
                     return true;
@@ -283,11 +284,16 @@ public final class AvlTree2mfr {
                     System.err.println("trap");
                     return -1;
                 }
+                private Thread me = Thread.currentThread();
                 public synchronized void waitForMe() {
+                    if(me == Thread.currentThread()){
+                        return;
+                    }
                     while(!blockerDone){
                         try {
+                            System.out.println(this + " einschlafe root " + Thread.currentThread().getName() + " me was " + me);
                             this.wait();
-                            System.out.println("aufgewacht root " + Thread.currentThread().getName());
+                            System.out.println(this + " aufgewacht root " + Thread.currentThread().getName() + " me was " + me);
                         } catch (InterruptedException e) {
                             throw new RuntimeException(e);
                         }
@@ -298,29 +304,33 @@ public final class AvlTree2mfr {
                 }
             };
 
+            /// /////////
+
+            System.out.println("s i wait " + Thread.currentThread().getName());
+            while (t.root.isBlocker() && !t.root.blockerDone) {
+                System.out.println("i wait " + Thread.currentThread().getName());
+                t.root.waitForMe();
+            }
             Node<K, V> childNode;
             synchronized (t) {
-                System.out.println("should i wait " + Thread.currentThread().getName());
-                while (t.root.isBlocker() && !t.root.blockerDone) {
-                    System.out.println("i will wait " + Thread.currentThread().getName());
-                    t.root.waitForMe();
-                }
                 childNode = t.root;
                 t.root = blocker2;
             }
-            Node<K, V> finalChildNode = childNode;
-            childNode.insertRecursiveNEW(path, t, blocker2, () -> {
+            int re = childNode.insertRecursiveNEW(path, t, blocker2, ()->{
                 synchronized (blocker2) {
-                synchronized (t) {
-                    t.root = childNode;
-                    blocker2.blockerDone = true;
-                    blocker2.notifyAll();
-                }}
+                    synchronized (t) {
+                        t.root = childNode;
+                        blocker2.blockerDone = true;
+                        System.out.println(blocker2 + " o hallo " + Thread.currentThread().getName());
+                        blocker2.notifyAll();
+                    }}
             }, keyToInsert, valueFactory, valueUpdate);
             Node.rebalanceRootSTATIC(t);
 
         }
         public int insertRecursiveNEW(String path, Object parent, Node<K,V> blockerX, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
+            System.out.println(parent + " - " + this + " | " + Thread.currentThread().getName());
 
             path = path + this.key + ",";
             int cmp = keyToInsert.compareTo(this.key);
@@ -344,14 +354,19 @@ public final class AvlTree2mfr {
                     System.err.println("trap");
                     return -1;
                 }
+                private Thread me = Thread.currentThread();
                 public synchronized void waitForMe() {
+                    if(me == Thread.currentThread()){
+                        return;
+                    }
                     while(!blockerDone){
                         try {
+                            System.out.println(this + " einschlafe node " + Thread.currentThread().getName() + " me was " + me);
                             this.wait();
-                            System.out.println("aufgewacht " + Thread.currentThread().getName());
+                            System.out.println(this + " aufgewacht node " + Thread.currentThread().getName() + " me was " + me);
                         } catch (InterruptedException e) {
                             throw new RuntimeException(e);
-                        }catch (Exception e) {
+                        } catch (Exception e) {
                             throw new RuntimeException(e);
                         }
                     }
@@ -362,18 +377,21 @@ public final class AvlTree2mfr {
             Node<K, V> childNode;
             if (cmp < 0) {
                 synchronized (parent) {
+                    System.out.println("1 i have monitor on helper " + parent + " - " + Thread.currentThread().getName());
                     synchronized (this) {
                         if (this.left == null) {
                             this.left = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Lof " + this.key + (this.right == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
                             Node.rebalanceLeftSTATIC(this);
+                            makeThisParentsChilds.execute();
                             return 1;
                         }
-                        System.out.println("s i wait " + Thread.currentThread().getName());
-                        while (this.left.isBlocker() && !this.left.blockerDone) {
-                            System.out.println("i wait " + Thread.currentThread().getName());
-                            this.left.waitForMe();
-                        }
+                    }
+                    while (this.left.isBlocker() && !this.left.blockerDone) {
+                        System.out.println("i wait " + Thread.currentThread().getName());
+                        this.left.waitForMe();
+                    }
+                    synchronized (this) {
                         childNode = this.left;
                         this.left = blocker2;
                     }
@@ -381,41 +399,47 @@ public final class AvlTree2mfr {
                 }
                 int re = childNode.insertRecursiveNEW(path, this, blocker2, ()->{
                         synchronized (blocker2) {
-                        synchronized (this) {
-                            this.left = childNode;
-                            blocker2.blockerDone = true;
-                            System.out.println("hallo " + Thread.currentThread().getName());
-                            blocker2.notifyAll();
-                        }}
+                            synchronized (this) {
+                                this.left = childNode;
+                                blocker2.blockerDone = true;
+                                System.out.println(blocker2 +  " l hallo " + Thread.currentThread().getName());
+                                blocker2.notifyAll();
+                            }
+                        }
                     }, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceLeftSTATIC(this);
                 return re;
             } else {
                 synchronized (parent) {
+                    System.out.println("2 i have monitor on helper " + parent + " - " + Thread.currentThread().getName());
                     synchronized (this) {
                         if (this.right == null) {
                             this.right = new Node<>(keyToInsert, valueFactory.create(this.value + " " + keyToInsert + " Rof " + this.key + (this.left == null ? " _ ,\n" : " . ,\n")), path + keyToInsert + "N");
                             this.recalculateHeightNEW();
                             Node.rebalanceRightSTATIC(this);
+                            makeThisParentsChilds.execute();
                             return 1;
                         }
-                        while (this.right.isBlocker() && !this.right.blockerDone) {
-                            this.right.waitForMe();
-                        }
+                    }
+                    while (this.right.isBlocker() && !this.right.blockerDone) {
+                        System.out.println("i wait r " + Thread.currentThread().getName());
+                        this.right.waitForMe();
+                    }
+                    synchronized (this) {
                         childNode = this.right;
                         this.right = blocker2;
                     }
                     makeThisParentsChilds.execute();
                 }
                 int re = childNode.insertRecursiveNEW(path, this, blocker2, ()->{
-                    synchronized (blocker2) {
-                        synchronized (this) {
-                            this.right = childNode;
-                            blocker2.blockerDone = true;
-                            System.out.println("hallo " + Thread.currentThread().getName());
-                            blocker2.notifyAll();
+                        synchronized (blocker2) {
+                            synchronized (this) {
+                                this.right = childNode;
+                                blocker2.blockerDone = true;
+                                System.out.println(blocker2 + " r hallo " + Thread.currentThread().getName());
+                                blocker2.notifyAll();
+                            }
                         }
-                    }
                     }, keyToInsert, valueFactory, valueUpdate);
                 Node.rebalanceRightSTATIC(this);
                 return re;
@@ -1214,7 +1238,7 @@ public final class AvlTree2mfr {
 
             //this.root.insertRecursiveNEW("S", this, ()->{}, keyToInsert, valueFactory, valueUpdate);
             Node.insertRecursiveBNEW("?", this, keyToInsert, valueFactory, valueUpdate);
-            Node.rebalanceRootSTATIC(this);
+            //Node.rebalanceRootSTATIC(this);
 
             /*synchronized (this) {
                 synchronized (this.root) {
