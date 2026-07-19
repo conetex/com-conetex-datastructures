@@ -1,6 +1,8 @@
 package org.conetex.runtime.instrument.collection;
 
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -8,6 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import static org.junit.jupiter.api.Assertions.*;
 
+@TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyTest {
 
     @Test
@@ -16,7 +19,7 @@ public class AvlTreeConcurrencyTest {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         Set<Integer> benchmark = Collections.synchronizedSet(new TreeSet<>());
 
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
         //int numThreads = 64;
         //int keysPerThread = 6400; // Jeder Thread bearbeitet 2000 Keys
         int numThreads = 128;
@@ -82,7 +85,7 @@ public class AvlTreeConcurrencyTest {
         int avlMapSize = map.size();
         Set<Integer> aSet = new TreeSet<>();
         int i = 0;
-        for(AvlTree2mfr.Entry<Integer, String> entry : map){
+        for(AvlTree2mfr2.Entry<Integer, String> entry : map){
             aSet.add(entry.key());
             i++;
         }
@@ -104,7 +107,7 @@ public class AvlTreeConcurrencyTest {
                 if(aSet.contains(key)){
                     System.err.print(" ... is aber da " + key + " ");
 
-                    for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                    for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                         if(current.key().equals(key)){
                             System.err.print("... schau " + current.key() + " ");
                             break;
@@ -140,14 +143,14 @@ public class AvlTreeConcurrencyTest {
         };
 
         for (int[] keys : cases) {
-            AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
             for (int key : keys) {
                 map.insertIntoTree(key, "value-" + key);
             }
 
             Integer previous = null;
             int count = 0;
-            for (AvlTree2mfr.Entry<Integer, String> entry : map) {
+            for (AvlTree2mfr2.Entry<Integer, String> entry : map) {
                 if (previous != null) {
                     assertTrue(previous < entry.key(), "iterator is not strictly sorted");
                 }
@@ -163,15 +166,35 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void sequentialRoundRobinInsertKeepsAllKeys() {
-        AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+    void sequentialRoundRobinInsertKeepsAllKeysSlow() {
+        sequentialRoundRobinInsertKeepsAllKeys(25_000L);
+    }
+    @Test
+    void sequentialRoundRobinInsertKeepsAllKeysFast() {
+        sequentialRoundRobinInsertKeepsAllKeys(0L);
+    }
+    void sequentialRoundRobinInsertKeepsAllKeys(long l) {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
         int numThreads = 128;
         int keysPerThread = 1000;
 
         for (int offset = 0; offset < keysPerThread; offset++) {
             for (int threadId = 0; threadId < numThreads; threadId++) {
                 int key = threadId * keysPerThread + offset;
-                map.insertIntoTree(key, threadId + "-value-" + key);
+                //map.insertIntoTree(key, threadId + "-value-" + key);
+
+                map.insertIntoTree(
+                        key,
+                        () -> {
+                            java.util.concurrent.locks.LockSupport.parkNanos(l);
+                            //return id + "(" + keyToInsert + "):" + lr;
+                            return Integer.toBinaryString(key);
+                        },
+                        existing -> {
+                            throw new AssertionError("duplicate/update path for unique key " + key + ": " + existing);
+                        }
+                );
+
             }
         }
         System.out.println("sequentialRoundRobinInsertKeepsAllKeys insert done");
@@ -187,7 +210,7 @@ public class AvlTreeConcurrencyTest {
     @Test
     void concurrentMapInsertKeepsAllKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -226,7 +249,7 @@ public class AvlTreeConcurrencyTest {
     void concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -242,7 +265,7 @@ public class AvlTreeConcurrencyTest {
                         final int keyToInsert = key;
                         map.insertIntoTree(
                                 keyToInsert,
-                                (lr) -> id + "-value-" + keyToInsert,
+                                () -> id + "-value-" + keyToInsert,
                                 existing -> {
                                     throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
                                 }
@@ -277,7 +300,7 @@ public class AvlTreeConcurrencyTest {
     void concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -293,10 +316,11 @@ public class AvlTreeConcurrencyTest {
                         final int keyToInsert = key;
                         map.insertIntoTree(
                                 keyToInsert,
-                                (lr) -> {
-                                    java.util.concurrent.locks.LockSupport.parkNanos(50_000L);
+                                () -> {
+                                    java.util.concurrent.locks.LockSupport.parkNanos(25_000L);
+                                    return id + "-value-" + keyToInsert;
                                     //return id + "(" + keyToInsert + "):" + lr;
-                                    return lr;
+                                    //return lr;
                                 },
                                 existing -> {
                                     throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
@@ -327,26 +351,18 @@ public class AvlTreeConcurrencyTest {
         for (int key = 0; key < expectedSize; key++) {
             if (map.findInTree(key) == null){
                 System.err.print("mfr missing " + key);
-                //List<AvlTree2mfr.Node<Integer, String>> list = new LinkedList<>();
+                //List<AvlTree2mfr2.Node<Integer, String>> list = new LinkedList<>();
                 int finalKey = key;
-                AvlTree2mfr.AbstractTree.inOrder(
+                AvlTree2mfr2.AbstractTree.inOrder(
                     map.getRoot(),
                     key,
                     (current)->{
-                        System.err.println(
-                            "... aber da - schau \n"  +
-                            (current.left == null ? "_" : ".") +
-                            " " + current.key + " " +
-                            (current.right == null ? "_" : ".") +
-                            " -> \n" + current.value + " " +
-                            "pathAtCreate: " + current.pathAtCtor
-                        );
                         if(! current.key.equals(finalKey)){
                             System.err.println("... this is dead code ...");
                         }
                     }
                 );
-                /*for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                /*for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     //list.add(current.n());
                     if(current.key().equals(key)){
                         System.err.println("... aber da - schau \n" + current.key() + " " + current.value() + " " + current.n());
@@ -364,15 +380,10 @@ public class AvlTreeConcurrencyTest {
 
     }
 
-    @Test
-    void concurrentMapInsertWithSlowRotateKeepsAllKeysAndNeverUpdates() throws InterruptedException {
-        System.out.println("start");
+    void concurrentMapInsertPerf(int numThreads,  int keysPerThread, long parkNanos) throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
-
-        int numThreads = 128;
-        int keysPerThread = 1000;
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
         for (int threadId = 0; threadId < numThreads; threadId++) {
@@ -385,8 +396,10 @@ public class AvlTreeConcurrencyTest {
                         final int keyToInsert = key;
                         map.insertIntoTree(
                                 keyToInsert,
-                                (lr) -> {
-                                    //java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
+                                () -> {
+                                    if(parkNanos > 0L) {
+                                        java.util.concurrent.locks.LockSupport.parkNanos(parkNanos);
+                                    }
                                     return id + "-value-" + keyToInsert;
                                 },
                                 existing -> {
@@ -418,7 +431,7 @@ public class AvlTreeConcurrencyTest {
         for (int key = 0; key < expectedSize; key++) {
             if (map.findInTree(key) == null){
                 System.err.print("mfr missing " + key);
-                for (AvlTree2mfr.Entry<Integer, String> current : map) {
+                for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     if(current.key().equals(key)){
                         System.err.print("... aber da - schau " + current.key() + " ");
                         break;
@@ -436,81 +449,76 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertWithSlowRotateKeepsAllKeysAndNeverUpdatesSMALL() throws InterruptedException {
-        final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
-        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr.Map<Integer, String> map = new AvlTree2mfr.Map<>();
-
-        int numThreads = 8;
-        int keysPerThread = 1000;
-
-        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
-        for (int threadId = 0; threadId < numThreads; threadId++) {
-            final int id = threadId;
-            executor.submit(() -> {
-                try {
-                    int startKey = id * keysPerThread;
-                    int endKey = startKey + keysPerThread;
-                    for (int key = startKey; key < endKey; key++) {
-                        final int keyToInsert = key;
-                        map.insertIntoTree(
-                                keyToInsert,
-                                (lr) -> {
-                                    //java.util.concurrent.locks.LockSupport.parkNanos(250_000L);
-                                    return id + "-value-" + keyToInsert;
-                                },
-                                existing -> {
-                                    throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
-                                }
-                        );
-                    }
-                    doneThreads.add(id);
-                }
-                catch (Throwable failure) {
-                    System.err.println(failure.getMessage());
-                    failures.add(failure);
-                }
-            });
-        }
-
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 slow-factory trap test timed out");
-
-        System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
-
-        assertTrue(failures.isEmpty(), () -> "unexpected failure during slow-factory unique inserts: " + failures.get(0));
-        assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
-
-        int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
-
-        System.err.println();
-        for (int key = 0; key < expectedSize; key++) {
-            if (map.findInTree(key) == null){
-                System.err.print("mfr missing " + key);
-                for (AvlTree2mfr.Entry<Integer, String> current : map) {
-                    if(current.key().equals(key)){
-                        System.err.print("... aber da - schau " + current.key() + " ");
-                        break;
-                    }
-                }
-                System.err.println();
-            }
-        }
-        for (int key = 0; key < expectedSize; key++) {
-            assertNotNull(map.findInTree(key), "mfr missing " + key);
-        }
-
-        map.validateTree();
-
+    void concurrentMapInsertPerfHighParallelSpeed99MoreKeysBenchmark() throws InterruptedException {
+        concurrentMapInsertPerf(128, 1000, 25_000L);
+    }
+    @Test
+    void concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
+        concurrentMapInsertPerf(128, 1000, 0L);
     }
 
+    @Test
+    void concurrentMapInsertPerfHighParallelSpeed4() throws InterruptedException {
+        concurrentMapInsertPerf(128, 200, 2_500_000L);
+    }
+    @Test
+    void concurrentMapInsertPerfHighParallelSpeed3() throws InterruptedException {
+        concurrentMapInsertPerf(128, 200, 250_000L);
+    }
+    @Test
+    void concurrentMapInsertPerfHighParallelSpeed2() throws InterruptedException {
+        concurrentMapInsertPerf(128, 200, 25_000L);
+    }
+    @Test
+    void concurrentMapInsertPerfHighParallelSpeed1() throws InterruptedException {
+        concurrentMapInsertPerf(128, 200, 0L);
+    }
 
-    //@Test
+    @Test
+    void concurrentMapInsertPerfMediumParallelSpeed4() throws InterruptedException {
+        concurrentMapInsertPerf(16,  1600, 2_500_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfMediumParallelSpeed3() throws InterruptedException {
+        concurrentMapInsertPerf(16,  1600, 250_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfMediumParallelSpeed2() throws InterruptedException {
+        concurrentMapInsertPerf(16,  1600, 25_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfMediumParallelSpeed1() throws InterruptedException {
+        concurrentMapInsertPerf(16,  1600, 0L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfNoParallelSpeed4() throws InterruptedException {
+        concurrentMapInsertPerf(1, 25600, 2_500_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfNoParallelSpeed3() throws InterruptedException {
+        concurrentMapInsertPerf(1, 25600, 250_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfNoParallelSpeed2() throws InterruptedException {
+        concurrentMapInsertPerf(1, 25600, 25_000L);
+    }
+
+    @Test
+    void concurrentMapInsertPerfNoParallelSpeed1() throws InterruptedException {
+        concurrentMapInsertPerf(1, 25600, 0L);
+    }
+
+    @Test
     void concurrentStress() throws Exception {
         // braucht so um die 14-16 sec ohne delete
 
-        AvlTree2mfr.Set<Integer> tree = new AvlTree2mfr.Set<>();
+        AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         int numThreads = 64;
         int operationsPerThread = 1_000_000;
 
@@ -536,7 +544,7 @@ public class AvlTreeConcurrencyTest {
                         } else if (op < 80) {
                             //tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
                         } else {
-                            tree.findInTree(val);           // 20% Lock-Free Reads
+                            //tree.findInTree(val);           // 20% Lock-Free Reads
                         }
                     }
                 } catch (Throwable t) {

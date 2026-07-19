@@ -1489,7 +1489,7 @@ public class AvlTree {
 
     }
 
-    private record LinkedListEntry<K extends Comparable<K>, V>(
+    record LinkedListEntry<K extends Comparable<K>, V>(
             AvlTree.AbstractNode<K, V> value,
             AvlTree.LinkedListEntry<K, V> next
     ) {}

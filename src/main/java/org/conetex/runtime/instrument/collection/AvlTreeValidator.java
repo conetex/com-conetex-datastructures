@@ -10,9 +10,9 @@ public class AvlTreeValidator {
     }
 
     /**
-     * Validiert eine AvlTree2.Map auf Sortierung und AVL-Balance.
+     * Validiert eine AvlTree2mfr2.Map auf Sortierung und AVL-Balance.
      */
-    public static <K extends Comparable<K>, V> int validateTree(AvlTree2.Map<K, V> map) {
+    public static <K extends Comparable<K>, V> int validateTree(AvlTree2mfr2.Map<K, V> map) {
         return map.validateTree();
     }
 
@@ -31,9 +31,9 @@ public class AvlTreeValidator {
     }
 
     /**
-     * Validiert ein AvlTree2.Set auf Sortierung und AVL-Balance.
+     * Validiert ein AvlTree2mfr2.Set auf Sortierung und AVL-Balance.
      */
-    public static <K extends Comparable<K>> int validateTree(AvlTree2.Set<K> set) {
+    public static <K extends Comparable<K>> int validateTree(AvlTree2mfr2.Set<K> set) {
         return set.validateTree();
     }
 
@@ -52,7 +52,7 @@ public class AvlTreeValidator {
         return count;
     }
 
-    public static <K extends Comparable<K>> int size(AvlTree2.Set<K> tree) {
+    public static <K extends Comparable<K>> int size(AvlTree2mfr2.Set<K> tree) {
         return tree.size();
     }
 
@@ -68,7 +68,7 @@ public class AvlTreeValidator {
         return count;
     }
 
-    public static <K extends Comparable<K>> int size(AvlTree2.Map<K, ?> tree) {
+    public static <K extends Comparable<K>> int size(AvlTree2mfr2.Map<K, ?> tree) {
         return tree.size();
     }
 
@@ -112,5 +112,43 @@ public class AvlTreeValidator {
 
         return calculatedHeight;
     }
+
+    /**
+     * Rekursive Hilfsmethode, die streng über den generischen Typ K typisiert ist.
+     */
+    static <K extends Comparable<K>, V> int checkNode(AvlTree2mfr2.Node<K, V> node, K min, K max) {
+        if (node == null) {
+            return 0;
+        }
+
+        K key = node.key();
+
+        // 1. Sortierung prüfen (Knoten müssen strikt zwischen min und max liegen)
+        if (min != null && key.compareTo(min) <= 0) {
+            throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
+        }
+        if (max != null && key.compareTo(max) >= 0) {
+            throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
+        }
+
+        // 2. Rekursion für linken und rechten Teilbaum
+        int leftHeight = checkNode(node.left, min, key);
+        int rightHeight = checkNode(node.right, key, max);
+
+        // 3. AVL-Balance-Invariante prüfen (|h_left - h_right| <= 1)
+        int diff = Math.abs(leftHeight - rightHeight);
+        if (diff > 1) {
+            throw new RuntimeException("AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
+        }
+
+        // 4. Sanity Check für die im Knoten gespeicherte Höhe (optional, aber extrem hilfreich)
+        int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+        if (calculatedHeight != node.height()) {
+            throw new RuntimeException("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + node.height());
+        }
+
+        return calculatedHeight;
+    }
+
 
 }
