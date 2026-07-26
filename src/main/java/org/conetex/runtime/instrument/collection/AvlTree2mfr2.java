@@ -80,10 +80,10 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        public synchronized void waitForMe() {
-            System.out.println("waiting for blocker " + this + " - " + Thread.currentThread());
+        public void waitForMe() {
+            //System.out.println("waiting for blocker " + this + " - " + Thread.currentThread());
             synchronized (this) {
-                System.out.println("waited for blocker " + this + " - " + Thread.currentThread());
+                //System.out.println("waited for blocker " + this + " - " + Thread.currentThread());
             }
         }
 
@@ -214,8 +214,15 @@ public final class AvlTree2mfr2 {
             //}
         }
 
+        private boolean recalculateHeightNEWre() {
+            int oldHeight = this.height;
+            this.recalculateHeightNEW();
+            return oldHeight == this.height;
+        }
+
         private void recalculateHeightNEW() {
             //synchronized (this) {
+            int oldHeight = this.height;
             if(this.left == null) {
                 if(this.right == null) {
                     this.height = 1;
@@ -273,6 +280,10 @@ public final class AvlTree2mfr2 {
                             childNode = this.left;
                             this.left = blocker;
                         }
+                        if(childNode == null){
+                            System.out.println("uups 2");
+                        }
+
                         Node<K, V> finalChildNode = childNode;
                         re = childNode.insertRecursiveNEW(blocker, () -> {
                             synchronized (this) {
@@ -280,9 +291,13 @@ public final class AvlTree2mfr2 {
                             }
                         }, keyToInsert, valueFactory, valueUpdate);
                     } while (re == -1);
-                    while( this.rebalanceLeft() == -1 ){
-                        // since we makeThisParentsChilds later this does not happen often
-                        System.out.println("try rebalanceLeft again " + Thread.currentThread());
+                    if (re > 0) {
+                        re = this.rebalanceLeft();
+                        while( re == -1 ){
+                            re = this.rebalanceLeft();
+                            // since we makeThisParentsChilds later this does not happen often
+                            //System.out.println("try rebalanceLeft again " + Thread.currentThread());
+                        }
                     }
                     makeThisParentsChilds.execute();
                     return re;
@@ -301,6 +316,10 @@ public final class AvlTree2mfr2 {
                             childNode = this.right;
                             this.right = blocker;
                         }
+                        if(childNode == null){
+                            System.out.println("uups 3");
+                        }
+
                         Node<K, V> finalChildNode = childNode;
                         re = childNode.insertRecursiveNEW(blocker, () -> {
                             synchronized (this) {
@@ -308,9 +327,13 @@ public final class AvlTree2mfr2 {
                             }
                         }, keyToInsert, valueFactory, valueUpdate);
                     } while (re == -1);
-                    while( this.rebalanceRight() == -1 ){
-                        // since we makeThisParentsChilds later this does not happen often
-                        System.out.println("try rebalanceRight again " + Thread.currentThread());
+                    if (re > 0) {
+                        re = this.rebalanceRight();
+                        while( re == -1 ){
+                            re = this.rebalanceRight();
+                            // since we makeThisParentsChilds later this does not happen often
+                            //System.out.println("try rebalanceRight again " + Thread.currentThread());
+                        }
                     }
                     makeThisParentsChilds.execute();
                     return re;
@@ -318,7 +341,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        Node<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> referenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin){
+        Node<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin){
             Node<K, V> childNode;
             Node<K, V> re;
             do {
@@ -333,7 +356,7 @@ public final class AvlTree2mfr2 {
                                 parentOfMin.recalculateHeightNEW();
                             }
                             // delete this node - successor not needed
-                            referenceToDeleted.assign( this );
+                            //referenceToDeleted.assign( this );
                             this.left = deleted.left;
                             unblockDeleted.execute();
                             this.right = deleted.right;
@@ -346,7 +369,7 @@ public final class AvlTree2mfr2 {
                             parentOfMin.recalculateHeightNEW();
                         }
                         // delete this node - successor is right
-                        referenceToDeleted.assign( this );
+                        //referenceToDeleted.assign( this );
                         this.left = deleted.left;
                         unblockDeleted.execute();
                         this.right = deleted.right;
@@ -368,7 +391,7 @@ public final class AvlTree2mfr2 {
                         },
                         unblockDeleted,
                         // replace deleted node by min operation
-                        referenceToDeleted,
+                        xreferenceToDeleted,
                         deleted,
                         // parent of min
                         this
@@ -378,7 +401,7 @@ public final class AvlTree2mfr2 {
 
             while( this.rebalanceLeft() == -1 ){
                 // since we makeThisParentsChilds later this does not happen often
-                System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
+                //System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
             }
 
             // perform unblock operation
@@ -387,7 +410,7 @@ public final class AvlTree2mfr2 {
             return re;
         }
 
-        Node<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockDeleted, Assigment<K, V> referenceToDeleted, Node<K, V> deleted){
+        Node<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted){
             Node<K, V> childNode;
             Node<K, V> re;
             do {
@@ -396,7 +419,7 @@ public final class AvlTree2mfr2 {
                     if (this.left == null) {
                         // this is min
                         // replace deleted by this node
-                        referenceToDeleted.assign( this );
+                        //referenceToDeleted.assign( this );
                         this.left = deleted.left; // we know: deleted.right == this. so do not assign anything to this.right
                         this.recalculateHeightNEW();
                         return this;
@@ -416,7 +439,7 @@ public final class AvlTree2mfr2 {
                         },
                         unblockDeleted,
                         // replace deleted node by min operation
-                        referenceToDeleted,
+                        xreferenceToDeleted,
                         deleted,
                         // parent of min
                         this
@@ -426,7 +449,7 @@ public final class AvlTree2mfr2 {
 
             while( this.rebalanceLeft() == -1 ){
                 // since we makeThisParentsChilds later this does not happen often
-                System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
+                //System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
             }
 
             // perform unblock operation
@@ -492,8 +515,10 @@ public final class AvlTree2mfr2 {
 
                     while( min.rebalanceRight() == -1 ){
                         // since we makeThisParentsChilds later this does not happen often
-                        System.out.println("try rebalanceRight delete min again " + Thread.currentThread());
+                        //System.out.println("try rebalanceRight delete min again " + Thread.currentThread());
                     }
+
+                    unblockParent.assign( min );
 
                     return -1;
                 }
@@ -510,6 +535,9 @@ public final class AvlTree2mfr2 {
                             childNode = this.left;
                             this.left = blocker;
                         }
+                        if(childNode == null){
+                            System.out.println("ooch 1");
+                        }
                         re = childNode.deleteRecursiveNEW(
                                 blocker,
                                 (theSuccessor) -> {
@@ -524,7 +552,7 @@ public final class AvlTree2mfr2 {
                     if(re == -1) {
                         while (this.rebalanceLeft() == -1) {
                             // since we makeThisParentsChilds later this does not happen often
-                            System.out.println("try rebalanceLeft delete again " + Thread.currentThread());
+                            //System.out.println("try rebalanceLeft delete again " + Thread.currentThread());
                         }
                     }
                     unblockParent.assign( this );
@@ -541,6 +569,10 @@ public final class AvlTree2mfr2 {
                             childNode = this.right;
                             this.right = blocker;
                         }
+                        if(childNode == null){
+                            System.out.println("ooch 2");
+                        }
+
                         re = childNode.deleteRecursiveNEW(
                                 blocker,
                                 (theSuccessor) -> {
@@ -555,7 +587,7 @@ public final class AvlTree2mfr2 {
                     if(re == -1) {
                         while (this.rebalanceRight() == -1) {
                             // since we makeThisParentsChilds later this does not happen often
-                            System.out.println("try rebalanceRight delete again " + Thread.currentThread());
+                            //System.out.println("try rebalanceRight delete again " + Thread.currentThread());
                         }
                     }
                     unblockParent.assign( this );
@@ -605,35 +637,39 @@ public final class AvlTree2mfr2 {
                 }
                 synchronized (this.left) {
                     int re = rebalanceSTATIC(
-                            this,
-                            this.left,
-                        (child) -> {
-                            this.left = child;
-                        }
+                                this,
+                                this.left,
+                                (child) -> {
+                                    this.left = child;
+                                }
                     );
-                    this.recalculateHeightNEW();
+                    if(re > 0 && recalculateHeightNEWre()) {
+                        return 0;
+                    }
                     return re;
                 }
             }
         }
 
-        private int rebalanceRight(){
+        private int rebalanceRight() {
             synchronized (this) {
                 if (this.right == null) {
                     return 0;
                 }
-                if(this.right instanceof NodeBlocker<K,V>){
+                if (this.right instanceof NodeBlocker<K, V>) {
                     return -1;
                 }
                 synchronized (this.right) {
-                   int re = rebalanceSTATIC(
-                           this,
-                           this.right,
-                        (child) -> {
-                            this.right = child;
-                        }
-                   );
-                    this.recalculateHeightNEW();
+                    int re = rebalanceSTATIC(
+                                this,
+                                this.right,
+                                (child) -> {
+                                    this.right = child;
+                                }
+                    );
+                    if (re > 0 && recalculateHeightNEWre()) {
+                        return 0;
+                    }
                     return re;
                 }
             }
@@ -1089,20 +1125,20 @@ public final class AvlTree2mfr2 {
             synchronized (blocker) {
                 int re;
                 Node<K, V> childNode;
-
-                    synchronized (this) {
-                        if (this.root == null) {
-                            this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
-                            //this.recalculateHeightNEW();
-                            this.rebalanceRoot();
-                            //makeThisParentsChilds.execute();
-                            return 1;
-                        }
-                    }
                     do {
                         synchronized (this) {
+                            if (this.root == null) {
+                                this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                                //this.recalculateHeightNEW();
+                                this.rebalanceRoot();
+                                //makeThisParentsChilds.execute();
+                                return 1;
+                            }
                             childNode = this.root;
                             this.root = blocker;
+                        }
+                        if(childNode == null){
+                            System.out.println("can not be. uups 1");
                         }
                         Node<K, V> finalChildNode = childNode;
                         re = childNode.insertRecursiveNEW(blocker, () -> {
@@ -1111,12 +1147,17 @@ public final class AvlTree2mfr2 {
                             }
                         }, keyToInsert, valueFactory, valueUpdate);
                     } while (re == -1);
-                    while( this.rebalanceRoot() == -1 ){
-                        System.out.println("try rebalanceRoot again " + Thread.currentThread());
+                    if (re > 0) {
+                        re = this.rebalanceRoot();
+                        while( re == -1 ){
+                            //System.out.println("try rebalanceRoot again " + Thread.currentThread());
+                            re = this.rebalanceRoot();
+                            // since we makeThisParentsChilds later this does not happen often
+                            //System.out.println("try rebalanceLeft again " + Thread.currentThread());
+                        }
                     }
                     //makeThisParentsChilds.execute();
                     return re;
-
             }
         }
 
@@ -1127,16 +1168,18 @@ public final class AvlTree2mfr2 {
             Node<K, V> childNode;
 
             synchronized (blocker) {
-                synchronized (this) {
-                    if (this.root == null) {
-                        return 0;
-                    }
-                }
                 do {
                     synchronized (this) {
+                        if (this.root == null) {
+                            return 0;
+                        }
                         childNode = this.root;
                         this.root = blocker;
                     }
+                    if(childNode == null){
+                        System.out.println("can not be. ooch 3");
+                    }
+
                     re = childNode.deleteRecursiveNEW(blocker, (theSuccessor) -> {
                         synchronized (this) {
                             this.root = theSuccessor;
@@ -1145,7 +1188,7 @@ public final class AvlTree2mfr2 {
                 } while (re == 1);
                 while( this.rebalanceRoot() == -1 ){
                     // since we makeThisParentsChilds later this does not happen often
-                    System.out.println("try rebalanceRight delete again " + Thread.currentThread());
+                    //System.out.println("try rebalanceRoot delete again " + Thread.currentThread());
                 }
                 //unblockParent.assign( this );
                 return re;
@@ -1202,25 +1245,29 @@ public final class AvlTree2mfr2 {
                 }
             }
             while (current != null) {
-                Node<K, V> locked = current;
-                synchronized (locked) {
-
-                    int cmp = keyToFind.compareTo(locked.key);
+                //Node<K, V> locked = current;
+                int cmp;
+                synchronized (current) {
+                    cmp = keyToFind.compareTo(current.key);
                     if (cmp == 0) {
-                        return locked.value;
+                        return current.value;
                     }
+                }
 
-                    if (cmp < 0) {
-                        current = locked.left;
-                        while (current instanceof NodeBlocker<K, V> blocker) {
-                            blocker.waitForMe();
-                            current = locked.left;
+                if (cmp < 0) {
+                    current = current.left;
+                    while (current instanceof NodeBlocker<K, V> blocker) {
+                        blocker.waitForMe();
+                        synchronized (current) {
+                            current = current.left;
                         }
-                    } else {
-                        current = locked.right;
-                        while (current instanceof NodeBlocker<K, V> blocker) {
-                            blocker.waitForMe();
-                            current = locked.right;
+                    }
+                } else {
+                    current = current.right;
+                    while (current instanceof NodeBlocker<K, V> blocker) {
+                        blocker.waitForMe();
+                        synchronized (current) {
+                            current = current.right;
                         }
                     }
                 }

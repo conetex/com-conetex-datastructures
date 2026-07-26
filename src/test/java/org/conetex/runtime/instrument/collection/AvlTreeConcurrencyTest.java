@@ -515,12 +515,59 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentStress() throws Exception {
-        // braucht so um die 14-16 sec ohne delete
+    void concurrentStressMultiShortRuns() throws Exception {
+        int numThreads = 128;
+        int operationsPerThread = 50_000;
+        int numOfValues = 50;
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
+    }
 
-        AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
+    @Test
+    void concurrentStressBalanced() throws Exception {
+        int numThreads = 128;
+        int operationsPerThread = 100_000;
+        int numOfValues = 50;
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 40, 40, 20);
+    }
+
+    @Test
+    void concurrentStressInsertHeavy() throws Exception {
+        int numThreads = 128;
+        int operationsPerThread = 100_000;
+        int numOfValues = 50;
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 70, 20, 10);
+    }
+
+    @Test
+    void concurrentStressDeleteHeavy() throws Exception {
+        int numThreads = 128;
+        int operationsPerThread = 100_000;
+        int numOfValues = 50;
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 20, 70, 10);
+    }
+
+    @Test
+    void concurrentStressLongRun() throws Exception {
         int numThreads = 64;
         int operationsPerThread = 1_000_000;
+        int numOfValues = 50;
+        concurrentStress(numThreads, operationsPerThread, numOfValues, 40, 40, 20);
+    }
+
+    void concurrentStress(int numThreads, int operationsPerThread, int numOfValues, int insertPerCent, int deletePerCent, int findPerCent) throws Exception {
+        // braucht so um die 14-16 sec ohne delete
+
+
+        assertEquals(100,insertPerCent + deletePerCent + findPerCent, "insertPerCent + deletePerCent + findPerCent is not 100. it is " + (insertPerCent + deletePerCent + findPerCent));
+
+        AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
+        //int numThreads = 64;
+        //int operationsPerThread = 2_000_000;
 
         java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(numThreads);
         java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(numThreads);
@@ -536,15 +583,21 @@ public class AvlTreeConcurrencyTest {
                         // WICHTIG: Wir nutzen eine extrem kleine Range (0-50)!
                         // Dadurch zwingen wir die Threads, sich permanent um dieselben
                         // Knoten zu streiten und massive Rotationen auszulösen.
-                        int val = java.util.concurrent.ThreadLocalRandom.current().nextInt(50);
+                        int val = java.util.concurrent.ThreadLocalRandom.current().nextInt(numOfValues);
                         int op = java.util.concurrent.ThreadLocalRandom.current().nextInt(100);
 
-                        if (op < 40) {
+                        if (op < insertPerCent) {
+                            tree.deleteFromTree(val);
+                            tree.insertIntoTree(val);
+
                             tree.insertIntoTree(val);       // 40% Inserts
-                        } else if (op < 80) {
-                            //tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
+                        } else if (op < insertPerCent + deletePerCent) {
+                            tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
+                            tree.deleteFromTree(val);       // 40% Deletes (inklusive Key-Swap!)
+
+                            tree.insertIntoTree(val);
                         } else {
-                            //tree.findInTree(val);           // 20% Lock-Free Reads
+                            tree.findInTree(val);           // 20% Lock-Free Reads
                         }
                     }
                 } catch (Throwable t) {
@@ -555,11 +608,12 @@ public class AvlTreeConcurrencyTest {
                 }
             });
         }
-        System.out.println("concurrentStress insert done");
 
         // Warten, bis alle Threads fertig sind (Timeout zur Sicherheit gegen Deadlocks)
-        boolean completed = latch.await(240, java.util.concurrent.TimeUnit.SECONDS);
+        boolean completed = latch.await(480, java.util.concurrent.TimeUnit.SECONDS);
         executor.shutdown();
+
+        System.out.println("concurrentStress insert done");
 
         // 1. Crash-Check: Lief alles durch?
         assertTrue(completed, "Der Test lief in einen Deadlock (Timeout überschritten)!");
