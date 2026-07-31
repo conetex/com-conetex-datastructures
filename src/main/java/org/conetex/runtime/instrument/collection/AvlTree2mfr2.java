@@ -18,6 +18,14 @@ public final class AvlTree2mfr2 {
     // DEBUG ONLY: Set to false for production to avoid memory leak!
     private static final boolean xDEBUG_PATHS = false;
 
+    private static void pauseAfterBlockedRebalanceRetry(int retryCount) {
+        if ((retryCount & 63) == 0) {
+            Thread.yield();
+            return;
+        }
+        Thread.onSpinWait();
+    }
+
     public interface ValueFactory<V> {
         V create();
     }
@@ -288,7 +296,9 @@ public final class AvlTree2mfr2 {
                     } while (re == -1);
                     if (re > 0) {
                         re = this.rebalanceLeft();
+                        int retryCount = 0;
                         while( re == -1 ){
+                            pauseAfterBlockedRebalanceRetry(++retryCount);
                             re = this.rebalanceLeft();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceLeft again " + Thread.currentThread());
@@ -324,7 +334,9 @@ public final class AvlTree2mfr2 {
                     } while (re == -1);
                     if (re > 0) {
                         re = this.rebalanceRight();
+                        int retryCount = 0;
                         while( re == -1 ){
+                            pauseAfterBlockedRebalanceRetry(++retryCount);
                             re = this.rebalanceRight();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceRight again " + Thread.currentThread());
@@ -1154,8 +1166,10 @@ public final class AvlTree2mfr2 {
                     } while (re == -1);
                     if (re > 0) {
                         re = this.rebalanceRoot();
+                        int retryCount = 0;
                         while( re == -1 ){
                             //System.out.println("try rebalanceRoot again " + Thread.currentThread());
+                            pauseAfterBlockedRebalanceRetry(++retryCount);
                             re = this.rebalanceRoot();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceLeft again " + Thread.currentThread());
@@ -1191,9 +1205,11 @@ public final class AvlTree2mfr2 {
                         }
                     }, keyToDelete);
                 } while (re == 1);
+                int retryCount = 0;
                 while( this.rebalanceRoot() == -1 ){
                     // since we makeThisParentsChilds later this does not happen often
                     //System.out.println("try rebalanceRoot delete again " + Thread.currentThread());
+                    pauseAfterBlockedRebalanceRetry(++retryCount);
                 }
                 //unblockParent.assign( this );
                 return re;
