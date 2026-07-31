@@ -166,9 +166,6 @@ public final class AvlTree2mfr2 {
             this.height = height;
         }
 
-
-
-
         public synchronized void waitForMe() {
             System.out.println("this should never be called");
         }
@@ -214,15 +211,13 @@ public final class AvlTree2mfr2 {
             //}
         }
 
-        private boolean recalculateHeightNEWre() {
-            int oldHeight = this.height;
+        private int recalculateHeightAndReportChange(int oldHeight) {
             this.recalculateHeightNEW();
-            return oldHeight == this.height;
+            return oldHeight == this.height ? 0 : 1;
         }
 
         private void recalculateHeightNEW() {
             //synchronized (this) {
-            int oldHeight = this.height;
             if(this.left == null) {
                 if(this.right == null) {
                     this.height = 1;
@@ -268,11 +263,11 @@ public final class AvlTree2mfr2 {
                 if (cmp < 0) {
                     synchronized (this) {
                         if (this.left == null) {
+                            int oldHeight = this.height;
                             this.left = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
                             this.recalculateHeightNEW();
-                            this.rebalanceLeft();
                             makeThisParentsChilds.execute();
-                            return 1;
+                            return this.height == oldHeight ? 0 : 1;
                         }
                     }
                     do {
@@ -304,11 +299,11 @@ public final class AvlTree2mfr2 {
                 } else {
                     synchronized (this) {
                         if (this.right == null) {
+                            int oldHeight = this.height;
                             this.right = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
                             this.recalculateHeightNEW();
-                            this.rebalanceRight();
                             makeThisParentsChilds.execute();
-                            return 1;
+                            return this.height == oldHeight ? 0 : 1;
                         }
                     }
                     do {
@@ -635,6 +630,11 @@ public final class AvlTree2mfr2 {
                 if(this.left instanceof NodeBlocker<K,V>){
                     return -1;
                 }
+                int oldHeight = this.height;
+                int childBalance = this.left.balanceNEW();
+                if (childBalance >= -1 && childBalance <= 1) {
+                    return this.recalculateHeightAndReportChange(oldHeight);
+                }
                 synchronized (this.left) {
                     int re = rebalanceSTATIC(
                                 this,
@@ -643,10 +643,10 @@ public final class AvlTree2mfr2 {
                                     this.left = child;
                                 }
                     );
-                    if(re > 0 && recalculateHeightNEWre()) {
-                        return 0;
+                    if (re < 0) {
+                        return re;
                     }
-                    return re;
+                    return this.recalculateHeightAndReportChange(oldHeight);
                 }
             }
         }
@@ -659,6 +659,11 @@ public final class AvlTree2mfr2 {
                 if (this.right instanceof NodeBlocker<K, V>) {
                     return -1;
                 }
+                int oldHeight = this.height;
+                int childBalance = this.right.balanceNEW();
+                if (childBalance >= -1 && childBalance <= 1) {
+                    return this.recalculateHeightAndReportChange(oldHeight);
+                }
                 synchronized (this.right) {
                     int re = rebalanceSTATIC(
                                 this,
@@ -667,10 +672,10 @@ public final class AvlTree2mfr2 {
                                     this.right = child;
                                 }
                     );
-                    if (re > 0 && recalculateHeightNEWre()) {
-                        return 0;
+                    if (re < 0) {
+                        return re;
                     }
-                    return re;
+                    return this.recalculateHeightAndReportChange(oldHeight);
                 }
             }
         }
@@ -1103,15 +1108,18 @@ public final class AvlTree2mfr2 {
                 if(this.root instanceof NodeBlocker<K,V>){
                     return -1;
                 }
+                int rootBalance = this.root.balanceNEW();
+                if (rootBalance >= -1 && rootBalance <= 1) {
+                    return 0;
+                }
                 synchronized (this.root) {
-                    int re = Node.rebalanceSTATIC(
+                    return Node.rebalanceSTATIC(
                             this,
                             this.root,
                             (child) -> {
                                 this.root = child;
                             }
                     );
-                    return re;
                 }
             }
         }
@@ -1129,10 +1137,7 @@ public final class AvlTree2mfr2 {
                         synchronized (this) {
                             if (this.root == null) {
                                 this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
-                                //this.recalculateHeightNEW();
-                                this.rebalanceRoot();
-                                //makeThisParentsChilds.execute();
-                                return 1;
+                                return 0;
                             }
                             childNode = this.root;
                             this.root = blocker;
@@ -1601,4 +1606,8 @@ public final class AvlTree2mfr2 {
 
 
 }
+
+
+
+
 
