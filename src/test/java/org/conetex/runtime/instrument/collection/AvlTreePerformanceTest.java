@@ -10,7 +10,7 @@ public class AvlTreePerformanceTest {
     private static final int OPERATIONS_PER_THREAD = 500_000;
 
     enum Workload {
-//        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
+        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
         WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 10, 90),
 //        WRITE_HEAVY_WITH_DELETE_90("c) Heavy Delete (5% Read, 5% Write, 90% Delete)", 5, 5),
 //        BALANCED_DELETE_50("d) Balanced (25% Read, 25% Write, 50% Delete)", 25, 25)
@@ -21,7 +21,7 @@ public class AvlTreePerformanceTest {
 
     enum Parallelism {
         HEAVY("A) Heavy Parallel (16 Threads)", 24),
-        NORMAL("B) Normal Parallel (4 Threads)", 8),
+//        NORMAL("B) Normal Parallel (4 Threads)", 8),
         LOW("C) no Parallel (2 Threads)", 2)
         ;
         final String name; final int threads;
@@ -29,7 +29,7 @@ public class AvlTreePerformanceTest {
     }
 
     enum Contention {
-//        LOW("Low Collision", 500_000),
+        LOW("Low Collision", 500_000),
         HIGH("High Collision", 1_000)
         ;
         final String name; final int keyRange;
@@ -37,8 +37,8 @@ public class AvlTreePerformanceTest {
     }
 
     enum PreFill {
-        LOW("prepopulation 10%", 0.1),
-//        MEDIUM("prepopulation 40%", 0.4),
+//        LOW("prepopulation 10%", 0.1),
+        MEDIUM("prepopulation 40%", 0.4),
 //        HIGH("prepopulation 80%", 0.8)
         ;
         final String name; final double factor;

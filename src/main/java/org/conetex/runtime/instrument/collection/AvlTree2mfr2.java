@@ -1,7 +1,6 @@
 package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
-import java.util.Stack;
 import java.util.function.Consumer;
 
 /**
@@ -18,12 +17,37 @@ public final class AvlTree2mfr2 {
     // DEBUG ONLY: Set to false for production to avoid memory leak!
     private static final boolean xDEBUG_PATHS = false;
 
-    private static void pauseAfterBlockedRebalanceRetry(int retryCount) {
+    private static void pauseAfterBlockedRebalanceRetryIns(int retryCount, NodeBlocker blocker) {
+        blocker.waitForMe();
+        /*
         if ((retryCount & 63) == 0) {
             Thread.yield();
             return;
         }
         Thread.onSpinWait();
+         */
+    }
+
+    private static void pauseAfterBlockedRebalanceRetryDel(int retryCount, NodeBlocker blocker) {
+        blocker.waitForMe();
+        /*
+        if ((retryCount & 63) == 0) {
+            Thread.yield();
+            return;
+        }
+        Thread.onSpinWait();
+         */
+    }
+
+    private static void pauseAfterBlockedRebalanceRetryRead(int retryCount, NodeBlocker blocker) {
+        blocker.waitForMe();
+        /*
+        if ((retryCount & 63) == 0) {
+            Thread.yield();
+            return;
+        }
+        Thread.onSpinWait();
+         */
     }
 
     public interface ValueFactory<V> {
@@ -250,7 +274,7 @@ public final class AvlTree2mfr2 {
         }
 
 
-        public int insertRecursiveNEW(NodeBlocker<K, V> blockerFromParent, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEW(NodeBlocker<K, V> blocker, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             //System.out.println(parent + " - " + this + " | " + Thread.currentThread().getName());
 
@@ -264,8 +288,8 @@ public final class AvlTree2mfr2 {
                 return 0;
             }
 
-            NodeBlocker<K,V> blocker = new NodeBlocker<>();
-            synchronized (blocker) {
+            //NodeBlocker<K,V> blocker = new NodeBlocker<>();
+            //synchronized (blocker) {
                 int re;
                 Node<K, V> childNode;
                 if (cmp < 0) {
@@ -298,7 +322,7 @@ public final class AvlTree2mfr2 {
                         re = this.rebalanceLeft();
                         int retryCount = 0;
                         while( re == -1 ){
-                            pauseAfterBlockedRebalanceRetry(++retryCount);
+                            pauseAfterBlockedRebalanceRetryIns(++retryCount, blocker);
                             re = this.rebalanceLeft();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceLeft again " + Thread.currentThread());
@@ -336,7 +360,7 @@ public final class AvlTree2mfr2 {
                         re = this.rebalanceRight();
                         int retryCount = 0;
                         while( re == -1 ){
-                            pauseAfterBlockedRebalanceRetry(++retryCount);
+                            pauseAfterBlockedRebalanceRetryIns(++retryCount, blocker);
                             re = this.rebalanceRight();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceRight again " + Thread.currentThread());
@@ -345,7 +369,7 @@ public final class AvlTree2mfr2 {
                     makeThisParentsChilds.execute();
                     return re;
                 }
-            }
+            //}
         }
 
         Node<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin){
@@ -466,13 +490,13 @@ public final class AvlTree2mfr2 {
         }
 
 
-        public int deleteRecursiveNEW(NodeBlocker<K, V> blockerFromParent, Assigment<K, V> unblockParent, K keyToDelete) {
+        public int deleteRecursiveNEW(NodeBlocker<K, V> blocker, Assigment<K, V> unblockParent, K keyToDelete) {
 
             //System.out.println(parent + " - " + this + " | " + Thread.currentThread().getName());
 
             int cmp = keyToDelete.compareTo(this.key);
 
-            NodeBlocker<K,V> blocker = new NodeBlocker<>();
+            //NodeBlocker<K,V> blocker = new NodeBlocker<>();
             synchronized (blocker) {
 
                 int re;
@@ -1136,7 +1160,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
-
+        // NodeBlocker<K,V> blocker,
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             //System.out.println(parent + " - " + this + " | " + Thread.currentThread().getName());
@@ -1169,7 +1193,7 @@ public final class AvlTree2mfr2 {
                         int retryCount = 0;
                         while( re == -1 ){
                             //System.out.println("try rebalanceRoot again " + Thread.currentThread());
-                            pauseAfterBlockedRebalanceRetry(++retryCount);
+                            pauseAfterBlockedRebalanceRetryIns(++retryCount, blocker);
                             re = this.rebalanceRoot();
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceLeft again " + Thread.currentThread());
@@ -1209,7 +1233,7 @@ public final class AvlTree2mfr2 {
                 while( this.rebalanceRoot() == -1 ){
                     // since we makeThisParentsChilds later this does not happen often
                     //System.out.println("try rebalanceRoot delete again " + Thread.currentThread());
-                    pauseAfterBlockedRebalanceRetry(++retryCount);
+                    pauseAfterBlockedRebalanceRetryDel(++retryCount, blocker);
                 }
                 //unblockParent.assign( this );
                 return re;
@@ -1259,8 +1283,10 @@ public final class AvlTree2mfr2 {
                 return null;
             }
             Node<K, V> current = this.root;
+            int retryCount = 0;
             while (current instanceof NodeBlocker<K, V> blocker) {
-                blocker.waitForMe();
+                pauseAfterBlockedRebalanceRetryRead(++retryCount, blocker);
+//                blocker.waitForMe();
                 synchronized (this) {
                     current = this.root;
                 }
@@ -1277,16 +1303,20 @@ public final class AvlTree2mfr2 {
 
                 if (cmp < 0) {
                     current = current.left;
+                    retryCount = 0;
                     while (current instanceof NodeBlocker<K, V> blocker) {
-                        blocker.waitForMe();
+                        pauseAfterBlockedRebalanceRetryRead(++retryCount, blocker);
+//                        blocker.waitForMe();
                         synchronized (current) {
                             current = current.left;
                         }
                     }
                 } else {
                     current = current.right;
+                    retryCount = 0;
                     while (current instanceof NodeBlocker<K, V> blocker) {
-                        blocker.waitForMe();
+                        pauseAfterBlockedRebalanceRetryRead(++retryCount, blocker);
+//                        blocker.waitForMe();
                         synchronized (current) {
                             current = current.right;
                         }
