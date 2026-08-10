@@ -3,6 +3,7 @@ package org.conetex.runtime.instrument.collection;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.*;
 
 public class AvlTreePerformanceTest {
@@ -10,7 +11,7 @@ public class AvlTreePerformanceTest {
     private static final int OPERATIONS_PER_THREAD = 500_000;
 
     enum Workload {
-        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
+//        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
         WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 10, 90),
 //        WRITE_HEAVY_WITH_DELETE_90("c) Heavy Delete (5% Read, 5% Write, 90% Delete)", 5, 5),
 //        BALANCED_DELETE_50("d) Balanced (25% Read, 25% Write, 50% Delete)", 25, 25)
@@ -22,7 +23,7 @@ public class AvlTreePerformanceTest {
     enum Parallelism {
         HEAVY("A) Heavy Parallel (16 Threads)", 24),
 //        NORMAL("B) Normal Parallel (4 Threads)", 8),
-        LOW("C) no Parallel (2 Threads)", 2)
+//        LOW("C) no Parallel (2 Threads)", 2)
         ;
         final String name; final int threads;
         Parallelism(String name, int t) { this.name = name; this.threads = t; }
@@ -55,13 +56,58 @@ public class AvlTreePerformanceTest {
                     for (PreFill f : PreFill.values()) {
 /*
 // start
-=> CSLM: 170ms | AVL: 7774ms | SyncTree: 665ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | B) Normal Parallel (4 Threads) | High Collision | prepopulation 10%
-
 => CSLM: 274ms | AVL: 26031ms | SyncTree: 1493ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 10%
-=> CSLM: 131ms | AVL: 7354ms | SyncTree: 739ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | B) Normal Parallel (4 Threads) | High Collision | prepopulation 10%
 => CSLM: 62ms | AVL: 1320ms | SyncTree: 123ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | C) no Parallel (2 Threads) | High Collision | prepopulation 10%
 
 -----------
+
+=> CSLM: 254ms | AVL: 13985ms | SyncTree: 1527ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+=> CSLM: 69ms | AVL: 764ms | SyncTree: 123ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | C) no Parallel (2 Threads) | High Collision | prepopulation 40%
+
+-----------
+
+=> CSLM: 281ms | AVL: 14346ms | SyncTree: 2006ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+=> CSLM: 85ms | AVL: 702ms | SyncTree: 106ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | C) no Parallel (2 Threads) | High Collision | prepopulation 40%
+
+----------- no waitForMe()
+
+=> CSLM: 291ms | AVL: 403665ms | SyncTree: 1835ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+=> CSLM: 81ms | AVL: 805ms | SyncTree: 141ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | C) no Parallel (2 Threads) | High Collision | prepopulation 40%
+
+-----------
+
+=> CSLM: 329ms | AVL: 12027ms | SyncTree: 2061ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+=> CSLM: 83ms | AVL: 597ms | SyncTree: 105ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | C) no Parallel (2 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 1099ms | AVL: 23266ms | SyncTree: 6623ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 218ms | AVL: 12146ms | SyncTree: 1609ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 1149ms | AVL: 23687ms | SyncTree: 6546ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 293ms | AVL: 12105ms | SyncTree: 1953ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 1256ms | AVL: 23916ms | SyncTree: 7274ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 229ms | AVL: 11949ms | SyncTree: 1665ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 1196ms | AVL: 22543ms | SyncTree: 5583ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 228ms | AVL: 11340ms | SyncTree: 1902ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 1054ms | AVL: 21767ms | SyncTree: 6172ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 234ms | AVL: 11340ms | SyncTree: 1450ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 996ms | AVL: 21324ms | SyncTree: 6607ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 255ms | AVL: 11118ms | SyncTree: 2131ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+=> CSLM: 16352ms | AVL: 24467ms | SyncTree: 7099ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 229ms | AVL: 12023ms | SyncTree: 3561ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+blocker in Root/tree nicht sync |
+=> CSLM: 1046ms | AVL: 179289ms | SyncTree: 6575ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 194ms | AVL: 117120ms | SyncTree: 1858ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
+block short |
+=> CSLM: 1212ms | AVL: 13827ms | SyncTree: 6770ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | Low Collision | prepopulation 40%
+=> CSLM: 207ms | AVL: 11457ms | SyncTree: 1546ms       [SZENARIO] b) Heavy Insert (10% Read, 90% Write, 0% Delete) | A) Heavy Parallel (16 Threads) | High Collision | prepopulation 40%
+
 balance only if needed
 
 
@@ -101,7 +147,20 @@ balance only if needed
 
         CountDownLatch latch = new CountDownLatch(threads);
         long start = System.currentTimeMillis();
-        ExecutorService ex = Executors.newFixedThreadPool(threads);
+        ExecutorService ex = Executors.newFixedThreadPool(
+                threads
+                ,
+                new ThreadFactory() {
+                    private final AtomicInteger count = new AtomicInteger(1);
+
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r);
+                        t.setName(name + "-" + count.getAndIncrement());
+                        return t;
+                    }
+                }
+        );
 
         for (int i = 0; i < threads; i++) {
             ex.submit(() -> {
