@@ -223,6 +223,7 @@ public class AvlTreeConcurrencyTest {
                 int endKey = startKey + keysPerThread;
                 for (int key = startKey; key < endKey; key++) {
                     map.insertIntoTree(key, id + "-value-" + key);
+                    //System.out.println("inserted " + id + " " + key);
                 }
                 doneThreads.add(id);
             });

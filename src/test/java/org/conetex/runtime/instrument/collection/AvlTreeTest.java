@@ -21,7 +21,7 @@ class AvlTreeTest {
 
     // Hilfsmethode: rekursive Inorder-Sammlung via Reflection (unabhängig von den package-methoden)
     private <D extends Comparable<D>> List<D> collectInOrderReflectively(AvlTree2mfr2.Set<D> tree) throws Exception {
-        AvlTree2mfr2.Node<D,D> root = tree.getRoot();
+        AvlTree2mfr2.AbstractNode<D,D> root = tree.getRoot();
         List<D> out = new ArrayList<>();
         if (root == null) return out;
 
@@ -30,10 +30,10 @@ class AvlTreeTest {
     }
 
     @SuppressWarnings("unchecked")
-    private <D extends Comparable<D>> void collectInOrderNode(AvlTree2mfr2.Node<D,D> nodeObj, List<D> out) throws Exception {
+    private <D extends Comparable<D>> void collectInOrderNode(AvlTree2mfr2.AbstractNode<D,D> nodeObj, List<D> out) throws Exception {
         if (nodeObj == null) return;
-        AvlTree2mfr2.Node<D,D> left = nodeObj.left;
-        AvlTree2mfr2.Node<D,D> right = nodeObj.right;
+        AvlTree2mfr2.AbstractNode<D,D> left = nodeObj.left();
+        AvlTree2mfr2.AbstractNode<D,D> right = nodeObj.right();
         D data = nodeObj.key;
 
 
@@ -489,7 +489,7 @@ class AvlTreeTest {
         // delete() kann:
         // - null liefern, falls nichts zu tun war (soll hier nicht passieren),
         // - oder den gelöschten Knoten (das ist nicht implementiert todo).
-        AvlTree2mfr2.Node<Integer, String> newRoot = map.getRoot();
+        AvlTree2mfr2.AbstractNode<Integer, String> newRoot = map.getRoot();
         assertNotNull(newRoot);
 
         // 50 muss verschwunden sein
@@ -591,7 +591,7 @@ class AvlTreeTest {
         // Aktion: delete(50)
         map.deleteRecursiveNEW(50);
 
-        AvlTree2mfr2.Node<Integer, String> newRoot = map.getRoot();
+        AvlTree2mfr2.AbstractNode<Integer, String> newRoot = map.getRoot();
         assertNotNull(newRoot);
 
         // 50 muss verschwunden sein
