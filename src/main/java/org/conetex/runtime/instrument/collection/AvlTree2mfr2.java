@@ -3,6 +3,8 @@ package org.conetex.runtime.instrument.collection;
 import java.util.Iterator;
 import java.util.function.Consumer;
 
+import static org.conetex.runtime.instrument.collection.AvlTree2mfr2.Node.rebalanceSTATICnew;
+
 /**
  * Experimental AVL tree implementation that keeps node identities stable.
  *
@@ -78,20 +80,25 @@ public final class AvlTree2mfr2 {
         AbstractNode<K, V> n();
     }
 
-    private record SnapshotEntry<K extends Comparable<K>, V>(K key, V value, AbstractNode<K, V> n) implements Entry<K, V> {}
+    private record SnapshotEntry<K extends Comparable<K>, V>(K key, V value,
+                                                             AbstractNode<K, V> n) implements Entry<K, V> {
+    }
 
-    private AvlTree2mfr2() {}
+    private AvlTree2mfr2() {
+    }
 
-    static class NodeBlocker<K extends Comparable<K>, V> extends AbstractNode<K, V>  {
+    static class NodeBlocker<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
         Thread t = null;
         V v = null;
         K k = null;
+
         private NodeBlocker(ValueFactory<V> valueFactory) {
             super(null, null);
             this.t = Thread.currentThread();
             this.v = valueFactory.create();
         }
+
         private NodeBlocker(K keyToDelete) {
             super(null, null);
             this.t = Thread.currentThread();
@@ -111,10 +118,17 @@ public final class AvlTree2mfr2 {
         }
 
         @Override
+        public int insertRecursiveNEW2(NodeBlocker<K, V> blocker, OperationInt makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            System.err.println("do not call me insertRecursiveNEW2");
+            return -1;
+        }
+
+        @Override
         synchronized Node<K, V> find(K keyToFind) {
             System.err.println("do not call me find");
             return null;
         }
+
 
         @Override
         synchronized int rebalanceLeft(NodeBlocker<K, V> blocker) {
@@ -130,14 +144,14 @@ public final class AvlTree2mfr2 {
 
 
         @Override
-        synchronized public int deleteRecursiveNEW(NodeBlocker<K, V> blockerFromParent, Assigment<K,V> makeThisParentsChilds, K keyToDelete) {
+        synchronized public int deleteRecursiveNEW(NodeBlocker<K, V> blockerFromParent, Assigment<K, V> makeThisParentsChilds, K keyToDelete) {
             System.err.println("RETRY deleteRecursiveNEW");
 //            this.waitForMe();
             //this.lockNode();
             //this.unlockNode();
 //            synchronized (this) {
-                //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
-                return 1;
+            //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
+            return 1;
 //            }
         }
 
@@ -147,29 +161,32 @@ public final class AvlTree2mfr2 {
         }
 
         @Override
-        synchronized Node<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Assigment<K, V> referenceToDeleted, Node<K, V> deleted){
+        synchronized Node<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Assigment<K, V> referenceToDeleted, Node<K, V> deleted) {
             System.err.println("RETRY deleteMinRight");
 //            this.waitForMe();
 //            synchronized (this) {
-                //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
-                return null;
+            //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
+            return null;
 //            }
         }
 
+
         @Override
-        synchronized Node<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> referenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin){
+        synchronized Node<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> referenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin) {
             System.err.println("RETRY deleteMinRight");
 //            this.waitForMe();
 //            synchronized (this) {
-                //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
-                return null;
+            //System.out.println("try insertRecursiveNEW again " + this + " - " + Thread.currentThread());
+            return null;
 //            }
         }
 
+        int height = 0;
+
         @Override
-        synchronized public int height() {
-            System.err.println("do not call me height");
-            return 0;
+        public int height() {
+            //System.err.println("do not call me height");
+            return this.height;
         }
 
         public synchronized void waitForMe() {
@@ -181,13 +198,13 @@ public final class AvlTree2mfr2 {
 
         @Override
         synchronized AbstractNode<K, V> right() {
-            System.err.println("do not call me right");
+            //System.err.println("do not call me right");
             return null;
         }
 
         @Override
         synchronized AbstractNode<K, V> left() {
-            System.err.println("do not call me left");
+            //System.err.println("do not call me left");
             return null;
         }
 
@@ -206,8 +223,7 @@ public final class AvlTree2mfr2 {
             while (this.lockOwner != null && this.lockOwner != current) {
                 try {
                     this.wait();
-                }
-                catch (InterruptedException e) {
+                } catch (InterruptedException e) {
                     interrupted = true;
                 }
             }
@@ -283,8 +299,8 @@ public final class AvlTree2mfr2 {
         @Override
         int balanceNEW() {
             //synchronized (this) {
-            if(this.left == null) {
-                if(this.right == null) {
+            if (this.left == null) {
+                if (this.right == null) {
                     return 0;
                 }
                 //synchronized (this.right) {
@@ -292,7 +308,7 @@ public final class AvlTree2mfr2 {
                 //}
             }
             //synchronized (this.left) {
-            if(this.right == null) {
+            if (this.right == null) {
                 return this.left.height();
             }
             //synchronized (this.right) {
@@ -305,8 +321,8 @@ public final class AvlTree2mfr2 {
         @Override
         void recalculateHeightNEW() {
             //synchronized (this) {
-            if(this.left == null) {
-                if(this.right == null) {
+            if (this.left == null) {
+                if (this.right == null) {
                     this.height = 1;
                     return;
                 }
@@ -316,7 +332,7 @@ public final class AvlTree2mfr2 {
                 //}
             }
             //synchronized (this.left) {
-            if(this.right == null) {
+            if (this.right == null) {
                 this.height = this.left.height() + 1;
                 return;
             }
@@ -326,6 +342,247 @@ public final class AvlTree2mfr2 {
             //}
             //}
             //}
+        }
+
+        @Override
+        public int insertRecursiveNEW2(NodeBlocker<K, V> blocker, OperationInt makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
+            int cmp = keyToInsert.compareTo(this.key);
+
+            if (cmp < 0) {
+                AbstractNode<K, V> childNode;
+                synchronized (blocker) {
+                    while (true) {
+                        synchronized (this) {
+                            if (this.left == null) {
+                                if (this.right == null) {
+                                    this.left = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                                    this.height = 2;
+                                    makeThisParentsChild.execute();
+                                    this.validateNode(null, null, false);
+                                    return 1;
+                                }
+                                if (this.right instanceof NodeBlocker<K, V>) {
+                                    continue;
+                                }
+                                synchronized (this.right) {
+                                    this.left = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                                    int oldHeight = this.height;
+                                    this.height = Math.max(1, this.right.height()) + 1;
+                                    makeThisParentsChild.execute();
+                                    this.validateNode(null, null, false);
+                                    return this.height == oldHeight ? 0 : 1;
+                                }
+                            }
+                            if (this.left instanceof Node<K, V> thisleft) {
+                                synchronized (this.left) {
+                                    childNode = this.left;
+                                    blocker.height = thisleft.height;
+                                    this.left = blocker;
+                                    makeThisParentsChild.execute();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                int re = childNode.insertRecursiveNEW2(blocker, () -> {
+                    //while (true) {
+                    synchronized (this) {
+                        if (this.right == null) {
+                            this.left = childNode;
+                            this.height = this.left.height() + 1;
+                            this.left.validateNode(null, null, true);
+                            return -3;
+                        }
+                        //if (this.right instanceof NodeBlocker<K, V>) {
+                        //    continue;
+                        //}
+                        //synchronized (this.right) {
+                        this.left = childNode;
+                        this.height = Math.max(this.left.height(), this.right.height()) + 1;
+                        this.left.validateNode(null, null, true);
+                        return -3;
+                        //}
+                    }
+                    //}
+                }, keyToInsert, valueFactory, valueUpdate);
+                if (re == 0) {
+                    return 0;
+                }
+
+                synchronized (blocker) {
+                    boolean balanced = false;
+                    while (true) {
+                        synchronized (this) {
+                            int oldHeight = this.height;
+                            if (this.right == null) {
+                                if (this.left == null) {
+                                    this.validateNode(null, null, false);
+                                    return 0;
+                                }
+                                if (this.left instanceof Node<K, V> thisleftNode) {
+                                    balanced = rebalanceSTATICnew(
+                                            thisleftNode,
+                                            (child) -> {
+                                                this.left = child;
+                                                this.height = this.left.height() + 1;
+                                            }
+                                    );
+                                }
+                                if (!balanced) {
+                                    continue;
+                                }
+                                this.left.validateNode(null, null, false);
+                                return this.height == oldHeight ? 0 : 1;
+                            }
+                            //if (!(this.right instanceof NodeBlocker<K, V>)) {
+                            //synchronized (this.right) {
+                            if (this.left == null) {
+                                return 0;
+                            }
+                            if (this.left instanceof Node<K, V> thisleftNode) {
+                                balanced = rebalanceSTATICnew(
+                                        thisleftNode,
+                                        (child) -> {
+                                            this.left = child;
+                                            this.height = Math.max(this.left.height(), this.right.height()) + 1;
+                                        }
+                                );
+                            }
+                            if (!balanced) {
+                                continue;
+                            }
+                            this.left.validateNode(null, null, false);
+                            return this.height == oldHeight ? 0 : 1;
+                            //}
+                            //}
+                        }
+                    }
+                }
+            }
+
+            if (cmp > 0) {
+                AbstractNode<K, V> childNode;
+                synchronized (blocker) {
+                    while (true) {
+                        synchronized (this) {
+                            if (this.right == null) {
+                                if (this.left == null) {
+                                    this.right = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                                    this.height = 2;
+                                    makeThisParentsChild.execute();
+                                    this.validateNode(null, null, false);
+                                    return 1;
+                                }
+                                if (this.left instanceof NodeBlocker<K, V>) {
+                                    continue;
+                                }
+                                synchronized (this.left) {
+                                    int oldHeight = this.height;
+                                    this.right = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                                    this.height = Math.max(1, this.left.height()) + 1;
+                                    makeThisParentsChild.execute();
+                                    this.validateNode(null, null, false);
+                                    return this.height == oldHeight ? 0 : 1;
+                                }
+                            }
+                            if (this.right instanceof Node<K, V> thisright) {
+                                synchronized (this.right) {
+                                    childNode = this.right;
+                                    blocker.height = thisright.height;
+                                    this.right = blocker;
+                                    makeThisParentsChild.execute();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                int re = childNode.insertRecursiveNEW2(blocker, () -> {
+                    //while (true) {
+                    synchronized (this) {
+                        if (this.left == null) {
+                            this.right = childNode;
+                            this.height = this.right.height() + 1;
+                            this.right.validateNode(null, null, true);
+                            return -3;
+                        }
+                        //if (this.left instanceof NodeBlocker<K, V>) {
+                        //    continue;
+                        //}
+                        //synchronized (this.left) {
+                        this.right = childNode;
+                        this.height = Math.max(this.left.height(), this.right.height()) + 1;
+                        this.right.validateNode(null, null, true);
+                        return -3;
+                        //}
+                    }
+                    //}
+                }, keyToInsert, valueFactory, valueUpdate);
+                if (re == 0) {
+                    return 0;
+                }
+
+                synchronized (blocker) {
+                    boolean balanced = false;
+                    while (true) {
+                        synchronized (this) {
+                            int oldHeight = this.height;
+                            if (this.left == null) {
+                                if (this.right == null) {
+                                    return 0;
+                                }
+                                if (this.right instanceof Node<K, V> thisrightNode) {
+                                    balanced = rebalanceSTATICnew(
+                                            thisrightNode,
+                                            (child) -> {
+                                                this.right = child;
+                                                this.height = this.right.height() + 1;
+                                            }
+                                    );
+                                }
+                                if (!balanced) {
+                                    continue;
+                                }
+                                this.right.validateNode(null, null, false);
+                                return this.height == oldHeight ? 0 : 1;
+                            }
+                            //if (!(this.left instanceof NodeBlocker<K, V>)) {
+                            //synchronized (this.left) {
+                            if (this.right == null) {
+                                return 0;
+                            }
+                            if (this.right instanceof Node<K, V> thisrightNode) {
+                                balanced = rebalanceSTATICnew(
+                                        thisrightNode,
+                                        (child) -> {
+                                            this.right = child;
+                                            this.height = Math.max(this.right.height(), this.left.height()) + 1;
+                                        }
+                                );
+                            }
+                            if (!balanced) {
+                                continue;
+                            }
+                            this.right.validateNode(null, null, false);
+                            return this.height == oldHeight ? 0 : 1;
+                            //}
+                            //}
+                        }
+                    }
+                }
+            }
+
+            synchronized (this) {
+                this.value = valueUpdate.update(this.value);
+                makeThisParentsChild.execute();
+                this.validateNode(null, null, false);
+                return 0;
+            }
+
         }
 
         @Override
@@ -349,7 +606,8 @@ public final class AvlTree2mfr2 {
 //            }
 
             //NodeBlocker<K,V> blocker = new NodeBlocker<>();
-            synchronized (blocker) {}
+            synchronized (blocker) {
+            }
             int re;
             int retryCount = 0;
             AbstractNode<K, V> childNode;
@@ -389,16 +647,16 @@ public final class AvlTree2mfr2 {
                 }
 
                 do {
-                    if(childNode == null){
+                    if (childNode == null) {
                         System.out.println("uups 1");
                     }
-                    if(childNode instanceof NodeBlocker<K,V>){
+                    if (childNode instanceof NodeBlocker<K, V>) {
                         System.out.println("uups 2");
                     }
                     AbstractNode<K, V> finalChildNode = childNode;
                     re = childNode.insertRecursiveNEW(blocker, makeThisParentsChild, () -> {
                         //synchronized (this) {
-                            this.left = finalChildNode;
+                        this.left = finalChildNode;
                         //}
                     }, keyToInsert, valueFactory, valueUpdate);
                     //re = childNode.insertRecursiveNEWL(blocker, this, keyToInsert, valueFactory, valueUpdate);
@@ -455,16 +713,16 @@ public final class AvlTree2mfr2 {
                 }
 
                 do {
-                    if(childNode == null){
+                    if (childNode == null) {
                         System.out.println("uups 3");
                     }
-                    if(childNode instanceof NodeBlocker<K,V>){
+                    if (childNode instanceof NodeBlocker<K, V>) {
                         System.out.println("uups 4");
                     }
                     AbstractNode<K, V> finalChildNode = childNode;
                     re = childNode.insertRecursiveNEW(blocker, makeThisParentsChild, () -> {
                         //synchronized (this) {
-                            this.right = finalChildNode;
+                        this.right = finalChildNode;
                         //}
                     }, keyToInsert, valueFactory, valueUpdate);
                     //re = childNode.insertRecursiveNEWR(blocker, this, keyToInsert, valueFactory, valueUpdate);
@@ -489,80 +747,80 @@ public final class AvlTree2mfr2 {
             //
         }
 
-////////////////////////////////////////////////////
-
-@Override
-AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin){
-    AbstractNode<K, V> childNode;
-    AbstractNode<K, V> re;
-    do {
-
-        synchronized (this) {
-            if (this.left == null) {
-                // this is min
-                if (this.right == null) {
-                    // delete min operation
-                    if(parentOfMin != null){
-                        parentOfMin.left = null;
-                        parentOfMin.recalculateHeightNEW();
-                    }
-                    // delete this node - successor not needed
-                    //referenceToDeleted.assign( this );
-                    this.left = deleted.left;
-                    unblockDeleted.execute();
-                    this.right = deleted.right;
-                    this.recalculateHeightNEW();
-                    return this;
-                }
-                // delete min operation
-                if(parentOfMin != null){
-                    parentOfMin.left = this.right;
-                    parentOfMin.recalculateHeightNEW();
-                }
-                // delete this node - successor is right
-                //referenceToDeleted.assign( this );
-                this.left = deleted.left;
-                unblockDeleted.execute();
-                this.right = deleted.right;
-                this.recalculateHeightNEW();
-                return this;
-            }
-            childNode = this.left;
-            this.left = blockerFromParent;
-        }
-
-        AbstractNode<K, V> finalChildNode = childNode;
-        re = childNode.deleteMinLeft(
-                blockerFromParent,
-                // unblock operation
-                () -> {
-                    synchronized (this) {
-                        this.left = finalChildNode;
-                    }
-                },
-                unblockDeleted,
-                // replace deleted node by min operation
-                xreferenceToDeleted,
-                deleted,
-                // parent of min
-                this
-        );
-
-    } while (re == null);
-
-    while( this.rebalanceLeft(blockerFromParent) == -1 ){
-        // since we makeThisParentsChilds later this does not happen often
-        //System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
-    }
-
-    // perform unblock operation
-    unblockParent.execute();
-
-    return re;
-}
+        /// /////////////////////////////////////////////////
 
         @Override
-        AbstractNode<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted){
+        AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted, Node<K, V> parentOfMin) {
+            AbstractNode<K, V> childNode;
+            AbstractNode<K, V> re;
+            do {
+
+                synchronized (this) {
+                    if (this.left == null) {
+                        // this is min
+                        if (this.right == null) {
+                            // delete min operation
+                            if (parentOfMin != null) {
+                                parentOfMin.left = null;
+                                parentOfMin.recalculateHeightNEW();
+                            }
+                            // delete this node - successor not needed
+                            //referenceToDeleted.assign( this );
+                            this.left = deleted.left;
+                            unblockDeleted.execute();
+                            this.right = deleted.right;
+                            this.recalculateHeightNEW();
+                            return this;
+                        }
+                        // delete min operation
+                        if (parentOfMin != null) {
+                            parentOfMin.left = this.right;
+                            parentOfMin.recalculateHeightNEW();
+                        }
+                        // delete this node - successor is right
+                        //referenceToDeleted.assign( this );
+                        this.left = deleted.left;
+                        unblockDeleted.execute();
+                        this.right = deleted.right;
+                        this.recalculateHeightNEW();
+                        return this;
+                    }
+                    childNode = this.left;
+                    this.left = blockerFromParent;
+                }
+
+                AbstractNode<K, V> finalChildNode = childNode;
+                re = childNode.deleteMinLeft(
+                        blockerFromParent,
+                        // unblock operation
+                        () -> {
+                            synchronized (this) {
+                                this.left = finalChildNode;
+                            }
+                        },
+                        unblockDeleted,
+                        // replace deleted node by min operation
+                        xreferenceToDeleted,
+                        deleted,
+                        // parent of min
+                        this
+                );
+
+            } while (re == null);
+
+            while (this.rebalanceLeft(blockerFromParent) == -1) {
+                // since we makeThisParentsChilds later this does not happen often
+                //System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
+            }
+
+            // perform unblock operation
+            unblockParent.execute();
+
+            return re;
+        }
+
+        @Override
+        AbstractNode<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockDeleted, Assigment<K, V> xreferenceToDeleted, Node<K, V> deleted) {
             AbstractNode<K, V> childNode;
             AbstractNode<K, V> re;
             do {
@@ -599,7 +857,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
             } while (re == null);
 
-            while( this.rebalanceLeft(blockerFromParent) == -1 ){
+            while (this.rebalanceLeft(blockerFromParent) == -1) {
                 // since we makeThisParentsChilds later this does not happen often
                 //System.out.println("try rebalanceLeft delete min again " + Thread.currentThread());
             }
@@ -625,7 +883,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 AbstractNode<K, V> min;
                 if (cmp == 0) {
                     // delete this node
-                    Node<K,V> oldRight;
+                    Node<K, V> oldRight;
                     do {
                         synchronized (this) {
                             if (this.left == null) {
@@ -665,12 +923,12 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         }
                     } while (min == null);
 
-                    while( min.rebalanceRight(blocker) == -1 ){
+                    while (min.rebalanceRight(blocker) == -1) {
                         // since we makeThisParentsChilds later this does not happen often
                         //System.out.println("try rebalanceRight delete min again " + Thread.currentThread());
                     }
 
-                    unblockParent.assign( min );
+                    unblockParent.assign(min);
 
                     return -1;
                 }
@@ -678,7 +936,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 if (cmp < 0) {
                     synchronized (this) {
                         if (this.left == null) {
-                            unblockParent.assign( this );
+                            unblockParent.assign(this);
                             return 0;
                         }
                     }
@@ -687,7 +945,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                             childNode = this.left;
                             this.left = blocker;
                         }
-                        if(childNode == null){
+                        if (childNode == null) {
                             System.out.println("ooch 1");
                         }
                         re = childNode.deleteRecursiveNEW(
@@ -701,18 +959,18 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                 keyToDelete
                         );
                     } while (re == 1);
-                    if(re == -1) {
+                    if (re == -1) {
                         while (this.rebalanceLeft(blocker) == -1) {
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceLeft delete again " + Thread.currentThread());
                         }
                     }
-                    unblockParent.assign( this );
+                    unblockParent.assign(this);
                     return re;
                 } else {
                     synchronized (this) {
                         if (this.right == null) {
-                            unblockParent.assign( this );
+                            unblockParent.assign(this);
                             return 0;
                         }
                     }
@@ -721,7 +979,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                             childNode = this.right;
                             this.right = blocker;
                         }
-                        if(childNode == null){
+                        if (childNode == null) {
                             System.out.println("ooch 2");
                         }
 
@@ -736,77 +994,76 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                 keyToDelete
                         );
                     } while (re == 1);
-                    if(re == -1) {
+                    if (re == -1) {
                         while (this.rebalanceRight(blocker) == -1) {
                             // since we makeThisParentsChilds later this does not happen often
                             //System.out.println("try rebalanceRight delete again " + Thread.currentThread());
                         }
                     }
-                    unblockParent.assign( this );
+                    unblockParent.assign(this);
                     return re;
                 }
             }
         }
 
         @Override
-        Node<K,V> find(K keyToFind) {
+        Node<K, V> find(K keyToFind) {
             int cmp = keyToFind.compareTo(this.key);
             if (cmp < 0) {
                 // go left
-                Node<K,V> oldLeft = null;
-                synchronized (this){
+                Node<K, V> oldLeft = null;
+                synchronized (this) {
                     if (this.left == null) {
                         return null;
                     }
-                    if (this.left instanceof Node<K,V> thisLeftNode) {
+                    if (this.left instanceof Node<K, V> thisLeftNode) {
                         oldLeft = thisLeftNode;
                     }
                 }
                 if (oldLeft == null) {
                     return null;// todo this.left might is a blocker
-                }
-                else{
+                } else {
                     return oldLeft.find(keyToFind);
                 }
             }
             if (cmp > 0) {
                 // go right
-                Node<K,V> oldRight = null;
-                synchronized (this){
+                Node<K, V> oldRight = null;
+                synchronized (this) {
                     if (this.right == null) {
                         return null;
                     }
-                    if (this.right instanceof Node<K,V> thisRightNode) {
+                    if (this.right instanceof Node<K, V> thisRightNode) {
                         oldRight = thisRightNode;
                     }
                 }
                 if (oldRight == null) {
                     return null;// todo this.left might is a blocker
-                }
-                else{
+                } else {
                     return oldRight.find(keyToFind);
                 }
             }
             return this;
         }
 
+
         @Override
-        int rebalanceLeft(NodeBlocker<K, V> blocker){
+        int rebalanceLeft(NodeBlocker<K, V> blocker) {
             synchronized (this) {
                 if (this.left == null) {
                     return 0;
                 }
-                if(this.left instanceof Node<K,V> thisleftNode &&
-                        (this.right == null || this.right instanceof Node<K,V>)// this we need because we have to recalculateHeightAndReportChange
-                ){
+                if (this.left instanceof Node<K, V> thisleftNode &&
+                        (this.right == null || this.right instanceof Node<K, V>)// this we need because we have to recalculateHeightAndReportChange
+                ) {
                     synchronized (thisleftNode) {
                         this.left = blocker;
 
-                        if(thisleftNode.left != null && thisleftNode.left instanceof NodeBlocker<K,V>){
+                        if (thisleftNode.left != null && thisleftNode.left instanceof NodeBlocker<K, V>) {
                             this.left = thisleftNode;
                             return -1;
                         }
-                        if(thisleftNode.right != null && thisleftNode.right instanceof NodeBlocker<K,V>){
+                        if (thisleftNode.right != null && thisleftNode.right instanceof NodeBlocker<K, V>) {
                             this.left = thisleftNode;
                             return -1;
                         }
@@ -824,7 +1081,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                     this.left = child;
                                 }
                         );
-                        if(this.left == blocker) {
+                        if (this.left == blocker) {
                             this.left = thisleftNode;
                         }
                         if (re < 0) {
@@ -833,8 +1090,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
                         return this.recalculateHeightAndReportChange(oldHeight);
                     }
-                }
-                else {
+                } else {
                     return -1;
                 }
 
@@ -848,16 +1104,16 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                     return 0;
                 }
                 if (this.right instanceof Node<K, V> thisrightNode &&
-                        (this.left == null || this.left instanceof Node<K,V>) // this we need because we have to recalculateHeightAndReportChange
+                        (this.left == null || this.left instanceof Node<K, V>) // this we need because we have to recalculateHeightAndReportChange
                 ) {
                     synchronized (this.right) {
                         this.right = blocker;
 
-                        if(thisrightNode.left != null && thisrightNode.left instanceof NodeBlocker<K,V>){
+                        if (thisrightNode.left != null && thisrightNode.left instanceof NodeBlocker<K, V>) {
                             this.right = thisrightNode;
                             return -1;
                         }
-                        if(thisrightNode.right != null && thisrightNode.right instanceof NodeBlocker<K,V>){
+                        if (thisrightNode.right != null && thisrightNode.right instanceof NodeBlocker<K, V>) {
                             this.right = thisrightNode;
                             return -1;
                         }
@@ -875,7 +1131,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                     this.right = child;
                                 }
                         );
-                        if(this.right == blocker) {
+                        if (this.right == blocker) {
                             this.right = thisrightNode;
                         }
                         if (re < 0) {
@@ -884,11 +1140,129 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         return this.recalculateHeightAndReportChange(oldHeight);
                     }
 
-                }
-                else {
+                } else {
                     return -1;
                 }
 
+            }
+        }
+
+        static <K extends Comparable<K>, V> boolean rebalanceSTATICnew(Node<K, V> thiz, Assigment<K, V> assigment) {
+            int thisBalance;
+            synchronized (thiz) {
+                if (thiz.left == null) {
+                    if (thiz.right == null) {
+                        return true;
+                    }
+                    if (thiz.right instanceof Node<K, V> thisrightNode) {
+                        synchronized (thisrightNode) {
+                            thisBalance = -thisrightNode.height;
+                            if (thisBalance < -1) {
+                                return rebalanceSTATICnewRightHeavy(thiz, assigment, thisrightNode);
+                            }
+                            return true;
+                        }
+                    }
+                    return false;
+                } else if (thiz.right == null) {
+                    if (thiz.left instanceof Node<K, V> thisleftNode) {
+                        synchronized (thisleftNode) {
+                            thisBalance = thisleftNode.height;
+                            if (thisBalance > 1) {
+                                return rebalanceSTATICnewLeftHeavy(thiz, assigment, thisleftNode);
+                            }
+                            return true;
+                        }
+                    }
+                    return false;
+                } else {
+                    if (thiz.left instanceof Node<K, V> thisleftNode && thiz.right instanceof Node<K, V> thisrightNode) {
+                        synchronized (thisleftNode) {
+                            synchronized (thisrightNode) {
+                                thisBalance = thisleftNode.height - thisrightNode.height;
+                                if (thisBalance > 1) {
+                                    return rebalanceSTATICnewLeftHeavy(thiz, assigment, thisleftNode);
+                                } else if (thisBalance < -1) {
+                                    return rebalanceSTATICnewRightHeavy(thiz, assigment, thisrightNode);
+                                }
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> boolean rebalanceSTATICnewRightHeavy(Node<K, V> thiz, Assigment<K, V> assigment, Node<K, V> thisrightNode) {
+            // right heavy
+            if (thisrightNode.right instanceof NodeBlocker<K, V>) {
+                return false;
+            }
+            if (thisrightNode.left instanceof NodeBlocker<K, V>) {
+                return false;
+            }//
+            if (thiz.right.balanceNEW() > 0) {
+                if (thisrightNode.left == null) {
+                    System.out.println("why is this?");
+                }
+                // right left heavy
+                synchronized (thisrightNode.left) {
+                    if (thisrightNode.left.right() != null && thisrightNode.left.right() instanceof NodeBlocker<K, V>) {
+                        return false;
+                    }
+                    if (thisrightNode.left.left() != null && thisrightNode.left.left() instanceof NodeBlocker<K, V>) {
+                        return false;
+                    }
+                    // rotate rightLeft
+                    AbstractNode<K, V> re = thisrightNode.left;
+                    rotateRightNEW(thisrightNode);
+                    thiz.right = re;
+                    rotateLeftNEW(thiz);
+                    assigment.assign(re);
+                    return true;
+                }
+            } else {
+                AbstractNode<K, V> re = thiz.right;
+                rotateLeftNEW(thiz);
+                assigment.assign(re);
+                return true;
+            }
+        }
+
+        private static <K extends Comparable<K>, V> boolean rebalanceSTATICnewLeftHeavy(Node<K, V> thiz, Assigment<K, V> assigment, Node<K, V> thisleftNode) {
+            // left heavy
+            if (thisleftNode.left instanceof NodeBlocker<K, V>) {
+                return false;
+            }
+            if (thisleftNode.right instanceof NodeBlocker<K, V>) {
+                return false;
+            }//
+            if (thiz.left.balanceNEW() < 0) {
+                if (thisleftNode.right == null) {
+                    System.out.println("why is this?");
+                }
+                // left right heavy
+                synchronized (thisleftNode.right) {
+                    if (thisleftNode.right.left() != null && thisleftNode.right.left() instanceof NodeBlocker<K, V>) {
+                        return false;
+                    }
+                    if (thisleftNode.right.right() != null && thisleftNode.right.right() instanceof NodeBlocker<K, V>) {
+                        return false;
+                    }
+                    // rotate leftRight
+                    AbstractNode<K, V> re = thisleftNode.right;
+                    rotateLeftNEW(thisleftNode);
+                    thiz.left = re;
+                    rotateRightNEW(thiz);
+                    assigment.assign(re);
+                    return true;
+                }
+            } else {
+                AbstractNode<K, V> re = thiz.left;
+                rotateRightNEW(thiz);
+                assigment.assign(re);
+                return true;
             }
         }
 
@@ -897,13 +1271,13 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             int thisBalance = thiz.balanceNEW();
             if (thisBalance > 1) {
                 // left heavy
-                if(thiz.left instanceof Node<K,V> thisleftNode){
+                if (thiz.left instanceof Node<K, V> thisleftNode) {
                     synchronized (thiz.left) {
                         if (thiz.balanceNEW() > 1) {
-                            if(thisleftNode.left instanceof NodeBlocker<K,V>){
+                            if (thisleftNode.left instanceof NodeBlocker<K, V>) {
                                 return -1;
                             }
-                            if(thisleftNode.right instanceof NodeBlocker<K,V>){
+                            if (thisleftNode.right instanceof NodeBlocker<K, V>) {
                                 return -1;
                             }
                             if (thiz.left.balanceNEW() < 0) {
@@ -912,10 +1286,10 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                 }
                                 // left right heavy
                                 synchronized (thisleftNode.right) {
-                                    if(thisleftNode.right.left() != null && thisleftNode.right.left() instanceof NodeBlocker<K,V>){
+                                    if (thisleftNode.right.left() != null && thisleftNode.right.left() instanceof NodeBlocker<K, V>) {
                                         return -1;
                                     }
-                                    if(thisleftNode.right.right() != null && thisleftNode.right.right() instanceof NodeBlocker<K,V>){
+                                    if (thisleftNode.right.right() != null && thisleftNode.right.right() instanceof NodeBlocker<K, V>) {
                                         return -1;
                                     }
 
@@ -936,19 +1310,18 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         }
                         return 0;// thiz;
                     }
-                }
-                else{
+                } else {
                     return -1;
                 }
 
             } else if (thisBalance < -1) {
                 // right heavy
-                if(thiz.right instanceof Node<K,V> thisrightNode){
+                if (thiz.right instanceof Node<K, V> thisrightNode) {
                     synchronized (thiz.right) {
-                        if(thisrightNode.right instanceof NodeBlocker<K,V>){
+                        if (thisrightNode.right instanceof NodeBlocker<K, V>) {
                             return -1;
                         }
-                        if(thisrightNode.left instanceof NodeBlocker<K,V>){
+                        if (thisrightNode.left instanceof NodeBlocker<K, V>) {
                             return -1;
                         }
                         if (thiz.balanceNEW() < -1) {
@@ -958,10 +1331,10 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                 }
                                 // right left heavy
                                 synchronized (thisrightNode.left) {
-                                    if(thisrightNode.left.right() != null && thisrightNode.left.right() instanceof NodeBlocker<K,V>){
+                                    if (thisrightNode.left.right() != null && thisrightNode.left.right() instanceof NodeBlocker<K, V>) {
                                         return -1;
                                     }
-                                    if(thisrightNode.left.left() != null && thisrightNode.left.left() instanceof NodeBlocker<K,V>){
+                                    if (thisrightNode.left.left() != null && thisrightNode.left.left() instanceof NodeBlocker<K, V>) {
                                         return -1;
                                     }
                                     // rotate rightLeft
@@ -981,8 +1354,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         }
                         return 0;// thiz;
                     }
-                }
-                else{
+                } else {
                     return -1;
                 }
             }
@@ -1002,11 +1374,11 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
          *      rl   y       x    rl
          * </pre>
          */
-        public static <K extends Comparable<K>, V> void rotateLeftNEW(Node<K, V> thiz){
-            if(thiz.right instanceof Node<K,V> r){
+        public static <K extends Comparable<K>, V> void rotateLeftNEW(Node<K, V> thiz) {
+            if (thiz.right instanceof Node<K, V> r) {
 
-                if(r.left instanceof NodeBlocker<K,V>){
-                    System.err.println("geht ja gar nicht b");
+                if (r.left != null && !(r.left instanceof Node<K, V>)) {
+                    System.err.println("geht ja gar nicht b " + r.left);
                 }
                 thiz.right = r.left;
 
@@ -1016,8 +1388,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 r.recalculateHeightNEW();
 
 
-            }
-            else{
+            } else {
                 System.err.println("geht ja gar nicht a");
             }
 
@@ -1034,12 +1405,12 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
          *      x   lr                lr    y
          * </pre>
          */
-        public static <K extends Comparable<K>, V> void rotateRightNEW( Node<K, V> thiz ){
+        public static <K extends Comparable<K>, V> void rotateRightNEW(Node<K, V> thiz) {
 
-            if(thiz.left instanceof Node<K,V> l){
+            if (thiz.left instanceof Node<K, V> l) {
 
-                if(l.right instanceof NodeBlocker<K,V>){
-                    System.err.println("geht ja gar nicht 2");
+                if (l.right != null && !(l.right instanceof Node<K, V>)) {
+                    System.err.println("geht ja gar nicht 2 " + l.right);
                 }
                 thiz.left = l.right;
 
@@ -1047,18 +1418,16 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 thiz.recalculateHeightNEW();
                 l.recalculateHeightNEW();
 
-            }
-            else{
+            } else {
                 System.err.println("geht ja gar nicht 1");
             }
 
         }
 
 
-
-
 ////////////////////////////////////////////////////
     }
+
     static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V> {
 
         private Thread lockOwner;
@@ -1068,6 +1437,8 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
         volatile V value;
 
         abstract AbstractNode<K, V> deleteMinRight(NodeBlocker<K, V> blockerFromParent, Operation unblockParent, Assigment<K, V> referenceToDeleted, Node<K, V> deleted);
+
+        public abstract int insertRecursiveNEW2(NodeBlocker<K, V> blocker, OperationInt makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate);
 
         public abstract int insertRecursiveNEW(NodeBlocker<K, V> blocker, Operation makeParentGrantParentsChild, Operation makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate);
         //public abstract int insertRecursiveNEW(NodeBlocker<K, V> blocker, Operation makeThisParentsChilds, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate);
@@ -1108,24 +1479,87 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             return;
         }
 
-        abstract AbstractNode<K,V> right();
+        int validateNode(K min, K max, boolean skipBalance) {
+            try {
+                AbstractNode<K, V> node = this;
 
-        abstract AbstractNode<K,V> left();
+                if (node instanceof NodeBlocker<K, V> blocker) {
+                    return blocker.height;
+                }
 
+                AbstractNode<K, V> left;
+                AbstractNode<K, V> right;
+                K key;
+                int storedHeight;
+                left = node.left();
+                right = node.right();
+                key = node.key;
+                storedHeight = node.height();
+
+                boolean skipBalanceChilds = false;
+                if (left instanceof NodeBlocker<K, V>) {
+                    System.err.println("found blocker: left of Key " + key + " ");
+                    skipBalanceChilds = true;
+                }
+                if (right instanceof NodeBlocker<K, V>) {
+                    System.err.println("found blocker: right of Key " + key + " ");
+                    skipBalanceChilds = true;
+                }
+
+                if (left != null && !(left instanceof NodeBlocker<K, V>) && key.compareTo(left.key) <= 0) {
+                    System.err.println("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
+                }
+                if (right != null && !(right instanceof NodeBlocker<K, V>) && key.compareTo(right.key) >= 0) {
+                    System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
+                }
+
+                if (min != null && key.compareTo(min) <= 0) {
+                    System.err.println("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
+                }
+                if (max != null && key.compareTo(max) >= 0) {
+                    System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
+                }
+
+                int leftHeight = left != null ? left.validateNode(min, key, false) : 0;
+                int rightHeight = right != null ? right.validateNode(key, max, false) : 0;
+                int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+                int diff = Math.abs(leftHeight - rightHeight);
+
+                if (!skipBalanceChilds && diff > 1) {
+                    System.err.println("AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
+                }
+                if (!skipBalanceChilds && calculatedHeight != storedHeight) {
+                    System.err.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
+                }
+
+                int leftHeightS = left != null ? left.height() : 0;
+                int rightHeightS = right != null ? right.height() : 0;
+                int calculatedHeightS = Math.max(leftHeightS, rightHeightS) + 1;
+                int diffS = Math.abs(leftHeightS - rightHeightS);
+                if (!skipBalance && diffS > 1) {
+                    System.err.println("2 AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
+                }
+                if (!skipBalance && calculatedHeightS != storedHeight) {
+                    System.err.println("2 Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
+                }
+
+                return skipBalanceChilds ? storedHeight : calculatedHeight;
+            } catch (Exception e) {
+                System.err.println("schau an " + e.getMessage());
+                throw e;
+            }
+        }
+
+
+        abstract AbstractNode<K, V> right();
+
+        abstract AbstractNode<K, V> left();
 
 
         int recalculateHeightAndReportChange(int oldHeight) {
             this.recalculateHeightNEW();
             return oldHeight == this.height() ? 0 : 1;
         }
-
-
-
-
-
-
-
-
 
 
         @Override
@@ -1152,6 +1586,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
         abstract Node<K, V> find(K keyToFind);
 
+
         abstract int rebalanceLeft(NodeBlocker<K, V> blocker);
 
         protected abstract int rebalanceRight(NodeBlocker<K, V> blocker);
@@ -1167,8 +1602,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             EntryChainItem<K, V> newEntry = new EntryChainItem<>(entry);
             if (this.first == null) {
                 this.first = newEntry;
-            }
-            else {
+            } else {
                 this.last.next = newEntry;
             }
             this.last = newEntry;
@@ -1317,58 +1751,59 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
      *        B   C          A           B
      * </pre>
 
-    private static <K extends Comparable<K>, V> void xrotateLeftLocked(Node<K, V> upper, Node<K, V> lowerRight) {
-        if (upper.right != lowerRight) {
-            return;
-        }
+     private static <K extends Comparable<K>, V> void xrotateLeftLocked(Node<K, V> upper, Node<K, V> lowerRight) {
+     if (upper.right != lowerRight) {
+     return;
+     }
 
-        K oldUpperKey = upper.key;
-        V oldUpperValue = upper.value;
-        Node<K, V> oldUpperLeft = upper.left;
-        Node<K, V> lowerLeft = lowerRight.left;
-        Node<K, V> lowerRightRight = lowerRight.right;
+     K oldUpperKey = upper.key;
+     V oldUpperValue = upper.value;
+     Node<K, V> oldUpperLeft = upper.left;
+     Node<K, V> lowerLeft = lowerRight.left;
+     Node<K, V> lowerRightRight = lowerRight.right;
 
-        upper.key = lowerRight.key;
-        upper.value = lowerRight.value;
-        upper.left = lowerRight;
-        upper.right = lowerRightRight;
+     upper.key = lowerRight.key;
+     upper.value = lowerRight.value;
+     upper.left = lowerRight;
+     upper.right = lowerRightRight;
 
-        lowerRight.key = oldUpperKey;
-        lowerRight.value = oldUpperValue;
-        lowerRight.left = oldUpperLeft;
-        lowerRight.right = lowerLeft;
+     lowerRight.key = oldUpperKey;
+     lowerRight.value = oldUpperValue;
+     lowerRight.left = oldUpperLeft;
+     lowerRight.right = lowerLeft;
 
-        lowerRight.recalculateHeightLocked();
-        upper.recalculateHeightLocked();
-    }*/
+     lowerRight.recalculateHeightLocked();
+     upper.recalculateHeightLocked();
+     }*/
 
     /**
      * Right rotation without replacing the subtree root object.
-
-    private static <K extends Comparable<K>, V> void rotateRightLocked(Node<K, V> upper, Node<K, V> lowerLeft) {
-        if (upper.left != lowerLeft) {
-            return;
-        }
-
-        K oldUpperKey = upper.key;
-        V oldUpperValue = upper.value;
-        Node<K, V> lowerLeftLeft = lowerLeft.left;
-        Node<K, V> lowerRight = lowerLeft.right;
-        Node<K, V> oldUpperRight = upper.right;
-
-        upper.key = lowerLeft.key;
-        upper.value = lowerLeft.value;
-        upper.left = lowerLeftLeft;
-        upper.right = lowerLeft;
-
-        lowerLeft.key = oldUpperKey;
-        lowerLeft.value = oldUpperValue;
-        lowerLeft.left = lowerRight;
-        lowerLeft.right = oldUpperRight;
-
-        lowerLeft.recalculateHeightLocked();
-        upper.recalculateHeightLocked();
-    }*/
+     * <p>
+     * private static <K extends Comparable<K>, V> void rotateRightLocked(Node<K, V> upper, Node<K, V> lowerLeft) {
+     * if (upper.left != lowerLeft) {
+     * return;
+     * }
+     * <p>
+     * K oldUpperKey = upper.key;
+     * V oldUpperValue = upper.value;
+     * Node<K, V> lowerLeftLeft = lowerLeft.left;
+     * Node<K, V> lowerRight = lowerLeft.right;
+     * Node<K, V> oldUpperRight = upper.right;
+     * <p>
+     * upper.key = lowerLeft.key;
+     * upper.value = lowerLeft.value;
+     * upper.left = lowerLeftLeft;
+     * upper.right = lowerLeft;
+     * <p>
+     * lowerLeft.key = oldUpperKey;
+     * lowerLeft.value = oldUpperValue;
+     * lowerLeft.left = lowerRight;
+     * lowerLeft.right = oldUpperRight;
+     * <p>
+     * lowerLeft.recalculateHeightLocked();
+     * upper.recalculateHeightLocked();
+     * }
+     */
 
     @FunctionalInterface
     interface TreeOperation<K extends Comparable<K>, V> {
@@ -1381,9 +1816,20 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
     }
 
     @FunctionalInterface
-    interface Assigment <K extends Comparable<K>, V> {
+    interface OperationInt {
+        int execute();
+    }
+
+    @FunctionalInterface
+    interface Assigment<K extends Comparable<K>, V> {
         void assign(AbstractNode<K, V> newNode);
     }
+
+    @FunctionalInterface
+    interface Assigment2<K extends Comparable<K>, V> {
+        void assign(Node<K, V> newNode);
+    }
+
 
     @FunctionalInterface
     interface Child<K extends Comparable<K>, V> {
@@ -1406,7 +1852,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
         }
 
         // Utility functions for traversal
-        void preOrder(AbstractNode<K,V> node) {
+        void preOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 System.out.print(node.key + " ");
                 preOrder(node.left());
@@ -1414,7 +1860,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             }
         }
 
-        void inOrder(AbstractNode<K,V> node) {
+        void inOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 inOrder(node.left());
                 System.out.print(node.key + " ");
@@ -1422,7 +1868,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             }
         }
 
-        void reverseOrder(AbstractNode<K,V> node) {
+        void reverseOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 reverseOrder(node.right());
                 System.out.print(node.key + " ");
@@ -1430,7 +1876,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             }
         }
 
-        void postOrder(AbstractNode<K,V> node) {
+        void postOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 postOrder(node.left());
                 postOrder(node.right());
@@ -1444,21 +1890,21 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
         abstract Node<K, V> create(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory);
 
-        private int rebalanceRootorg(){
+        private int rebalanceRootorg() {
             synchronized (this) {
                 if (this.root == null) {
                     return 0;
                 }
-                if(this.root instanceof Node<K,V> thisrootNode){
-                   // int rootBalance = this.root.balanceNEW();
-                   // if (rootBalance >= -1 && rootBalance <= 1) {
-                   //     return 0;
-                   // }
+                if (this.root instanceof Node<K, V> thisrootNode) {
+                    // int rootBalance = this.root.balanceNEW();
+                    // if (rootBalance >= -1 && rootBalance <= 1) {
+                    //     return 0;
+                    // }
                     synchronized (this.root) {
-                        if(thisrootNode.right != null && !(thisrootNode.right instanceof Node<K,V>)){ // need to check because we call balanaceNew which calls height on left and right
+                        if (thisrootNode.right != null && !(thisrootNode.right instanceof Node<K, V>)) { // need to check because we call balanaceNew which calls height on left and right
                             return -1;
                         }
-                        if(thisrootNode.left != null && !(thisrootNode.left instanceof Node<K,V>)){ // need to check because we call balanaceNew which calls height on left and right
+                        if (thisrootNode.left != null && !(thisrootNode.left instanceof Node<K, V>)) { // need to check because we call balanaceNew which calls height on left and right
                             return -1;
                         }
                         return Node.rebalanceSTATIC(
@@ -1469,8 +1915,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                                 }
                         );
                     }
-                }
-                else{
+                } else {
                     return -1;
                 }
             }
@@ -1481,117 +1926,191 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
             //System.out.println(parent + " - " + this + " | " + Thread.currentThread().getName());
             int retryCount = 0;
-            NodeBlocker<K,V> blocker = new NodeBlocker<>(valueFactory);
+            NodeBlocker<K, V> blocker = new NodeBlocker<>(valueFactory);
             synchronized (blocker) {
                 int re;
-            AbstractNode<K, V> childNode;
-                    do {
-                        synchronized (this) {
-                            if (this.root == null) {
-                                this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
-                                return 0;
-                            }
-                            childNode = this.root;
-                            this.root = blocker;
+                AbstractNode<K, V> childNode;
+                do {
+                    synchronized (this) {
+                        if (this.root == null) {
+                            this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                            return 0;
                         }
-                        if(childNode == null){
-                            System.out.println("can not be. uups 1");
-                        }
-                        AbstractNode<K, V> finalChildNode = childNode;
-                        if(childNode instanceof NodeBlocker<K,V> nb){
-                            pauseAfterBlockedRebalanceRetryIns(++retryCount, nb);
-                        }
-                        re = childNode.insertRecursiveNEW(blocker, () -> {}, () -> {
-//                            synchronized (this) {
-                                this.root = finalChildNode;
-//                            }
-                        }, keyToInsert, valueFactory, valueUpdate);
-                    } while (re == -1);
-                    if (re > 0) {
-                        re = this.rebalanceRoot();
-                        retryCount = 0;
-                        while( re == -1 ){
-                            //System.out.println("try rebalanceRoot again " + Thread.currentThread());
-                            pauseAfterBlockedRebalanceRetryIns(++retryCount);
-                            re = this.rebalanceRoot();
-                            // since we makeThisParentsChilds later this does not happen often
-                            //System.out.println("try rebalanceLeft again " + Thread.currentThread());
-                        }
+                        childNode = this.root;
+                        this.root = blocker;
                     }
-                    //makeThisParentsChilds.execute();
-                    return re;
+                    if (childNode == null) {
+                        System.out.println("can not be. uups 1");
+                    }
+                    AbstractNode<K, V> finalChildNode = childNode;
+                    if (childNode instanceof NodeBlocker<K, V> nb) {
+                        pauseAfterBlockedRebalanceRetryIns(++retryCount, nb);
+                    }
+                    re = childNode.insertRecursiveNEW(blocker, () -> {
+                    }, () -> {
+//                            synchronized (this) {
+                        this.root = finalChildNode;
+//                            }
+                    }, keyToInsert, valueFactory, valueUpdate);
+                } while (re == -1);
+                if (re > 0) {
+                    re = this.rebalanceRoot();
+                    retryCount = 0;
+                    while (re == -1) {
+                        //System.out.println("try rebalanceRoot again " + Thread.currentThread());
+                        pauseAfterBlockedRebalanceRetryIns(++retryCount);
+                        re = this.rebalanceRoot();
+                        // since we makeThisParentsChilds later this does not happen often
+                        //System.out.println("try rebalanceLeft again " + Thread.currentThread());
+                    }
+                }
+                //makeThisParentsChilds.execute();
+                return re;
             }
         }
 
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            NodeBlocker<K, V> blocker = new NodeBlocker<>(valueFactory);
 
-            NodeBlocker<K,V> blocker = new NodeBlocker<>(valueFactory);
+            AbstractNode<K, V> childNode;
+            synchronized (blocker) {
+                while (true) {
+                    synchronized (this) {
+                        if (this.root == null) {
+                            this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                            this.validateTree();
+                            return 1;
+                        }
+                        if (this.root instanceof Node<K, V> thisleft) {
+                            synchronized (this.root) {
+                                childNode = this.root;
+                                blocker.height = thisleft.height;
+                                this.root = blocker;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            int re = childNode.insertRecursiveNEW2(blocker, () -> {
+                //while (true) {
+                synchronized (this) {
+                    //if (this.right instanceof NodeBlocker<K, V>) {
+                    //    continue;
+                    //}
+                    //synchronized (this.right) {
+                    this.root = childNode;
+                    this.validateTree();
+                    return -3;
+                    //}
+                }
+                //}
+            }, keyToInsert, valueFactory, valueUpdate);
+            if (re == 0) {
+                return 0;
+            }
+
+            synchronized (blocker) {
+                boolean balanced = false;
+                while (true) {
+                    synchronized (this) {
+                        //if (!(this.right instanceof NodeBlocker<K, V>)) {
+                        //synchronized (this.right) {
+                        if (this.root == null) {
+                            return 0;
+                        }
+                        if (this.root instanceof Node<K, V> thisleftNode) {
+                            balanced = rebalanceSTATICnew(
+                                    thisleftNode,
+                                    (child) -> {
+                                        this.root = child;
+                                    }
+                            );
+                        }
+                        if (!balanced) {
+                            continue;
+                        }
+                        this.validateTree();
+                        return 0;
+                        //}
+                        //}
+                    }
+                }
+            }
+
+        }
+
+        public int insertRecursiveNEWold(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
+            NodeBlocker<K, V> blocker = new NodeBlocker<>(valueFactory);
 
             int re;
             int retryCount = 0;
             AbstractNode<K, V> childNode;
 
-                retryCount = 0;
-                synchronized (blocker) {
-                    do {
-                        synchronized (this) {
-                            if (this.root == null) {
-                                this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
-                                return 0;
-                            }
-                            if (this.root instanceof NodeBlocker<K, V> nb) {
-                                pauseAfterBlockedRebalanceRetryIns(++retryCount, nb);
-                                re = -1;
-                                continue;
-                            }
-                            childNode = this.root;
-                            this.root = blocker;
-                            break;
-                        }
-
-                    } while (true);
-                }
-
+            retryCount = 0;
+            synchronized (blocker) {
                 do {
-                    if(childNode == null){
-                        System.out.println("uups 5");
-                    }
-                    if(childNode instanceof NodeBlocker<K,V>){
-                        System.out.println("uups 6");
-                    }
-                    AbstractNode<K, V> finalChildNode = childNode;
-                    re = childNode.insertRecursiveNEW(blocker, ()->{}, () -> {
-                        //synchronized (this) {
-                        this.root = finalChildNode;
-                        //}
-                    }, keyToInsert, valueFactory, valueUpdate);
-                    //re = childNode.insertRecursiveNEWL(blocker, this, keyToInsert, valueFactory, valueUpdate);
-                } while (re == -1);
-//                    makeThisParentsChilds.execute();
-                if (re > 0) {
-                    synchronized (blocker) {
-                        re = this.rebalanceRoot();
-                        retryCount = 0;
-                        while (re == -1) {
-                            pauseAfterBlockedRebalanceRetryIns(++retryCount);
-                            re = this.rebalanceRoot();
-                            // since we makeThisParentsChilds later this does not happen often
-                            //System.out.println("try rebalanceLeft again " + Thread.currentThread());
+                    synchronized (this) {
+                        if (this.root == null) {
+                            this.root = new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
+                            return 0;
                         }
+                        if (this.root instanceof NodeBlocker<K, V> nb) {
+                            pauseAfterBlockedRebalanceRetryIns(++retryCount, nb);
+                            re = -1;
+                            continue;
+                        }
+                        childNode = this.root;
+                        this.root = blocker;
+                        break;
+                    }
+
+                } while (true);
+            }
+
+            do {
+                if (childNode == null) {
+                    System.out.println("uups 5");
+                }
+                if (childNode instanceof NodeBlocker<K, V>) {
+                    System.out.println("uups 6");
+                }
+                AbstractNode<K, V> finalChildNode = childNode;
+                re = childNode.insertRecursiveNEW(blocker, () -> {
+                }, () -> {
+                    //synchronized (this) {
+                    this.root = finalChildNode;
+                    //}
+                }, keyToInsert, valueFactory, valueUpdate);
+                //re = childNode.insertRecursiveNEWL(blocker, this, keyToInsert, valueFactory, valueUpdate);
+            } while (re == -1);
+//                    makeThisParentsChilds.execute();
+            if (re > 0) {
+                synchronized (blocker) {
+                    re = this.rebalanceRoot();
+                    retryCount = 0;
+                    while (re == -1) {
+                        pauseAfterBlockedRebalanceRetryIns(++retryCount);
+                        re = this.rebalanceRoot();
+                        // since we makeThisParentsChilds later this does not happen often
+                        //System.out.println("try rebalanceLeft again " + Thread.currentThread());
                     }
                 }
-                //makeThisParentsChilds.execute();
-                return re;
+            }
+            //makeThisParentsChilds.execute();
+            return re;
 
             //
         }
 
-        int rebalanceRoot(){
-            AbstractNode<K,V> childNode = null;
+        int rebalanceRoot() {
+            AbstractNode<K, V> childNode = null;
             synchronized (this) {
                 childNode = this.root;
             }
-            if(childNode instanceof NodeBlocker<K,V> nb){
+            if (childNode instanceof NodeBlocker<K, V> nb) {
                 //nb.waitForMe();
                 return -1;//nb.waitForMe();
             }
@@ -1600,12 +2119,12 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 if (this.root == null) {
                     return 0;
                 }
-                if(this.root instanceof Node<K,V> thisrootNode){
+                if (this.root instanceof Node<K, V> thisrootNode) {
                     synchronized (this.root) {
-                        if(thisrootNode.left != null && thisrootNode.left instanceof NodeBlocker<K,V>){
+                        if (thisrootNode.left != null && thisrootNode.left instanceof NodeBlocker<K, V>) {
                             return -1;
                         }
-                        if(thisrootNode.right != null && thisrootNode.right instanceof NodeBlocker<K,V>){
+                        if (thisrootNode.right != null && thisrootNode.right instanceof NodeBlocker<K, V>) {
                             return -1;
                         }
                         return Node.rebalanceSTATIC(
@@ -1617,8 +2136,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         );
 
                     }
-                }
-                else {
+                } else {
                     return -1;
                 }
 
@@ -1626,7 +2144,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
         }
 
         public int deleteRecursiveNEW(K keyToDelete) {
-            NodeBlocker<K,V> blocker = new NodeBlocker<>(keyToDelete);
+            NodeBlocker<K, V> blocker = new NodeBlocker<>(keyToDelete);
 
             int re;
             AbstractNode<K, V> childNode;
@@ -1640,7 +2158,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                         childNode = this.root;
                         this.root = blocker;
                     }
-                    if(childNode == null){
+                    if (childNode == null) {
                         System.out.println("can not be. ooch 3");
                     }
 
@@ -1651,7 +2169,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                     }, keyToDelete);
                 } while (re == 1);
                 int retryCount = 0;
-                while( this.rebalanceRoot() == -1 ){
+                while (this.rebalanceRoot() == -1) {
                     // since we makeThisParentsChilds later this does not happen often
                     //System.out.println("try rebalanceRoot delete again " + Thread.currentThread());
                     pauseAfterBlockedRebalanceRetryDel(++retryCount, blocker);
@@ -1696,9 +2214,6 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
         }
 
 
-
-
-
         public V findInTree(K keyToFind) {
             if (keyToFind == null) {
                 return null;
@@ -1723,25 +2238,27 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
                 }
 
                 if (cmp < 0) {
-                    current = current.left();
+                    AbstractNode<K, V> newcurrent = current.left();
                     retryCount = 0;
-                    while (current instanceof NodeBlocker<K, V> blocker) {
+                    while (newcurrent instanceof NodeBlocker<K, V> blocker) {
                         pauseAfterBlockedRebalanceRetryRead(++retryCount, blocker);
 //                        blocker.waitForMe();
                         synchronized (current) {
-                            current = current.left();
+                            newcurrent = current.left();
                         }
                     }
+                    current = newcurrent;
                 } else {
-                    current = current.right();
+                    AbstractNode<K, V> newcurrent = current.right();
                     retryCount = 0;
-                    while (current instanceof NodeBlocker<K, V> blocker) {
+                    while (newcurrent instanceof NodeBlocker<K, V> blocker) {
                         pauseAfterBlockedRebalanceRetryRead(++retryCount, blocker);
 //                        blocker.waitForMe();
                         synchronized (current) {
-                            current = current.right();
+                            newcurrent = current.right();
                         }
                     }
+                    current = newcurrent;
                 }
             }
             return null;
@@ -1762,10 +2279,10 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             AbstractNode<K, V> right;
             K key;
             V value;
-                left = node.left();
-                right = node.right();
-                key = node.key;
-                value = node.value;
+            left = node.left();
+            right = node.right();
+            key = node.key;
+            value = node.value;
 
             inOrder("l", left, entries);
             entries.add(new SnapshotEntry<>(key, value, node));
@@ -1776,65 +2293,74 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
             if (node == null) {
                 return null;
             }
-            if( node.key.equals(stopAtKey) ){
+            if (node.key.equals(stopAtKey)) {
                 consumer.accept(node);
                 return node;
             }
             AbstractNode<K, V> re = inOrder(node.left(), stopAtKey, consumer);
-            if(re != null){
+            if (re != null) {
                 return re;
             }
             return inOrder(node.right(), stopAtKey, consumer);
         }
 
         int validateTree() {
+            if (this.root instanceof NodeBlocker<K, V>) {
+                throw new RuntimeException("found blocker root");
+            }
             return validateNode(this.root, null, null);
         }
 
 
-
         private int validateNode(AbstractNode<K, V> node, K min, K max) {
-            if (node == null) {
-                return 0;
-            }
+            try {
+                if (node == null) {
+                    return 0;
+                }
+                if (node instanceof NodeBlocker<K,V> blocker) {
+                    return blocker.height;
+                }
 
-            AbstractNode<K, V> left;
-            AbstractNode<K, V> right;
-            K key;
-            int storedHeight;
+                AbstractNode<K, V> left;
+                AbstractNode<K, V> right;
+                K key;
+                int storedHeight;
                 left = node.left();
                 right = node.right();
                 key = node.key;
                 storedHeight = node.height();
 
 
-            if (left != null && key.compareTo(left.key) <= 0) {
-                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
-            }
-            if (right != null && key.compareTo(right.key) >= 0) {
-                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
-            }
+                if (left != null && left.key != null && key.compareTo(left.key) <= 0) {
+                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
+                }
+                if (right != null && right.key != null && key.compareTo(right.key) >= 0) {
+                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
+                }
 
-            if (min != null && key.compareTo(min) <= 0) {
-                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
-            }
-            if (max != null && key.compareTo(max) >= 0) {
-                throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
-            }
+                if (min != null && key.compareTo(min) <= 0) {
+                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
+                }
+                if (max != null && key.compareTo(max) >= 0) {
+                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
+                }
 
-            int leftHeight = validateNode(left, min, key);
-            int rightHeight = validateNode(right, key, max);
-            int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
-            int diff = Math.abs(leftHeight - rightHeight);
+                int leftHeight = validateNode(left, min, key);
+                int rightHeight = validateNode(right, key, max);
+                int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+                int diff = Math.abs(leftHeight - rightHeight);
 
-            if (diff > 1) {
-                throw new RuntimeException("AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
-            }
-            if (calculatedHeight != storedHeight) {
-                throw new RuntimeException("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
-            }
+                if (diff > 1) {
+                    throw new RuntimeException("AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
+                }
+                if (calculatedHeight != storedHeight) {
+                    throw new RuntimeException("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
+                }
 
-            return calculatedHeight;
+                return calculatedHeight;
+            } catch (Exception e) {
+                throw e;
+            }
         }
 
         int size() {
@@ -1843,13 +2369,13 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
     }
 
-    private static class ReverseNodeIterator<K extends Comparable<K>, V> extends AbstractNodeIterator<K,V> {
+    private static class ReverseNodeIterator<K extends Comparable<K>, V> extends AbstractNodeIterator<K, V> {
 
-        ReverseNodeIterator(AbstractNode<K,V> root) {
+        ReverseNodeIterator(AbstractNode<K, V> root) {
             pushRight(root);
         }
 
-        private void pushRight(AbstractNode<K,V> node) {
+        private void pushRight(AbstractNode<K, V> node) {
             while (node != null) {
                 super.stack = new LinkedListEntry<>(node, super.stack);
                 node = node.right();
@@ -1872,12 +2398,12 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
          *
          * @return the next {@code AbstractNode<K,V>} in descending (reverse in-order) order, or {@code null} if none
          */
-        public AbstractNode<K,V> nextNode() {
+        public AbstractNode<K, V> nextNode() {
             if (!hasNext()) {
                 //throw new NoSuchElementException();
                 return null;
             }
-            AbstractNode<K,V> node = super.stack.value;
+            AbstractNode<K, V> node = super.stack.value;
             super.stack = super.stack.next;
             pushRight(node.left());
             return node;
@@ -1885,11 +2411,12 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
     }
 
-    private static abstract class AbstractNodeIterator<K extends Comparable<K>, V>  {
+    private static abstract class AbstractNodeIterator<K extends Comparable<K>, V> {
 
-        private LinkedListEntry<K,V> stack;
+        private LinkedListEntry<K, V> stack;
 
-        AbstractNodeIterator() {}
+        AbstractNodeIterator() {
+        }
 
         /**
          * Returns {@code true} if the reverse-order iterator has more elements to yield.
@@ -1912,7 +2439,8 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
     record LinkedListEntry<K extends Comparable<K>, V>(
             AbstractNode<K, V> value,
             LinkedListEntry<K, V> next
-    ) {}
+    ) {
+    }
 
     /**
      * Iterator over set elements in descending order.
@@ -1932,14 +2460,15 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
          */
         @Override
         public K next() {
-            AbstractNode<K,K> node = super.nextNode();
+            AbstractNode<K, K> node = super.nextNode();
             return node.key;
         }
     }
 
     public static final class Set<K extends Comparable<K>> extends AvlTree2mfr2.AbstractTree<K, K> implements Iterable<K> {
 
-        public Set() {}
+        public Set() {
+        }
 
         public void insertIntoTree(K keyToInsert) {
             if (keyToInsert == null) {
@@ -1959,7 +2488,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
         @Override
         Node<K, K> create(K keyToInsert, AvlTree2mfr2.ValueFactory<K> valueFactory) {
-            return new Node<>( null, keyToInsert, valueFactory.create(), null, 1 );
+            return new Node<>(null, keyToInsert, valueFactory.create(), null, 1);
         }
 
         /**
@@ -2001,7 +2530,8 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
 
     public static final class Map<K extends Comparable<K>, V> extends AvlTree2mfr2.AbstractTree<K, V> implements Iterable<AvlTree2mfr2.Entry<K, V>> {
 
-        public Map() {}
+        public Map() {
+        }
 
         public void insertIntoTree(K keyToInsert, V valueToInsert) {
             if (keyToInsert == null) {
@@ -2042,7 +2572,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
          *
          * @return an iterable for reverse-order traversal of entries
          */
-        public Iterable<AvlTree2mfr2.Entry<K,V>> reverseIterable() {
+        public Iterable<AvlTree2mfr2.Entry<K, V>> reverseIterable() {
             return () -> new ReverseMapIterator<>(this.getRoot());
         }
 
@@ -2054,7 +2584,7 @@ AbstractNode<K, V> deleteMinLeft(NodeBlocker<K, V> blockerFromParent, Operation 
      * @param <K> key type
      * @param <V> value type
      */
-    public static class ReverseMapIterator<K extends Comparable<K>, V> extends ReverseNodeIterator<K, V> implements Iterator<AvlTree2mfr2.Entry<K,V>> {
+    public static class ReverseMapIterator<K extends Comparable<K>, V> extends ReverseNodeIterator<K, V> implements Iterator<AvlTree2mfr2.Entry<K, V>> {
 
         ReverseMapIterator(AbstractNode<K, V> root) {
             super(root);

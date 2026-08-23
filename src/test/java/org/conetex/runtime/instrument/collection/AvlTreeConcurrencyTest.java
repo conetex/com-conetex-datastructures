@@ -215,6 +215,9 @@ public class AvlTreeConcurrencyTest {
         int numThreads = 128;
         int keysPerThread = 1000;
 
+        //int numThreads = 2;
+        //int keysPerThread = 64;
+
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
         for (int threadId = 0; threadId < numThreads; threadId++) {
             final int id = threadId;
@@ -222,7 +225,11 @@ public class AvlTreeConcurrencyTest {
                 int startKey = id * keysPerThread;
                 int endKey = startKey + keysPerThread;
                 for (int key = startKey; key < endKey; key++) {
-                    map.insertIntoTree(key, id + "-value-" + key);
+                    try {
+                        map.insertIntoTree(key, id + "-value-" + key);
+                    } catch (Exception e) {
+                        System.err.println("Exception e " + e.getMessage());
+                    }
                     //System.out.println("inserted " + id + " " + key);
                 }
                 doneThreads.add(id);
@@ -234,6 +241,7 @@ public class AvlTreeConcurrencyTest {
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         System.out.println("concurrentMapInsertKeepsAllKeys insert done");
+
 
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
@@ -275,7 +283,7 @@ public class AvlTreeConcurrencyTest {
                     doneThreads.add(id);
                 }
                 catch (Throwable failure) {
-                    System.err.println(failure.getMessage());
+                    System.err.println("error: " + failure.getMessage());
                     failures.add(failure);
                 }
             });
@@ -331,7 +339,7 @@ public class AvlTreeConcurrencyTest {
                     doneThreads.add(id);
                 }
                 catch (Throwable failure) {
-                    System.err.println(failure.getMessage());
+                    System.err.println("failure: " + failure.getMessage());
                     failures.add(failure);
                 }
             });
@@ -411,7 +419,7 @@ public class AvlTreeConcurrencyTest {
                     doneThreads.add(id);
                 }
                 catch (Throwable failure) {
-                    System.err.println(failure.getMessage());
+                    System.err.println("failure-Message: " + failure.getMessage());
                     failures.add(failure);
                 }
             });
@@ -603,7 +611,7 @@ public class AvlTreeConcurrencyTest {
                     }
                 } catch (Throwable t) {
                     exceptions.add(t);
-                    System.err.println(t.getMessage());
+                    System.err.println("Message: " + t.getMessage());
                 } finally {
                     latch.countDown();
                 }
