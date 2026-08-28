@@ -12,7 +12,8 @@ public class AvlTreePerformanceTest {
 
     enum Workload {
 //        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
-        WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 10, 90),
+        //TMPCHANGED_THIS_ORIGINAL: WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 10, 90),
+        WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 0, 100),
 //        WRITE_HEAVY_WITH_DELETE_90("c) Heavy Delete (5% Read, 5% Write, 90% Delete)", 5, 5),
 //        BALANCED_DELETE_50("d) Balanced (25% Read, 25% Write, 50% Delete)", 25, 25)
         ;

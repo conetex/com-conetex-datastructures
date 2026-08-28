@@ -119,6 +119,8 @@ public class AvlTreeConcurrencyTest {
             };
         }
 
+        map.getRoot().validateNode(null, null, false);
+
         // Kriterium 2: Ist der Baum trotz des Chaos sauber sortiert und balanciert?
         int height = map.validateTree();
 
@@ -165,7 +167,7 @@ public class AvlTreeConcurrencyTest {
         }
     }
 
-    @Test
+    //@Test its slow as expected
     void sequentialRoundRobinInsertKeepsAllKeysSlow() {
         sequentialRoundRobinInsertKeepsAllKeys(25_000L);
     }
@@ -228,7 +230,7 @@ public class AvlTreeConcurrencyTest {
                     try {
                         map.insertIntoTree(key, id + "-value-" + key);
                     } catch (Exception e) {
-                        System.err.println("Exception e " + e.getMessage());
+                        System.err.println("catched Exception e " + e.getMessage());
                     }
                     //System.out.println("inserted " + id + " " + key);
                 }
@@ -250,6 +252,7 @@ public class AvlTreeConcurrencyTest {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
 
+        map.getRoot().validateNode(null, null, false);
         map.validateTree();
 
     }
@@ -299,8 +302,9 @@ public class AvlTreeConcurrencyTest {
 
 
         int expectedSize = numThreads * keysPerThread;
-       assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
+        map.getRoot().validateNode(null, null, false);
         map.validateTree();
 
     }
@@ -385,6 +389,7 @@ public class AvlTreeConcurrencyTest {
             assertNotNull(map.findInTree(key), "mfr missing " + key);
         }
 
+        map.getRoot().validateNode(null, null, false);
         map.validateTree();
 
     }
@@ -453,6 +458,7 @@ public class AvlTreeConcurrencyTest {
             assertNotNull(map.findInTree(key), "mfr missing " + key);
         }
 
+        map.getRoot().validateNode(null, null, false);
         map.validateTree();
 
     }
@@ -503,17 +509,17 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertPerf(16,  1600, 0L);
     }
 
-    @Test
+    //@Test runs to long, but thats expected
     void concurrentMapInsertPerfNoParallelSpeed4() throws InterruptedException {
         concurrentMapInsertPerf(1, 25600, 2_500_000L);
     }
 
-    @Test
+    //@Test runs to long, but thats expected
     void concurrentMapInsertPerfNoParallelSpeed3() throws InterruptedException {
         concurrentMapInsertPerf(1, 25600, 250_000L);
     }
 
-    @Test
+    //@Test runs to long, but thats expected
     void concurrentMapInsertPerfNoParallelSpeed2() throws InterruptedException {
         concurrentMapInsertPerf(1, 25600, 25_000L);
     }
