@@ -24,13 +24,14 @@ public class AvlTreePerformanceTest {
     enum Parallelism {
         HEAVY("A) Heavy Parallel (16 Threads)", 24),
 //        NORMAL("B) Normal Parallel (4 Threads)", 8),
-//        LOW("C) no Parallel (2 Threads)", 2)
+//        LOW("C) no Parallel (2 Threads)", 4)
         ;
         final String name; final int threads;
         Parallelism(String name, int t) { this.name = name; this.threads = t; }
     }
 
     enum Contention {
+        //LOW("temp super Low Collision", 2_000_000)//,
         LOW("Low Collision", 500_000),
         HIGH("High Collision", 1_000)
         ;
@@ -133,10 +134,11 @@ balance only if needed
                         long t2 = measure("SyncTree", p.threads, c.keyRange, w, syncTree::get, syncTree::put, syncTree::remove);
                         long t3 = measure("MyAVL", p.threads, c.keyRange, w, avlTree::findInTree, avlTree::insertIntoTree, avlTree::deleteFromTree);
 
-                        AvlTreeValidator.validateTree(avlTree);
-
                         System.out.printf("=> CSLM: %dms | AVL: %dms | SyncTree: %dms", t1, t3, t2);
                         System.out.printf("       [SZENARIO] %s | %s | %s | %s\n", w.name, p.name, c.name, f.name);
+
+                        AvlTreeValidator.validateTree(avlTree);
+
                     }
                 }
             }

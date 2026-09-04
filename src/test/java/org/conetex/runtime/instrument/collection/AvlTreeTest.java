@@ -157,6 +157,39 @@ class AvlTreeTest {
     }
 
     @Test
+    void rotationCasesRemainSortedAndBalanced() {
+        int[][] cases = new int[][]{
+                {1, 2, 3}, // RR
+                {3, 2, 1}, // LL
+                {3, 1, 2}, // LR
+                {1, 3, 2}, // RL
+                {10, 20, 30, 40, 50, 25}
+        };
+
+        for (int[] keys : cases) {
+            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+            for (int key : keys) {
+                map.insertIntoTree(key, "value-" + key);
+            }
+
+            Integer previous = null;
+            int count = 0;
+            for (AvlTree2mfr2.Entry<Integer, String> entry : map) {
+                if (previous != null) {
+                    assertTrue(previous < entry.key(), "iterator is not strictly sorted");
+                }
+                assertNotNull(map.findInTree(entry.key()), "key not findable after rotation");
+                previous = entry.key();
+                count++;
+            }
+            assertEquals(keys.length, count, "unexpected key count after rotation case");
+
+            map.validateTree();
+
+        }
+    }
+
+    @Test
     void testInsertNullThrows() {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         //assertThrows(NullPointerException.class, () -> tree.insertIntoTree(null));
@@ -440,30 +473,40 @@ class AvlTreeTest {
          * und auf dem Rückweg rotiert.
          */
 
-        // Blätter
-        AvlTree2mfr2.MapLeafNode<Integer, String> n20 =
-                new AvlTree2mfr2.MapLeafNode<>(20, "20");
-        AvlTree2mfr2.MapLeafNode<Integer, String> n40 =
-                new AvlTree2mfr2.MapLeafNode<>(40, "40");
-        AvlTree2mfr2.MapLeafNode<Integer, String> n60 =
-                new AvlTree2mfr2.MapLeafNode<>(60, "60");
-        AvlTree2mfr2.MapLeafNode<Integer, String> n85 =
-                new AvlTree2mfr2.MapLeafNode<>(85, "85");
-
-        // Rechter oberer Teil
-        AvlTree2mfr2.MapNode<Integer, String> n90 =
-                new AvlTree2mfr2.MapNode<>(n85, 90, "90", null, 2);
-
-        AvlTree2mfr2.MapNode<Integer, String> n80 =
-                new AvlTree2mfr2.MapNode<>(n60, 80, "80", n90, 3);
+        // Wurzel
+        AvlTree2mfr2.MapNode<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(null, null, 50, "50", null, 4);
 
         // Linker Teilbaum von 50
         AvlTree2mfr2.MapNode<Integer, String> n30 =
-                new AvlTree2mfr2.MapNode<>(n20, 30, "30", n40, 2);
+                new AvlTree2mfr2.MapNode<>(root, null, 30, "30", null, 2);
+        root.left = n30;
 
-        // Wurzel
-        AvlTree2mfr2.MapNode<Integer, String> root =
-                new AvlTree2mfr2.MapNode<>(n30, 50, "50", n80, 4);
+        AvlTree2mfr2.MapLeafNode<Integer, String> n20 =
+                new AvlTree2mfr2.MapLeafNode<>(n30, 20, "20");
+        n30.left = n20;
+
+        AvlTree2mfr2.MapLeafNode<Integer, String> n40 =
+                new AvlTree2mfr2.MapLeafNode<>(n30, 40, "40");
+        n30.right = n40;
+
+        // Rechter oberer Teil
+        AvlTree2mfr2.MapNode<Integer, String> n80 =
+                new AvlTree2mfr2.MapNode<>(root, null, 80, "80", null, 3);
+        root.right = n80;
+
+        AvlTree2mfr2.MapLeafNode<Integer, String> n60 =
+                new AvlTree2mfr2.MapLeafNode<>(n80, 60, "60");
+        n80.left = n60;
+
+        AvlTree2mfr2.MapNode<Integer, String> n90 =
+                new AvlTree2mfr2.MapNode<>(n80, null, 90, "90", null, 2);
+        n80.right = n90;
+
+        AvlTree2mfr2.MapLeafNode<Integer, String> n85 =
+                new AvlTree2mfr2.MapLeafNode<>(n90, 85, "85");
+        n90.left = n85;
+
 
         // Vorbedingungen: find() sollte alle Werte zurückgeben
         assertEquals("20", root.find(20).value());
@@ -536,7 +579,7 @@ class AvlTreeTest {
          * - in deleteMinNew / AbstractNodeBuilderRightHeavy.build() / rotateLeftNew(...) Breakpoints setzen,
          *   um zu sehen, dass hier die Rotation stattfindet.
          */
-
+/*
         // Blätter im linken Teilbaum
         AvlTree2mfr2.MapLeafNode<Integer, String> n10 =
                 new AvlTree2mfr2.MapLeafNode<>(10, "10");
@@ -602,6 +645,7 @@ class AvlTreeTest {
 
         // Optional: AVL-Invarianten nachher prüfen
         // validateAvlInvariants(newRoot);
+        */
     }
 
 

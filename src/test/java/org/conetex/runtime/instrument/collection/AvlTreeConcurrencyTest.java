@@ -134,38 +134,7 @@ public class AvlTreeConcurrencyTest {
     }
 
 
-    @Test
-    void rotationCasesRemainSortedAndBalanced() {
-        int[][] cases = new int[][]{
-                {1, 2, 3}, // RR
-                {3, 2, 1}, // LL
-                {3, 1, 2}, // LR
-                {1, 3, 2}, // RL
-                {10, 20, 30, 40, 50, 25}
-        };
 
-        for (int[] keys : cases) {
-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-            for (int key : keys) {
-                map.insertIntoTree(key, "value-" + key);
-            }
-
-            Integer previous = null;
-            int count = 0;
-            for (AvlTree2mfr2.Entry<Integer, String> entry : map) {
-                if (previous != null) {
-                    assertTrue(previous < entry.key(), "iterator is not strictly sorted");
-                }
-                assertNotNull(map.findInTree(entry.key()), "key not findable after rotation");
-                previous = entry.key();
-                count++;
-            }
-            assertEquals(keys.length, count, "unexpected key count after rotation case");
-
-            map.validateTree();
-
-        }
-    }
 
     //@Test its slow as expected
     void sequentialRoundRobinInsertKeepsAllKeysSlow() {
@@ -248,11 +217,12 @@ public class AvlTreeConcurrencyTest {
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
+        map.getRoot().validateNode(null, null, false);
+
         for (int key = 0; key < expectedSize; key++) {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
 
-        map.getRoot().validateNode(null, null, false);
         map.validateTree();
 
     }
@@ -467,6 +437,7 @@ public class AvlTreeConcurrencyTest {
     void concurrentMapInsertPerfHighParallelSpeed99MoreKeysBenchmark() throws InterruptedException {
         concurrentMapInsertPerf(128, 1000, 25_000L);
     }
+
     @Test
     void concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
         concurrentMapInsertPerf(128, 1000, 0L);
@@ -527,6 +498,100 @@ public class AvlTreeConcurrencyTest {
     @Test
     void concurrentMapInsertPerfNoParallelSpeed1() throws InterruptedException {
         concurrentMapInsertPerf(1, 25600, 0L);
+    }
+
+    void concurrentMapInsertAlternatingWaitPerf(int numThreads, int keysPerThread, long longParkNanos, long shortParkNanos) throws InterruptedException {
+        final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int threadId = 0; threadId < numThreads; threadId++) {
+            final int id = threadId;
+            executor.submit(() -> {
+                try {
+                    int startKey = id * keysPerThread;
+                    int endKey = startKey + keysPerThread;
+                    for (int key = startKey; key < endKey; key++) {
+                        final int keyToInsert = key;
+                        // Wechsel zwischen langer und kurzer Wartezeit für jeden Key
+                        final long parkNanos = ((keyToInsert % 2) == 0) ? longParkNanos : shortParkNanos;
+
+                        map.insertIntoTree(
+                                keyToInsert,
+                                () -> {
+                                    if(parkNanos > 0L) {
+                                        java.util.concurrent.locks.LockSupport.parkNanos(parkNanos);
+                                    }
+                                    return id + "-value-" + keyToInsert;
+                                },
+                                existing -> {
+                                    throw new AssertionError("duplicate/update path for unique key " + keyToInsert + ": " + existing);
+                                }
+                        );
+                    }
+                    doneThreads.add(id);
+                }
+                catch (Throwable failure) {
+                    System.err.println("failure-Message: " + failure.getMessage());
+                    failures.add(failure);
+                }
+            });
+        }
+
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 alternating-wait test timed out");
+
+        System.out.println("concurrentMapInsertAlternatingWaitPerf insert done");
+
+        assertTrue(failures.isEmpty(), () -> "unexpected failure during alternating-wait inserts: " + failures.get(0));
+        assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
+
+        int expectedSize = numThreads * keysPerThread;
+        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+
+        System.err.println();
+        for (int key = 0; key < expectedSize; key++) {
+            if (map.findInTree(key) == null){
+                System.err.print("alternating missing " + key);
+                for (AvlTree2mfr2.Entry<Integer, String> current : map) {
+                    if(current.key().equals(key)){
+                        System.err.print("... aber da - schau " + current.key() + " ");
+                        break;
+                    }
+                }
+                System.err.println();
+            }
+        }
+        for (int key = 0; key < expectedSize; key++) {
+            assertNotNull(map.findInTree(key), "alternating missing " + key);
+        }
+
+        map.getRoot().validateNode(null, null, false);
+        map.validateTree();
+
+    }
+
+    // Test-Cases für alternating wait performance mit verschiedenen Konfigurationen
+
+    @Test
+    void concurrentMapInsertAlternatingWaitHighParallel() throws InterruptedException {
+        concurrentMapInsertAlternatingWaitPerf(128, 1000, 25_000L, 0L);
+    }
+
+    @Test
+    void concurrentMapInsertAlternatingWaitHighParallelMediumDifference() throws InterruptedException {
+        concurrentMapInsertAlternatingWaitPerf(128, 1000, 25_000L, 5_000L);
+    }
+
+    @Test
+    void concurrentMapInsertAlternatingWaitMediumParallel() throws InterruptedException {
+        concurrentMapInsertAlternatingWaitPerf(16, 1600, 25_000L, 0L);
+    }
+
+    @Test
+    void concurrentMapInsertAlternatingWaitNoParallel() throws InterruptedException {
+        concurrentMapInsertAlternatingWaitPerf(1, 25600, 25_000L, 0L);
     }
 
     @Test
