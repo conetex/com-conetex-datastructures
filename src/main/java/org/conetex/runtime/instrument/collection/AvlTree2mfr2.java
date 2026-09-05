@@ -498,108 +498,117 @@ public final class AvlTree2mfr2 {
 
         @Override
         public boolean insertRecursiveNEW3(//String path,
-                                           NodeBlocker<K, V> blocker, Node<K, V> parent, OperationInt makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+                                           NodeBlocker<K, V> blocker, Node<K, V> parent, OperationInt makeThisParentsChild,
+                                           K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             int cmp = //this.compareThisKeyTo(keyToInsert);//
                     this.key == null ? 1 : keyToInsert.compareTo(this.key);
 
             if (cmp < 0) {
-                Node<K, V> thisleft = null;
-                boolean heightChanged = false;
                 int retryCount = 0;
                 while (true) {
+                    Node<K, V> thisleft = null;
                     synchronized (this) {
                         if(this.parent != parent){
-                            parent.unlockForInsert();
-                            return false;
+                            this.unlockForInsert();
+                            return false; // RETRY INSERT
                         }
                         if (this.left == null) {
                             if (this.right == null) {
                                 this.left = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
                                 this.height = 2;
-                                heightChanged = true; // NEW_ALONE
+                                this.unlockForInsert();
+                                // NEW_ALONE ==> repair
                             }
                             else {
                                 this.left = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 return true; // OK_NEW_SIBLING_NOT_HIGHER
                             }
                         }
                         else{
                             thisleft = this.left;
-                            this.lockForInsert();
+                            thisleft.lockForInsert();
+                            this.unlockForInsert();
+                            // insert into child
                         }
-                        parent.unlockForInsert();
                     }
-                    if(heightChanged){
-                        repair(blocker, this); // heightChanged delegate to parent
+                    if(thisleft == null){
+                        if (!this.isRoot()) {
+                            repair(blocker, this); // heightChanged delegate to parent
+                        }
+                        else{
+                            System.out.println("do not repair");
+                        }
                         return true; // NEW_ALONE
                     }
-                    synchronized (this) {
-                        if(this.parent != parent){
-                            return false;
-                        }
-                    }
-                    if (
+                    else if (
                         thisleft.insertRecursiveNEW3(blocker, this, () -> {return -3;}, keyToInsert, valueFactory, valueUpdate)
                     ) {
                         return true;
                     }
                     this.passBarrier(retryCount++);
-                    parent.lockForInsert();
+                    this.lockForInsert();
+                    // continue
                 }
             }
 
             if (cmp > 0) {
-                Node<K, V> thisright = null;
-                boolean inserted = false;
+
                 int retryCount = 0;
                 while (true) {
+                    Node<K, V> thisright = null;
                     synchronized (this) {
                         if(this.parent != parent){
-                            parent.unlockForInsert();
+                            this.unlockForInsert();
                             return false; // RETRY INSERT
                         }
                         if (this.right == null) {
                             if (this.left == null) {
                                 this.right = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
                                 this.height = 2;
-                                inserted = true; // NEW_ALONE
+                                this.unlockForInsert();
+                                // NEW_ALONE ==> repair
                             }
                             else{
                                 this.right = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 return true; // OK_NEW_SIBLING_NOT_HIGHER
                             }
                         }
                         else{
                             thisright = this.right;
-                            this.lockForInsert();
+                            thisright.lockForInsert();
+                            this.unlockForInsert();
+                            // insert into child
                         }
-                        parent.unlockForInsert();
                     }
-                    if(inserted){
-                        repair(blocker, this); // heightChanged delegate to parent
+                    if(thisright == null){
+                        if (!this.isRoot()) {
+                            repair(blocker, this); // heightChanged delegate to parent
+                        }
+                        else{
+                            System.out.println("do not repair");
+                        }
                         return true; // NEW_ALONE
                     }
-                    synchronized (this) {
-                        if(this.parent != parent){
-                            return false; // RETRY INSERT
-                        }
-                    }
-                    if (
-                        thisright.insertRecursiveNEW3(blocker, this, () -> {return -3;}, keyToInsert, valueFactory, valueUpdate)
-                    ) {
-                        return true;
+                    else if (
+                                thisright.insertRecursiveNEW3(blocker, this, () -> {
+                                    return -3;
+                                }, keyToInsert, valueFactory, valueUpdate)
+                            )
+                    {
+                            return true;
                     }
                     this.passBarrier(retryCount++);
-                    parent.lockForInsert();
+                    this.lockForInsert();
+                    // continue
                 }
             }
 
             synchronized (this) {
                 this.value = valueUpdate.update(this.value);
-                parent.unlockForInsert();
+                this.unlockForInsert();
                 return true; // OK_UPDATE
             }
 
@@ -930,7 +939,7 @@ thiz.left.passLockedForInsertBarrier();
                 this.blockedByInsert.decrementAndGet();
             }
             else {
-                //System.out.println("we unlock to much!!!");
+                System.out.println("we unlock to much!!!");
             }
         }
 
@@ -1926,6 +1935,10 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         //    return 0;
         //}
 
+        protected void lockForInsert() {
+            super.lockForInsert();
+        }
+
         @Override
         public int compareThisKeyTo(K keyToInsert) {
             return 1;
@@ -1944,6 +1957,8 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             rootroot.parent = rootroot;
             this.rootroot = rootroot;
         }
+
+
 
         AbstractNode<K, V> getRoot() {
             return this.rootroot.right;
@@ -2002,7 +2017,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             NodeBlocker<K, V> blocker = new NodeBlocker<>(valueFactory);
 
-
+            this.rootroot.lockForInsert();
             boolean re = this.rootroot.insertRecursiveNEW3(//path + "+X",
                     blocker, this.rootroot, () -> {
                             return -3;
