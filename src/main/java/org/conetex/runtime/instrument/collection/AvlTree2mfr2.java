@@ -510,37 +510,34 @@ public final class AvlTree2mfr2 {
                     Node<K, V> thisleft = null;
                     synchronized (this) {
                         if(this.parent != parent){
-                            parent.unlockForInsert();
+                            this.unlockForInsert();
                             return false; // RETRY INSERT
                         }
                         if (this.left == null) {
                             if (this.right == null) {
                                 this.left = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
                                 this.height = 2;
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 // NEW_ALONE ==> repair
                             }
                             else {
                                 this.left = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 return true; // OK_NEW_SIBLING_NOT_HIGHER
                             }
                         }
                         else {
                             thisleft = this.left;
-                            this.lockForInsert();
-                            parent.unlockForInsert();
+                            thisleft.lockForInsert();
+                            this.unlockForInsert();
                             // insert into child
                         }
                     }
-                    synchronized (this){ if(this.parent != parent){
-                        return false; // RETRY INSERT
-                    }}
                     if(thisleft == null) {
                         if (
-//                                !this.isOverRoot()
+                                !this.isOverRoot()
 //                                &&
-                                !parent.isOverRoot()
+//                                !this.parent.isOverRoot()
                         ) {
                             repair(blocker, this); // heightChanged delegate to parent
                         }
@@ -551,6 +548,7 @@ public final class AvlTree2mfr2 {
                     }
                     else {
                         synchronized (this){if (this.parent != parent) {
+                            //this.unlockForInsert();
                             return false; // RETRY INSERT
                         }}
                         if (
@@ -562,7 +560,7 @@ public final class AvlTree2mfr2 {
                         }
                     }
                     this.passBarrier(retryCount++);
-                    parent.lockForInsert();
+                    this.lockForInsert();
                     // continue
                 }
             }
@@ -574,37 +572,34 @@ public final class AvlTree2mfr2 {
                     Node<K, V> thisright = null;
                     synchronized (this) {
                         if(this.parent != parent){
-                            parent.unlockForInsert();
+                            this.unlockForInsert();
                             return false; // RETRY INSERT
                         }
                         if (this.right == null) {
                             if (this.left == null) {
                                 this.right = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
                                 this.height = 2;
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 // NEW_ALONE ==> repair
                             }
                             else {
                                 this.right = new Node<>(this, null, keyToInsert, valueFactory.create(), null, 1);
-                                parent.unlockForInsert();
+                                this.unlockForInsert();
                                 return true; // OK_NEW_SIBLING_NOT_HIGHER
                             }
                         }
                         else {
                             thisright = this.right;
-                            this.lockForInsert();
-                            parent.unlockForInsert();
+                            thisright.lockForInsert();
+                            this.unlockForInsert();
                             // insert into child
                         }
                     }
-                    synchronized (this){ if(this.parent != parent){
-                        return false; // RETRY INSERT
-                    }}
                     if(thisright == null) {
                         if (
-//                                !this.isOverRoot()
+                                !this.isOverRoot()
 //                                &&
-                                !parent.isOverRoot()
+//                                !this.parent.isOverRoot()
                         ) {
                             repair(blocker, this); // heightChanged delegate to parent
                         }
@@ -615,6 +610,7 @@ public final class AvlTree2mfr2 {
                     }
                     else {
                         synchronized (this){ if(this.parent != parent){
+                            //this.unlockForInsert();
                             return false; // RETRY INSERT
                         }}
                         if (
@@ -626,14 +622,14 @@ public final class AvlTree2mfr2 {
                         }
                     }
                     this.passBarrier(retryCount++);
-                    parent.lockForInsert();
+                    this.lockForInsert();
                     // continue
                 }
             }
 
             synchronized (this) {
                 this.value = valueUpdate.update(this.value);
-                parent.unlockForInsert();
+                this.unlockForInsert();
                 return true; // OK_UPDATE
             }
 
@@ -641,12 +637,15 @@ public final class AvlTree2mfr2 {
 
         public static <K extends Comparable<K>, V> void repair(NodeBlocker<K, V> blocker, Node<K, V> thizChild){
 
+            int lint = 0;
+            Node<K, V> thizChildO = thizChild;
             int retryAccessParentCount = 0;
             nodeHierarchyLoop: while(true){
+                lint++;
                 Node<K, V> thiz;
                 synchronized (thizChild) {
                     if (thizChild.isOverRoot()) {
-                        System.err.println("ROOT? this can not be!!! how can this be? ");
+                        System.err.println("ROOT? this can not be!!! how can this be? " + lint);
                         return; // we are at root
                     }
                     if (
@@ -687,6 +686,10 @@ thizChild.passLockedForInsertBarrier();
                                     return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
+                                if (thiz.isOverRoot()) {
+                                    System.out.println("can not repair more n L");
+                                    return; // we are root. no need to balance with a sibling. no parent
+                                }
                                 thizChild = thiz; // delegate to parent
                                 continue nodeHierarchyLoop;
                             }
@@ -714,7 +717,8 @@ thiz.right.passLockedForInsertBarrier();
                                             return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
-                                        if (thiz.parent.isOverRoot()) {
+                                        if (thiz.isOverRoot()) {
+                                            System.err.println("can not repair more L");
                                             return; // we are root. no need to balance with a sibling. no parent
                                         }
                                         thizChild = thiz; // delegate to parent
@@ -752,6 +756,10 @@ thizChild.passLockedForInsertBarrier();
                                     return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
+                                if (thiz.isOverRoot()) {
+                                    //System.out.println("can not repair more n R");
+                                    return; // we are root. no need to balance with a sibling. no parent
+                                }
                                 thizChild = thiz; // delegate to parent
                                 continue nodeHierarchyLoop;
                             }
@@ -779,7 +787,8 @@ thiz.left.passLockedForInsertBarrier();
                                             return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
-                                        if (thiz.parent.isOverRoot()) {
+                                        if (thiz.isOverRoot()) {
+                                            //System.out.println("can not repair more R");
                                             return; // we are root. no need to balance with a sibling. no parent
                                         }
                                         thizChild = thiz; // delegate to parent
