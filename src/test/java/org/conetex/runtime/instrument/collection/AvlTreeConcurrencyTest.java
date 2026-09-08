@@ -590,7 +590,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertAlternatingWaitNoParallel() throws InterruptedException {
+    void xconcurrentMapInsertAlternatingWaitNoParallel() throws InterruptedException {
         concurrentMapInsertAlternatingWaitPerf(1, 25600, 25_000L, 0L);
     }
 
