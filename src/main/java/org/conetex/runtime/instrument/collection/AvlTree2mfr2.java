@@ -1,11 +1,8 @@
 package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 
 /*
@@ -94,9 +91,47 @@ public final class AvlTree2mfr2 {
         volatile boolean blockedByRepair = false;
         //volatile int blockedByInsert = 0;
         private final AtomicInteger blockedByInsert = new AtomicInteger(0);
+        private final ReentrantReadWriteLock nodeLock = new ReentrantReadWriteLock();
+
+        private void lockRead() {
+            this.nodeLock.readLock().lock();
+        }
+
+        private void unlockRead() {
+            this.nodeLock.readLock().unlock();
+        }
+
+        private void lockWrite() {
+            this.nodeLock.writeLock().lock();
+        }
+
+        private boolean tryLockWrite() {
+            return this.nodeLock.writeLock().tryLock();
+        }
+
+        private void unlockWrite() {
+            this.nodeLock.writeLock().unlock();
+        }
+
+        private static int heightOf(Node<?, ?> node) {
+            return node == null ? 0 : node.height;
+        }
+
+        private static void retryBackoff(int retryCount) {
+            if ((retryCount & 63) == 0) {
+                Thread.yield();
+            }
+            else {
+                Thread.onSpinWait();
+            }
+        }
+
+        void recalculateHeightLocked() {
+            this.height = Math.max(heightOf(this.left), heightOf(this.right)) + 1;
+        }
 
         public void passLockedForInsertBarrier() {
-            /
+            /*
             int retryCount = 0;
             while (this.blockedByInsert.get() > 0) {
                 retryCount++;
@@ -477,6 +512,326 @@ thiz.left.passLockedForInsertBarrier();
                 }
             }
 
+        }
+
+        private static <K extends Comparable<K>, V> void repairWithWriteLocks(Node<K, V> start) {
+            Node<K, V> current = start;
+            int guard = 0;
+            while (current != null && !current.isOverRoot()) {
+                if (++guard > 1_000_000) {
+                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
+                }
+                current = rebalanceOneLevelWithWriteLocks(current);
+            }
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
+            int retryCount = 0;
+            while (true) {
+                if (current.isOverRoot()) {
+                    return null;
+                }
+                if (!(current.parent instanceof Node<?, ?> parentUntyped)) {
+                    return null;
+                }
+                @SuppressWarnings("unchecked")
+                Node<K, V> parent = (Node<K, V>) parentUntyped;
+
+                parent.lockWrite();
+                try {
+                    if (!current.tryLockWrite()) {
+                        retryBackoff(++retryCount);
+                        continue;
+                    }
+                    try {
+                        if (current.parent != parent || !isDirectChild(parent, current)) {
+                            retryBackoff(++retryCount);
+                            continue;
+                        }
+                        if (!rebalanceAtLocked(parent, current)) {
+                            retryBackoff(++retryCount);
+                            continue;
+                        }
+                        return parent.isOverRoot() ? null : parent;
+                    }
+                    finally {
+                        current.unlockWrite();
+                    }
+                }
+                finally {
+                    parent.unlockWrite();
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
+            return parent.left == child || parent.right == child;
+        }
+
+        private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
+            if (parent.left == oldChild) {
+                parent.left = newChild;
+            }
+            else if (parent.right == oldChild) {
+                parent.right = newChild;
+            }
+            else {
+                throw new IllegalStateException("AVL rotation parent/child link changed while locked");
+            }
+            newChild.parent = parent;
+        }
+
+        private static <K extends Comparable<K>, V> boolean rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
+            Node<K, V> left = current.left;
+            Node<K, V> right = current.right;
+            boolean leftLocked = false;
+            boolean rightLocked = false;
+            if (left != null) {
+                if (!left.tryLockWrite()) {
+                    return false;
+                }
+                leftLocked = true;
+            }
+            if (right != null) {
+                if (!right.tryLockWrite()) {
+                    if (leftLocked) {
+                        left.unlockWrite();
+                    }
+                    return false;
+                }
+                rightLocked = true;
+            }
+            try {
+                int balance = heightOf(left) - heightOf(right);
+                if (balance > 1 && left != null) {
+                    return rebalanceLeftHeavyLocked(parent, current, left);
+                }
+                if (balance < -1 && right != null) {
+                    return rebalanceRightHeavyLocked(parent, current, right);
+                }
+                current.recalculateHeightLocked();
+                return true;
+            }
+            finally {
+                if (rightLocked) {
+                    right.unlockWrite();
+                }
+                if (leftLocked) {
+                    left.unlockWrite();
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> boolean rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            Node<K, V> leftLeft = left.left;
+            Node<K, V> leftRight = left.right;
+            boolean leftLeftLocked = false;
+            boolean leftRightLocked = false;
+            if (leftLeft != null) {
+                if (!leftLeft.tryLockWrite()) {
+                    return false;
+                }
+                leftLeftLocked = true;
+            }
+            if (leftRight != null) {
+                if (!leftRight.tryLockWrite()) {
+                    if (leftLeftLocked) {
+                        leftLeft.unlockWrite();
+                    }
+                    return false;
+                }
+                leftRightLocked = true;
+            }
+            try {
+                if (heightOf(leftRight) > heightOf(leftLeft) && leftRight != null) {
+                    Node<K, V> innerLeft = leftRight.left;
+                    Node<K, V> innerRight = leftRight.right;
+                    boolean innerLeftLocked = false;
+                    boolean innerRightLocked = false;
+                    if (innerLeft != null) {
+                        if (!innerLeft.tryLockWrite()) {
+                            return false;
+                        }
+                        innerLeftLocked = true;
+                    }
+                    if (innerRight != null) {
+                        if (!innerRight.tryLockWrite()) {
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
+                            return false;
+                        }
+                        innerRightLocked = true;
+                    }
+                    try {
+                        rotateLeftRightLocked(parent, current, left, leftRight);
+                        return true;
+                    }
+                    finally {
+                        if (innerRightLocked) {
+                            innerRight.unlockWrite();
+                        }
+                        if (innerLeftLocked) {
+                            innerLeft.unlockWrite();
+                        }
+                    }
+                }
+                rotateRightLocked(parent, current, left);
+                return true;
+            }
+            finally {
+                if (leftRightLocked) {
+                    leftRight.unlockWrite();
+                }
+                if (leftLeftLocked) {
+                    leftLeft.unlockWrite();
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> boolean rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            Node<K, V> rightLeft = right.left;
+            Node<K, V> rightRight = right.right;
+            boolean rightLeftLocked = false;
+            boolean rightRightLocked = false;
+            if (rightLeft != null) {
+                if (!rightLeft.tryLockWrite()) {
+                    return false;
+                }
+                rightLeftLocked = true;
+            }
+            if (rightRight != null) {
+                if (!rightRight.tryLockWrite()) {
+                    if (rightLeftLocked) {
+                        rightLeft.unlockWrite();
+                    }
+                    return false;
+                }
+                rightRightLocked = true;
+            }
+            try {
+                if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft != null) {
+                    Node<K, V> innerLeft = rightLeft.left;
+                    Node<K, V> innerRight = rightLeft.right;
+                    boolean innerLeftLocked = false;
+                    boolean innerRightLocked = false;
+                    if (innerLeft != null) {
+                        if (!innerLeft.tryLockWrite()) {
+                            return false;
+                        }
+                        innerLeftLocked = true;
+                    }
+                    if (innerRight != null) {
+                        if (!innerRight.tryLockWrite()) {
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
+                            return false;
+                        }
+                        innerRightLocked = true;
+                    }
+                    try {
+                        rotateRightLeftLocked(parent, current, right, rightLeft);
+                        return true;
+                    }
+                    finally {
+                        if (innerRightLocked) {
+                            innerRight.unlockWrite();
+                        }
+                        if (innerLeftLocked) {
+                            innerLeft.unlockWrite();
+                        }
+                    }
+                }
+                rotateLeftLocked(parent, current, right);
+                return true;
+            }
+            finally {
+                if (rightRightLocked) {
+                    rightRight.unlockWrite();
+                }
+                if (rightLeftLocked) {
+                    rightLeft.unlockWrite();
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            Node<K, V> rightLeft = right.left;
+            current.right = rightLeft;
+            if (rightLeft != null) {
+                rightLeft.parent = current;
+            }
+            right.left = current;
+            current.parent = right;
+            replaceChildLocked(parent, current, right);
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
+            return right;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            Node<K, V> leftRight = left.right;
+            current.left = leftRight;
+            if (leftRight != null) {
+                leftRight.parent = current;
+            }
+            left.right = current;
+            current.parent = left;
+            replaceChildLocked(parent, current, left);
+            current.recalculateHeightLocked();
+            left.recalculateHeightLocked();
+            return left;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            Node<K, V> middleLeft = leftRight.left;
+            Node<K, V> middleRight = leftRight.right;
+
+            left.right = middleLeft;
+            if (middleLeft != null) {
+                middleLeft.parent = left;
+            }
+            current.left = middleRight;
+            if (middleRight != null) {
+                middleRight.parent = current;
+            }
+
+            leftRight.left = left;
+            left.parent = leftRight;
+            leftRight.right = current;
+            current.parent = leftRight;
+            replaceChildLocked(parent, current, leftRight);
+
+            left.recalculateHeightLocked();
+            current.recalculateHeightLocked();
+            leftRight.recalculateHeightLocked();
+            return leftRight;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            Node<K, V> middleLeft = rightLeft.left;
+            Node<K, V> middleRight = rightLeft.right;
+
+            current.right = middleLeft;
+            if (middleLeft != null) {
+                middleLeft.parent = current;
+            }
+            right.left = middleRight;
+            if (middleRight != null) {
+                middleRight.parent = right;
+            }
+
+            rightLeft.left = current;
+            current.parent = rightLeft;
+            rightLeft.right = right;
+            right.parent = rightLeft;
+            replaceChildLocked(parent, current, rightLeft);
+
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
+            rightLeft.recalculateHeightLocked();
+            return rightLeft;
         }
 
         @Override
@@ -1234,28 +1589,62 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
 
 
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            Node<K, V> repairStart = insertWithWriteLocks(keyToInsert, valueFactory, valueUpdate);
+            if (repairStart != null) {
+                Node.repairWithWriteLocks(repairStart);
+            }
+            return 0;
+        }
 
-           // this.rootroot.lockForInsert();
-            boolean re =  false;
-            while(!re) {
-                re = this.rootroot.insertRecursiveNEW3(//path + "+X",
-                        this.rootroot, () -> {
-                            return -3;
-                        }, keyToInsert, valueFactory, valueUpdate);
-                if (!re) {
-                    System.out.println("cant insert into root. retry...");
+        private Node<K, V> insertWithWriteLocks(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            Node<K, V> current = this.rootroot;
+            current.lockWrite();
+            try {
+                Node<K, V> root = this.rootroot.right;
+                if (root == null) {
+                    this.rootroot.right = create(this.rootroot, keyToInsert, valueFactory);
+                    this.rootroot.recalculateHeightLocked();
+                    return null;
+                }
+
+                root.lockWrite();
+                current.unlockWrite();
+                current = root;
+
+                while (true) {
+                    int cmp = keyToInsert.compareTo(current.key);
+                    if (cmp == 0) {
+                        current.value = valueUpdate.update(current.value);
+                        return null;
+                    }
+
+                    if (cmp < 0) {
+                        Node<K, V> left = current.left;
+                        if (left == null) {
+                            current.left = create(current, keyToInsert, valueFactory);
+                            current.recalculateHeightLocked();
+                            return current;
+                        }
+                        left.lockWrite();
+                        current.unlockWrite();
+                        current = left;
+                    }
+                    else {
+                        Node<K, V> right = current.right;
+                        if (right == null) {
+                            current.right = create(current, keyToInsert, valueFactory);
+                            current.recalculateHeightLocked();
+                            return current;
+                        }
+                        right.lockWrite();
+                        current.unlockWrite();
+                        current = right;
+                    }
                 }
             }
-            /*
-            int re = this.rootroot.insertRecursiveNEW2(//path + "+X",
-                    blocker, () -> {
-                synchronized (this) {
-                    return -3;
-                }
-            }, keyToInsert, valueFactory, valueUpdate);
-
-             */
-            return 0;
+            finally {
+                current.unlockWrite();
+            }
         }
 
         public int deleteRecursiveNEW(K keyToDelete) {
@@ -1271,19 +1660,34 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             if (keyToFind == null) {
                 return null;
             }
-            Node<K, V> current = this.rootroot.right;
-            while (current != null) {
-                int cmp = keyToFind.compareTo(current.key);
-                if (cmp == 0) {
-                    return current.value;
+            Node<K, V> current = this.rootroot;
+            current.lockRead();
+            try {
+                Node<K, V> root = this.rootroot.right;
+                if (root == null) {
+                    return null;
                 }
-                if (cmp < 0) {
-                    current = current.left;
-                } else {
-                    current = current.right;
+                root.lockRead();
+                current.unlockRead();
+                current = root;
+
+                while (true) {
+                    int cmp = keyToFind.compareTo(current.key);
+                    if (cmp == 0) {
+                        return current.value;
+                    }
+                    Node<K, V> next = cmp < 0 ? current.left : current.right;
+                    if (next == null) {
+                        return null;
+                    }
+                    next.lockRead();
+                    current.unlockRead();
+                    current = next;
                 }
             }
-            return null;
+            finally {
+                current.unlockRead();
+            }
         }
 
         EntryChain<K, V> snapshotEntries() {
