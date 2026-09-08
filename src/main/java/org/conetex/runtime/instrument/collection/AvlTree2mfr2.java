@@ -91,6 +91,37 @@ public final class AvlTree2mfr2 {
         volatile Node<K, V> left;
         volatile Node<K, V> right;
         volatile AbstractNode<K, V> parent;
+        volatile boolean blockedByRepair = false;
+        //volatile int blockedByInsert = 0;
+        private final AtomicInteger blockedByInsert = new AtomicInteger(0);
+
+        public void passLockedForInsertBarrier() {
+            /
+            int retryCount = 0;
+            while (this.blockedByInsert.get() > 0) {
+                retryCount++;
+                //if ((retryCount & 63) == 0) {
+                if ((retryCount & 31) == 0) {
+                    Thread.yield();
+                }
+                Thread.onSpinWait();
+            }
+            */
+        }
+
+        protected void lockForInsert() {
+            this.blockedByInsert.incrementAndGet();
+        }
+
+        protected void unlockForInsert() {
+            if(this.blockedByInsert.get() > 0){
+                this.blockedByInsert.decrementAndGet();
+            }
+            else {
+                System.out.println("we unlock blockedByInsert to much!!!");
+            }
+        }
+
 
         private Node(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(key, value);
@@ -117,11 +148,24 @@ public final class AvlTree2mfr2 {
             int cmp = //this.compareThisKeyTo(keyToInsert);//
                     this.key == null ? 1 : keyToInsert.compareTo(this.key);
 
+
+            if (this.blockedByRepair) {
+                this.unlockForInsert();
+                synchronized (this) { // WAIT TILL REPAIR IS DONE THEN
+                    return false;     // RETRY INSERT
+                }
+            }
+
             if (cmp < 0) {
                 int retryCount = 0;
                 while (true) {
                     Node<K, V> thisleft = null;
-
+                    this.unlockForInsert();
+                    if (this.blockedByRepair) {
+                        synchronized (this) { // WAIT TILL REPAIR IS DONE THEN
+                            return false;     // RETRY INSERT
+                        }
+                    }
                     synchronized (this) {
                         if(this.parent != parent){
                             return false; // RETRY INSERT
@@ -139,6 +183,7 @@ public final class AvlTree2mfr2 {
                         }
                         else {
                             thisleft = this.left;
+                            thisleft.lockForInsert();
                         }
                     }
                     if(thisleft == null) {
@@ -152,10 +197,11 @@ public final class AvlTree2mfr2 {
                         }
                         return true; // NEW_ALONE
                     }
-                    else {
-                        if (this.parent != parent) {
-                            return false; // RETRY INSERT
-                        }
+                    else if (this.parent != parent || this.blockedByRepair) {
+                        thisleft.unlockForInsert();
+                        return false; // RETRY INSERT
+                    }
+                    else if(!thisleft.blockedByRepair ) {
                         if (
                                 thisleft.insertRecursiveNEW3(this, () -> {
                                     return -3;
@@ -164,6 +210,10 @@ public final class AvlTree2mfr2 {
                             return true;
                         }
                     }
+                    else{
+                        thisleft.unlockForInsert();
+                    }
+                    this.lockForInsert();
                     // continue
                 }
             }
@@ -173,6 +223,12 @@ public final class AvlTree2mfr2 {
                 int retryCount = 0;
                 while (true) {
                     Node<K, V> thisright = null;
+                    this.unlockForInsert();
+                    if (this.blockedByRepair) {
+                        synchronized (this) { // WAIT TILL REPAIR IS DONE THEN
+                            return false;     // RETRY INSERT
+                        }
+                    }
                     synchronized (this) {
                         if(this.parent != parent){
                             return false; // RETRY INSERT
@@ -190,6 +246,7 @@ public final class AvlTree2mfr2 {
                         }
                         else {
                             thisright = this.right;
+                            thisright.lockForInsert();
                             // insert into child
                         }
                     }
@@ -204,10 +261,11 @@ public final class AvlTree2mfr2 {
                         }
                         return true; // NEW_ALONE
                     }
-                    else {
-                        if(this.parent != parent){
-                            return false; // RETRY INSERT
-                        }
+                    else if (this.parent != parent || this.blockedByRepair) {
+                        thisright.unlockForInsert();
+                        return false; // RETRY INSERT
+                    }
+                    else if(!thisright.blockedByRepair){
                         if (
                                 thisright.insertRecursiveNEW3( this, () -> {
                                     return -3;
@@ -216,6 +274,10 @@ public final class AvlTree2mfr2 {
                                 return true;
                         }
                     }
+                    else{
+                        thisright.unlockForInsert();
+                    }
+                    this.lockForInsert();
                     // continue
                 }
             }
@@ -226,6 +288,8 @@ public final class AvlTree2mfr2 {
             }
 
         }
+
+
 
         public static <K extends Comparable<K>, V> void repair(Node<K, V> thizChild){
 
@@ -250,12 +314,14 @@ public final class AvlTree2mfr2 {
                     }
                 }
 
-//thiz.passLockedForInsertBarrier();
                 synchronized (thiz) {
+                    thiz.blockedByRepair = true;
+thiz.passLockedForInsertBarrier();
 //thiz.enableLockForInsert();
                     if (thiz.left == thizChild) {
-//thizChild.passLockedForInsertBarrier();
                         synchronized (thizChild) {
+                            thizChild.blockedByRepair = true;
+thizChild.passLockedForInsertBarrier();
 //thizChild.enableLockForInsert();
                             if (thiz.right == null) {
                                 int oldHeight = thiz.height;
@@ -268,24 +334,32 @@ public final class AvlTree2mfr2 {
                                         }
                                 );
                                 if (balanced == OK_ROTATED) {
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return; // OK_ROTATED;
                                 }
                                 thizChild.parent = thiz; // unblock for insert
                                 thiz.height = thiz.left.height() + 1;
                                 if (thiz.height <= oldHeight) {
                                     // System.err.println("how can this be? " + re);
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
                                 if (thiz.isOverRoot()) {
                                     System.out.println("can not repair more n L");
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return; // we are root. no need to balance with a sibling. no parent
                                 }
+                                thizChild.blockedByRepair = false;
+                                thiz.blockedByRepair = false;
                                 thizChild = thiz; // delegate to parent
                                 continue nodeHierarchyLoop;
                             }
-//thiz.right.passLockedForInsertBarrier();
                                     synchronized (thiz.right) {
+thiz.right.passLockedForInsertBarrier();
 //thiz.right.enableLockForInsert();
                                         int oldHeightLR = thiz.height;
                                         int balanced = rebalanceSTATICnew3(
@@ -296,27 +370,36 @@ public final class AvlTree2mfr2 {
                                                 }
                                         );
                                         if (balanced == OK_ROTATED) {
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // OK_ROTATED;
                                         }
                                         thizChild.parent = thiz; // unblock for insert
                                         thiz.height = Math.max(thiz.left.height(), thiz.right.height()) + 1;
                                         if (thiz.height == oldHeightLR) {
                                             // System.err.println("how can this be? " + re);
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
                                         if (thiz.isOverRoot()) {
                                             System.err.println("can not repair more L");
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // we are root. no need to balance with a sibling. no parent
                                         }
+                                        thizChild.blockedByRepair = false;
+                                        thiz.blockedByRepair = false;
                                         thizChild = thiz; // delegate to parent
                                         continue nodeHierarchyLoop;
                                     }
-                        }
+                            }
                     }
                     else if (thiz.right == thizChild) {
-//thizChild.passLockedForInsertBarrier();
                         synchronized (thizChild) {
+                            thizChild.blockedByRepair = true;
+thizChild.passLockedForInsertBarrier();
 //thizChild.enableLockForInsert();
                             if (thiz.left == null) {
                                 int oldHeight = thiz.height;
@@ -328,23 +411,31 @@ public final class AvlTree2mfr2 {
                                         }
                                 );
                                 if (balanced == OK_ROTATED) {
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return;// OK_ROTATED;
                                 }
                                 thiz.height = thiz.right.height() + 1;
                                 if (thiz.height <= oldHeight) {
                                     // System.err.println("how can this be? " + re);
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
                                 if (thiz.isOverRoot()) {
                                     //System.out.println("can not repair more n R");
+                                    thizChild.blockedByRepair = false;
+                                    thiz.blockedByRepair = false;
                                     return; // we are root. no need to balance with a sibling. no parent
                                 }
+                                thizChild.blockedByRepair = false;
+                                thiz.blockedByRepair = false;
                                 thizChild = thiz; // delegate to parent
                                 continue nodeHierarchyLoop;
                             }
-//thiz.left.passLockedForInsertBarrier();
                                     synchronized (thiz.left) {
+thiz.left.passLockedForInsertBarrier();
 //thiz.left.enableLockForInsert();
                                         int oldHeightLR = thiz.height;
                                         int balanced = rebalanceSTATICnew3(
@@ -355,24 +446,33 @@ public final class AvlTree2mfr2 {
                                                 }
                                         );
                                         if (balanced == OK_ROTATED) {
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // OK_ROTATED
                                         }
                                         thiz.height = Math.max(thiz.left.height(), thiz.right.height()) + 1;
                                         if (thiz.height == oldHeightLR) {
                                             // System.err.println("how can this be? " + re);
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
                                         if (thiz.isOverRoot()) {
                                             //System.out.println("can not repair more R");
+                                            thizChild.blockedByRepair = false;
+                                            thiz.blockedByRepair = false;
                                             return; // we are root. no need to balance with a sibling. no parent
                                         }
+                                        thizChild.blockedByRepair = false;
+                                        thiz.blockedByRepair = false;
                                         thizChild = thiz; // delegate to parent
                                         continue nodeHierarchyLoop;
                                     }
                         }
                     }
                     // retry
+                    thiz.blockedByRepair = false;
                     System.err.println("was this changed?");
                 }
             }
@@ -391,47 +491,7 @@ public final class AvlTree2mfr2 {
             return this.parent == this;
         }
 
-        private final AtomicInteger blockedByInsert = new AtomicInteger(0);
 
-        private volatile boolean lockForInsertAllowed = true;
-
-        protected void xenableLockForInsert() {
-            lockForInsertAllowed = true;
-        }
-
-        protected void disableLockForInsert() {
-            lockForInsertAllowed = false;
-        }
-
-        public void passLockedForInsertBarrier() {
-            disableLockForInsert();
-            int retryCount = 0;
-            while (this.blockedByInsert.get() > 0) {
-                retryCount++;
-                //if ((retryCount & 63) == 0) {
-                if ((retryCount & 31) == 0) {
-                    Thread.yield();
-                }
-                Thread.onSpinWait();
-            }
-        }
-
-        protected boolean lockForInsert() {
-            if(lockForInsertAllowed){
-                this.blockedByInsert.incrementAndGet();
-                return true;
-            }
-            return false;
-        }
-
-        protected void unlockForInsert() {
-            if(this.blockedByInsert.get() > 0){
-                this.blockedByInsert.decrementAndGet();
-            }
-            else {
-                System.out.println("we unlock blockedByInsert to much!!!");
-            }
-        }
 
         protected boolean isLockedForInsert() {
             return this.blockedByInsert.get() > 0;
@@ -494,45 +554,63 @@ public final class AvlTree2mfr2 {
                     synchronizedThiz.height = 1;
                     return BALANCED;
                 }
-//synchronizedThiz.right.passLockedForInsertBarrier();
                 synchronized (synchronizedThiz.right) {
+                    Node<K, V> synchronizedThizright = synchronizedThiz.right;
+                    synchronizedThizright.blockedByRepair = true;
+synchronizedThiz.right.passLockedForInsertBarrier();
 //synchronizedThiz.right.enableLockForInsert();
                     thisBalance = -synchronizedThiz.right.height;
                     if (thisBalance < -1) {
                         rebalanceSTATICnewRightHeavy(synchronizedThiz, assigment, synchronizedThiz.right);
+                        synchronizedThizright.blockedByRepair = false;
                         return OK_ROTATED;
                     }
                     synchronizedThiz.height = synchronizedThiz.right.height + 1;
+                    synchronizedThizright.blockedByRepair = false;
                     return BALANCED;
                 }
             } else if (synchronizedThiz.right == null) {
-//synchronizedThiz.left.passLockedForInsertBarrier();
                 synchronized (synchronizedThiz.left) {
+                    Node<K, V> synchronizedThizleft = synchronizedThiz.left;
+                    synchronizedThizleft.blockedByRepair = true;
+synchronizedThiz.left.passLockedForInsertBarrier();
 //synchronizedThiz.left.enableLockForInsert();
                     thisBalance = synchronizedThiz.left.height;
                     if (thisBalance > 1) {
                         rebalanceSTATICnewLeftHeavy(synchronizedThiz, assigment, synchronizedThiz.left);
+                        synchronizedThizleft.blockedByRepair = false;
                         return OK_ROTATED;
                     }
                     synchronizedThiz.height = synchronizedThiz.left.height + 1;
+                    synchronizedThizleft.blockedByRepair = false;
                     return BALANCED;
                 }
             } else {
-//synchronizedThiz.left.passLockedForInsertBarrier();
                 synchronized (synchronizedThiz.left) {
+                    Node<K, V> synchronizedThizleft = synchronizedThiz.left;
+                    synchronizedThizleft.blockedByRepair = true;
+synchronizedThiz.left.passLockedForInsertBarrier();
 //synchronizedThiz.left.enableLockForInsert();
-//synchronizedThiz.right.passLockedForInsertBarrier();
                     synchronized (synchronizedThiz.right) {
+                        Node<K, V> synchronizedThizright = synchronizedThiz.right;
+                        synchronizedThizright.blockedByRepair = true;
+synchronizedThiz.right.passLockedForInsertBarrier();
 //synchronizedThiz.right.enableLockForInsert();
                         thisBalance = synchronizedThiz.left.height - synchronizedThiz.right.height;
                         if (thisBalance > 1) {
                             rebalanceSTATICnewLeftHeavy(synchronizedThiz, assigment, synchronizedThiz.left);
+                            synchronizedThizleft.blockedByRepair = false;
+                            synchronizedThizright.blockedByRepair = false;
                             return OK_ROTATED;
                         } else if (thisBalance < -1) {
                             rebalanceSTATICnewRightHeavy(synchronizedThiz, assigment, synchronizedThiz.right);
+                            synchronizedThizleft.blockedByRepair = false;
+                            synchronizedThizright.blockedByRepair = false;
                             return OK_ROTATED;
                         }
                         synchronizedThiz.height = Math.max(synchronizedThiz.left.height, synchronizedThiz.right.height) + 1;
+                        synchronizedThizleft.blockedByRepair = false;
+                        synchronizedThizright.blockedByRepair = false;
                         return BALANCED;
                     }
                 }
@@ -547,24 +625,26 @@ public final class AvlTree2mfr2 {
                 assigment.assign(synchronizedThizright);
             }
             else {
-//synchronizedThizright.left.passLockedForInsertBarrier();
                 synchronized (synchronizedThizright.left) {
+                    Node synchronizedThizrightleft = synchronizedThizright.left;
+                    synchronizedThizrightleft.blockedByRepair = true;
+synchronizedThizright.left.passLockedForInsertBarrier();
 //synchronizedThizright.left.enableLockForInsert();
 //if(synchronizedThizright.left.isLockedForInsert()){System.err.println("upps");}
                     if (synchronizedThizright.right == null) {
                         // right left heavy
-                        Node<K, V> synchronizedThizrightleft = synchronizedThizright.left;
                         rotateRightLeftNEW(synchronizedThiz, synchronizedThizright, synchronizedThizright.left);
                         assigment.assign(synchronizedThizrightleft);
                     }
                     else {
-//synchronizedThizright.right.passLockedForInsertBarrier();
                         synchronized (synchronizedThizright.right) { // we need this to read synchronizedThizright.right.height
+                            Node synchronizedThizrightright = synchronizedThizright.right;
+                            synchronizedThizrightright.blockedByRepair = true;
+synchronizedThizright.right.passLockedForInsertBarrier();
 //synchronizedThizright.right.enableLockForInsert();
 //if(synchronizedThizright.right.isLockedForInsert()){System.err.println("upps");}
                             if (synchronizedThizright.left.height - synchronizedThizright.right.height > 0) {
                                 // right left heavy
-                                Node<K, V> synchronizedThizrightleft = synchronizedThizright.left;
                                 rotateRightLeftNEW(synchronizedThiz, synchronizedThizright, synchronizedThizright.left);
                                 assigment.assign(synchronizedThizrightleft);
                             }
@@ -573,8 +653,10 @@ public final class AvlTree2mfr2 {
                                 rotateLeftNEW(synchronizedThiz);
                                 assigment.assign(synchronizedThizright);
                             }
+                            synchronizedThizrightright.blockedByRepair = false;
                         }
                     }
+                    synchronizedThizrightleft.blockedByRepair = false;
                 }
             }
         }
@@ -595,24 +677,27 @@ public final class AvlTree2mfr2 {
                 assigment.assign(synchronizedThizleft);
             }
             else {
-//synchronizedThizleft.right.passLockedForInsertBarrier();
                 synchronized (synchronizedThizleft.right) {
+                    Node synchronizedThizleftright = synchronizedThizleft.right;
+                    synchronizedThizleftright.blockedByRepair = true;
+synchronizedThizleft.right.passLockedForInsertBarrier();
 //synchronizedThizleft.right.enableLockForInsert();
 //if(synchronizedThizleft.right.isLockedForInsert()){System.err.println("upps");}
                     if (synchronizedThizleft.left == null) {
                         // left right heavy
-                        Node<K, V> synchronizedThizleftright = synchronizedThizleft.right;
+                        //Node<K, V> synchronizedThizleftright = synchronizedThizleft.right;
                         rotateLeftRightNEW(synchronizedThiz, synchronizedThizleft, synchronizedThizleft.right);
                         assigment.assign(synchronizedThizleftright);
                     }
                     else {
-//synchronizedThizleft.left.passLockedForInsertBarrier();
                         synchronized (synchronizedThizleft.left) { // we need this to read synchronizedThizleft.left.height
+                            Node<K, V> synchronizedThizleftleft = synchronizedThizleft.left;
+                            synchronizedThizleftleft.blockedByRepair = true;
+synchronizedThizleft.left.passLockedForInsertBarrier();
 //synchronizedThizleft.left.enableLockForInsert();
 //if(synchronizedThizleft.left.isLockedForInsert()){System.err.println("upps");}
                             if (synchronizedThizleft.left.height - synchronizedThizleft.right.height < 0) { // thiz.left.balanceNEW() < 0
                                 // left right heavy
-                                Node<K, V> synchronizedThizleftright = synchronizedThizleft.right;
                                 rotateLeftRightNEW(synchronizedThiz, synchronizedThizleft, synchronizedThizleft.right);
                                 assigment.assign(synchronizedThizleftright);
                             } else {
@@ -620,8 +705,10 @@ public final class AvlTree2mfr2 {
                                 rotateRightNEW(synchronizedThiz);
                                 assigment.assign(synchronizedThizleft);
                             }
+                            synchronizedThizleftleft.blockedByRepair = false;
                         }
                     }
+                    synchronizedThizleftright.blockedByRepair = false;
                 }
             }
         }
@@ -1063,8 +1150,8 @@ public final class AvlTree2mfr2 {
         //    return 0;
         //}
 
-        protected boolean lockForInsert() {
-            return super.lockForInsert();
+        protected void lockForInsert() {
+            super.lockForInsert();
         }
 
         protected void unlockForInsert() {
@@ -1149,10 +1236,16 @@ public final class AvlTree2mfr2 {
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
            // this.rootroot.lockForInsert();
-            boolean re = this.rootroot.insertRecursiveNEW3(//path + "+X",
-                     this.rootroot, () -> {
+            boolean re =  false;
+            while(!re) {
+                re = this.rootroot.insertRecursiveNEW3(//path + "+X",
+                        this.rootroot, () -> {
                             return -3;
-                    }, keyToInsert, valueFactory, valueUpdate);
+                        }, keyToInsert, valueFactory, valueUpdate);
+                if (!re) {
+                    System.out.println("cant insert into root. retry...");
+                }
+            }
             /*
             int re = this.rootroot.insertRecursiveNEW2(//path + "+X",
                     blocker, () -> {
