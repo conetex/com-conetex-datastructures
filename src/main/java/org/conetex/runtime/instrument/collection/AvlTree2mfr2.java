@@ -181,15 +181,6 @@ public final class AvlTree2mfr2 {
             BALANCED
         }
 
-        private enum RepairStatus {
-            ROTATED,
-            HEIGHT_UNCHANGED,
-            HEIGHT_INCREASED
-        }
-
-        private record RepairStep<K extends Comparable<K>, V>(RepairStatus status, Node<K, V> next) {
-        }
-
 
         @Override
         public boolean insertRecursiveNEW3(Node<K, V> parent, OperationInt makeThisParentsChild,
@@ -536,22 +527,18 @@ thiz.left.passLockedForInsertBarrier();
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                RepairStep<K, V> step = rebalanceOneLevelWithWriteLocks(current);
-                if (step.status() == RepairStatus.ROTATED) {
-                    return;
-                }
-                current = step.next();
+                current = rebalanceOneLevelWithWriteLocks(current);
             }
         }
 
-        private static <K extends Comparable<K>, V> RepairStep<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
             int retryCount = 0;
             while (true) {
                 if (current.isOverRoot()) {
-                    return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, null);
+                    return null;
                 }
                 if (!(current.parent instanceof Node<?, ?> parentUntyped)) {
-                    return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, null);
+                    return null;
                 }
                 @SuppressWarnings("unchecked")
                 Node<K, V> parent = (Node<K, V>) parentUntyped;
@@ -570,7 +557,6 @@ thiz.left.passLockedForInsertBarrier();
                             continue;
                         }
 
-                        int oldParentHeight = parent.height;
                         sibling = parent.left == current ? parent.right : parent.left;
                         if (sibling != null) {
                             if (!sibling.tryLockWrite()) {
@@ -586,14 +572,11 @@ thiz.left.passLockedForInsertBarrier();
                             continue;
                         }
                         if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
-                            return new RepairStep<>(RepairStatus.ROTATED, null);
+                            return parent.isOverRoot() ? null : parent;
                         }
 
                         parent.recalculateHeightLocked();
-                        if (parent.height == oldParentHeight) {
-                            return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, parent.isOverRoot() ? null : parent);
-                        }
-                        return new RepairStep<>(RepairStatus.HEIGHT_INCREASED, parent.isOverRoot() ? null : parent);
+                        return parent.isOverRoot() ? null : parent;
                     }
                     finally {
                         if (siblingLocked) {
