@@ -182,22 +182,9 @@ public final class AvlTree2mfr2 {
         }
 
         private enum RepairStatus {
-            ROTATED_HEIGHT_UNCHANGED(false),
-            ROTATED_HEIGHT_CHANGED(true),
-            ROTATED_PARENT_UNBALANCED(true),
-            BALANCED_HEIGHT_UNCHANGED(false),
-            BALANCED_HEIGHT_CHANGED(true),
-            BALANCED_PARENT_UNBALANCED(true);
-
-            private final boolean continueRepair;
-
-            RepairStatus(boolean continueRepair) {
-                this.continueRepair = continueRepair;
-            }
-
-            private boolean continueRepair() {
-                return this.continueRepair;
-            }
+            ROTATED,
+            HEIGHT_UNCHANGED,
+            HEIGHT_INCREASED
         }
 
         private record RepairStep<K extends Comparable<K>, V>(RepairStatus status, Node<K, V> next) {
@@ -550,7 +537,7 @@ thiz.left.passLockedForInsertBarrier();
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
                 RepairStep<K, V> step = rebalanceOneLevelWithWriteLocks(current);
-                if (!step.status().continueRepair()) {
+                if (step.status() == RepairStatus.ROTATED) {
                     return;
                 }
                 current = step.next();
@@ -561,10 +548,10 @@ thiz.left.passLockedForInsertBarrier();
             int retryCount = 0;
             while (true) {
                 if (current.isOverRoot()) {
-                    return new RepairStep<>(RepairStatus.BALANCED_HEIGHT_UNCHANGED, null);
+                    return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, null);
                 }
                 if (!(current.parent instanceof Node<?, ?> parentUntyped)) {
-                    return new RepairStep<>(RepairStatus.BALANCED_HEIGHT_UNCHANGED, null);
+                    return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, null);
                 }
                 @SuppressWarnings("unchecked")
                 Node<K, V> parent = (Node<K, V>) parentUntyped;
@@ -598,14 +585,15 @@ thiz.left.passLockedForInsertBarrier();
                             retryBackoff(++retryCount);
                             continue;
                         }
-                        parent.recalculateHeightLocked();
                         if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
-                            RepairStatus repairStatus = repairStatusAfterParentRecalculation(parent, oldParentHeight, true);
-                            return new RepairStep<>(repairStatus, parent.isOverRoot() ? null : parent);
+                            return new RepairStep<>(RepairStatus.ROTATED, null);
                         }
 
-                        RepairStatus repairStatus = repairStatusAfterParentRecalculation(parent, oldParentHeight, false);
-                        return new RepairStep<>(repairStatus, parent.isOverRoot() ? null : parent);
+                        parent.recalculateHeightLocked();
+                        if (parent.height == oldParentHeight) {
+                            return new RepairStep<>(RepairStatus.HEIGHT_UNCHANGED, parent.isOverRoot() ? null : parent);
+                        }
+                        return new RepairStep<>(RepairStatus.HEIGHT_INCREASED, parent.isOverRoot() ? null : parent);
                     }
                     finally {
                         if (siblingLocked) {
@@ -620,17 +608,6 @@ thiz.left.passLockedForInsertBarrier();
             }
         }
 
-        private static <K extends Comparable<K>, V> RepairStatus repairStatusAfterParentRecalculation(Node<K, V> parent, int oldParentHeight, boolean rotated) {
-            boolean parentUnbalanced = !parent.isOverRoot() && Math.abs(heightOf(parent.left) - heightOf(parent.right)) > 1;
-            if (parentUnbalanced) {
-                return rotated ? RepairStatus.ROTATED_PARENT_UNBALANCED : RepairStatus.BALANCED_PARENT_UNBALANCED;
-            }
-            boolean heightChanged = parent.height != oldParentHeight;
-            if (heightChanged) {
-                return rotated ? RepairStatus.ROTATED_HEIGHT_CHANGED : RepairStatus.BALANCED_HEIGHT_CHANGED;
-            }
-            return rotated ? RepairStatus.ROTATED_HEIGHT_UNCHANGED : RepairStatus.BALANCED_HEIGHT_UNCHANGED;
-        }
 
         private static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
             return parent.left == child || parent.right == child;
@@ -1689,10 +1666,10 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                     if (cmp < 0) {
                         Node<K, V> left = current.left;
                         if (left == null) {
-                            int oldHeight = current.height;
+                            boolean insertedAsSibling = current.right != null;
                             current.left = create(current, keyToInsert, valueFactory);
                             current.recalculateHeightLocked();
-                            return current.height == oldHeight ? null : current;
+                            return insertedAsSibling ? null : current;
                         }
                         left.lockWrite();
                         current.unlockWrite();
@@ -1701,10 +1678,10 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                     else {
                         Node<K, V> right = current.right;
                         if (right == null) {
-                            int oldHeight = current.height;
+                            boolean insertedAsSibling = current.left != null;
                             current.right = create(current, keyToInsert, valueFactory);
                             current.recalculateHeightLocked();
-                            return current.height == oldHeight ? null : current;
+                            return insertedAsSibling ? null : current;
                         }
                         right.lockWrite();
                         current.unlockWrite();

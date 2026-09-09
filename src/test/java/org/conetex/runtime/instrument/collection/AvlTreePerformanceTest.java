@@ -40,8 +40,8 @@ public class AvlTreePerformanceTest {
     }
 
     enum PreFill {
-//        LOW("prepopulation 10%", 0.1),
-        MEDIUM("prepopulation 40%", 0.4),
+        LOW("prepopulation 10%", 0.1),
+//        MEDIUM("prepopulation 40%", 0.4),
 //        HIGH("prepopulation 80%", 0.8)
         ;
         final String name; final double factor;
