@@ -385,7 +385,7 @@ thizChild.passLockedForInsertBarrier();
                                     // System.err.println("how can this be? " + re);
                                     thizChild.blockedByRepair = false;
                                     thiz.blockedByRepair = false;
-                                    return; // OK_BALANCED_COMPENSATED_NULL
+                                    //return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
                                 if (thiz.isOverRoot()) {
@@ -421,7 +421,7 @@ thiz.right.passLockedForInsertBarrier();
                                             // System.err.println("how can this be? " + re);
                                             thizChild.blockedByRepair = false;
                                             thiz.blockedByRepair = false;
-                                            return; // OK_BALANCED_COMPENSATED
+                                            //return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
                                         if (thiz.isOverRoot()) {
@@ -461,7 +461,7 @@ thizChild.passLockedForInsertBarrier();
                                     // System.err.println("how can this be? " + re);
                                     thizChild.blockedByRepair = false;
                                     thiz.blockedByRepair = false;
-                                    return; // OK_BALANCED_COMPENSATED_NULL
+                                    //return; // OK_BALANCED_COMPENSATED_NULL
                                 }
                                 // BALANCED_BUT_HIGHER_NULL
                                 if (thiz.isOverRoot()) {
@@ -496,7 +496,7 @@ thiz.left.passLockedForInsertBarrier();
                                             // System.err.println("how can this be? " + re);
                                             thizChild.blockedByRepair = false;
                                             thiz.blockedByRepair = false;
-                                            return; // OK_BALANCED_COMPENSATED
+                                            //return; // OK_BALANCED_COMPENSATED
                                         }
                                         // BALANCED_BUT_HIGHER
                                         if (thiz.isOverRoot()) {
@@ -527,7 +527,73 @@ thiz.left.passLockedForInsertBarrier();
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                current = rebalanceOneLevelWithWriteLocks(current);
+
+                Node<K, V> parent = (Node<K, V>) current.parent;
+                int parentHeightOld = parent.height;
+
+                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current);
+                if(whatever == null){
+                    // we rotated
+                    if(current.parent == parent){
+                        if(parentHeightOld == parent.height){
+                            //System.out.println("rotated, but parent was not changed. did another thread rotate? however height not changed, so we are done");
+                            current = null;
+                        }
+                        else{
+                            //System.out.println("rotated, but parent was not changed. did another thread rotate? however height was changed, so i know WE are not done. but I am done, it is not my job to rotate twice");
+                            current = null;
+                        }
+                    }
+                    else{
+                        //System.out.println("rotated, so we are done");
+                        current = null;
+                    }
+                }
+                else{
+                    // we are not rotated.
+                    if(current.parent == whatever){
+                        if(current.parent == parent){
+                            if(parentHeightOld == parent.height){
+
+                                if(current == parent.right){// parent merges left and right. but continuing to repair only half of the cases upwards doesn't work
+                                    //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
+                                    current = whatever;
+                                }
+                                else{
+                                    //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
+                                    current = whatever;
+                                }
+
+                            }
+                            else{
+                                //System.out.println("not rotated, height has changed, so we are not done");
+                                current = (Node<K, V>) current.parent;
+                            }
+                        }
+                        else{
+                            //System.out.println("not rotated, but parent changed. did other thread rotate? it will not care about parent, so i take over...");
+                            current = (Node<K, V>) current.parent;
+                        }
+                    }
+                    else{
+                        if(current.parent == parent){
+                            if(parentHeightOld == parent.height){
+                                //System.out.println("never happens: not rotated, but returnedCurrent is not parent of current. what happend?");
+                                current = whatever;
+                            }
+                            else{
+                                System.out.println("super super rarely: not rotated, but returnedCurrent is not parent of current. what happend? height has changed, so we are not done");
+                                current = whatever;
+                            }
+                        }
+                        else{
+                            System.out.println("super rarely: not rotated, but returnedCurrent is not parent of current and but parent changed. what happend? did other thread rotate? it will not care about parent, so i take over...");
+                            current = whatever;
+                        }
+                    }
+
+
+                }
             }
         }
 
@@ -571,12 +637,13 @@ thiz.left.passLockedForInsertBarrier();
                             retryBackoff(++retryCount);
                             continue;
                         }
+                        parent.recalculateHeightLocked();
                         if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
-                            return parent.isOverRoot() ? null : parent;
+                            //return parent.isOverRoot() ? null : parent;
+                            return null;
                         }
 
-                        parent.recalculateHeightLocked();
-                        return parent.isOverRoot() ? null : parent;
+                        return (Node<K, V>) current.parent;
                     }
                     finally {
                         if (siblingLocked) {
@@ -1621,6 +1688,31 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             if (repairStart != null) {
                 Node.repairWithWriteLocks(repairStart);
             }
+            return 0;
+        }
+
+        public int insertRecursiveNEWmfr(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
+            // this.rootroot.lockForInsert();
+            boolean re =  false;
+            while(!re) {
+                re = this.rootroot.insertRecursiveNEW3(//path + "+X",
+                        this.rootroot, () -> {
+                            return -3;
+                        }, keyToInsert, valueFactory, valueUpdate);
+                if (!re) {
+                    System.out.println("cant insert into root. retry...");
+                }
+            }
+            /*
+            int re = this.rootroot.insertRecursiveNEW2(//path + "+X",
+                    blocker, () -> {
+                synchronized (this) {
+                    return -3;
+                }
+            }, keyToInsert, valueFactory, valueUpdate);
+
+             */
             return 0;
         }
 

@@ -179,7 +179,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertKeepsAllKeys() throws InterruptedException {
+    void a_concurrentMapInsertKeepsAllKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
@@ -456,7 +456,7 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertPerf(128, 200, 25_000L);
     }
     @Test
-    void concurrentMapInsertPerfHighParallelSpeed1() throws InterruptedException {
+    void a_concurrentMapInsertPerfHighParallelSpeed1() throws InterruptedException {
         concurrentMapInsertPerf(128, 200, 0L);
     }
 
@@ -476,7 +476,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertPerfMediumParallelSpeed1() throws InterruptedException {
+    void a_concurrentMapInsertPerfMediumParallelSpeed1() throws InterruptedException {
         concurrentMapInsertPerf(16,  1600, 0L);
     }
 
