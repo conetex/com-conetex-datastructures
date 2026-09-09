@@ -175,6 +175,34 @@ public final class AvlTree2mfr2 {
         public static int BALANCED = 1;
         public static int OK_ROTATED = 4;                      // 0 we have done our job
 
+        private enum LocalRebalanceStatus {
+            RETRY,
+            ROTATED,
+            BALANCED
+        }
+
+        private enum RepairStatus {
+            ROTATED_HEIGHT_UNCHANGED(false),
+            ROTATED_HEIGHT_CHANGED(true),
+            ROTATED_PARENT_UNBALANCED(true),
+            BALANCED_HEIGHT_UNCHANGED(false),
+            BALANCED_HEIGHT_CHANGED(true),
+            BALANCED_PARENT_UNBALANCED(true);
+
+            private final boolean continueRepair;
+
+            RepairStatus(boolean continueRepair) {
+                this.continueRepair = continueRepair;
+            }
+
+            private boolean continueRepair() {
+                return this.continueRepair;
+            }
+        }
+
+        private record RepairStep<K extends Comparable<K>, V>(RepairStatus status, Node<K, V> next) {
+        }
+
 
         @Override
         public boolean insertRecursiveNEW3(Node<K, V> parent, OperationInt makeThisParentsChild,
@@ -521,18 +549,22 @@ thiz.left.passLockedForInsertBarrier();
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                current = rebalanceOneLevelWithWriteLocks(current);
+                RepairStep<K, V> step = rebalanceOneLevelWithWriteLocks(current);
+                if (!step.status().continueRepair()) {
+                    return;
+                }
+                current = step.next();
             }
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
+        private static <K extends Comparable<K>, V> RepairStep<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
             int retryCount = 0;
             while (true) {
                 if (current.isOverRoot()) {
-                    return null;
+                    return new RepairStep<>(RepairStatus.BALANCED_HEIGHT_UNCHANGED, null);
                 }
                 if (!(current.parent instanceof Node<?, ?> parentUntyped)) {
-                    return null;
+                    return new RepairStep<>(RepairStatus.BALANCED_HEIGHT_UNCHANGED, null);
                 }
                 @SuppressWarnings("unchecked")
                 Node<K, V> parent = (Node<K, V>) parentUntyped;
@@ -543,18 +575,42 @@ thiz.left.passLockedForInsertBarrier();
                         retryBackoff(++retryCount);
                         continue;
                     }
+                    Node<K, V> sibling = null;
+                    boolean siblingLocked = false;
                     try {
                         if (current.parent != parent || !isDirectChild(parent, current)) {
                             retryBackoff(++retryCount);
                             continue;
                         }
-                        if (!rebalanceAtLocked(parent, current)) {
+
+                        int oldParentHeight = parent.height;
+                        sibling = parent.left == current ? parent.right : parent.left;
+                        if (sibling != null) {
+                            if (!sibling.tryLockWrite()) {
+                                retryBackoff(++retryCount);
+                                continue;
+                            }
+                            siblingLocked = true;
+                        }
+
+                        LocalRebalanceStatus rebalanceStatus = rebalanceAtLocked(parent, current);
+                        if (rebalanceStatus == LocalRebalanceStatus.RETRY) {
                             retryBackoff(++retryCount);
                             continue;
                         }
-                        return parent.isOverRoot() ? null : parent;
+                        parent.recalculateHeightLocked();
+                        if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
+                            RepairStatus repairStatus = repairStatusAfterParentRecalculation(parent, oldParentHeight, true);
+                            return new RepairStep<>(repairStatus, parent.isOverRoot() ? null : parent);
+                        }
+
+                        RepairStatus repairStatus = repairStatusAfterParentRecalculation(parent, oldParentHeight, false);
+                        return new RepairStep<>(repairStatus, parent.isOverRoot() ? null : parent);
                     }
                     finally {
+                        if (siblingLocked) {
+                            sibling.unlockWrite();
+                        }
                         current.unlockWrite();
                     }
                 }
@@ -562,6 +618,18 @@ thiz.left.passLockedForInsertBarrier();
                     parent.unlockWrite();
                 }
             }
+        }
+
+        private static <K extends Comparable<K>, V> RepairStatus repairStatusAfterParentRecalculation(Node<K, V> parent, int oldParentHeight, boolean rotated) {
+            boolean parentUnbalanced = !parent.isOverRoot() && Math.abs(heightOf(parent.left) - heightOf(parent.right)) > 1;
+            if (parentUnbalanced) {
+                return rotated ? RepairStatus.ROTATED_PARENT_UNBALANCED : RepairStatus.BALANCED_PARENT_UNBALANCED;
+            }
+            boolean heightChanged = parent.height != oldParentHeight;
+            if (heightChanged) {
+                return rotated ? RepairStatus.ROTATED_HEIGHT_CHANGED : RepairStatus.BALANCED_HEIGHT_CHANGED;
+            }
+            return rotated ? RepairStatus.ROTATED_HEIGHT_UNCHANGED : RepairStatus.BALANCED_HEIGHT_UNCHANGED;
         }
 
         private static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
@@ -581,14 +649,14 @@ thiz.left.passLockedForInsertBarrier();
             newChild.parent = parent;
         }
 
-        private static <K extends Comparable<K>, V> boolean rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
             Node<K, V> left = current.left;
             Node<K, V> right = current.right;
             boolean leftLocked = false;
             boolean rightLocked = false;
             if (left != null) {
                 if (!left.tryLockWrite()) {
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 leftLocked = true;
             }
@@ -597,7 +665,7 @@ thiz.left.passLockedForInsertBarrier();
                     if (leftLocked) {
                         left.unlockWrite();
                     }
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 rightLocked = true;
             }
@@ -610,7 +678,7 @@ thiz.left.passLockedForInsertBarrier();
                     return rebalanceRightHeavyLocked(parent, current, right);
                 }
                 current.recalculateHeightLocked();
-                return true;
+                return LocalRebalanceStatus.BALANCED;
             }
             finally {
                 if (rightLocked) {
@@ -622,14 +690,14 @@ thiz.left.passLockedForInsertBarrier();
             }
         }
 
-        private static <K extends Comparable<K>, V> boolean rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
             Node<K, V> leftLeft = left.left;
             Node<K, V> leftRight = left.right;
             boolean leftLeftLocked = false;
             boolean leftRightLocked = false;
             if (leftLeft != null) {
                 if (!leftLeft.tryLockWrite()) {
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 leftLeftLocked = true;
             }
@@ -638,7 +706,7 @@ thiz.left.passLockedForInsertBarrier();
                     if (leftLeftLocked) {
                         leftLeft.unlockWrite();
                     }
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 leftRightLocked = true;
             }
@@ -650,7 +718,7 @@ thiz.left.passLockedForInsertBarrier();
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
                         if (!innerLeft.tryLockWrite()) {
-                            return false;
+                            return LocalRebalanceStatus.RETRY;
                         }
                         innerLeftLocked = true;
                     }
@@ -659,13 +727,13 @@ thiz.left.passLockedForInsertBarrier();
                             if (innerLeftLocked) {
                                 innerLeft.unlockWrite();
                             }
-                            return false;
+                            return LocalRebalanceStatus.RETRY;
                         }
                         innerRightLocked = true;
                     }
                     try {
                         rotateLeftRightLocked(parent, current, left, leftRight);
-                        return true;
+                        return LocalRebalanceStatus.ROTATED;
                     }
                     finally {
                         if (innerRightLocked) {
@@ -677,7 +745,7 @@ thiz.left.passLockedForInsertBarrier();
                     }
                 }
                 rotateRightLocked(parent, current, left);
-                return true;
+                return LocalRebalanceStatus.ROTATED;
             }
             finally {
                 if (leftRightLocked) {
@@ -689,14 +757,14 @@ thiz.left.passLockedForInsertBarrier();
             }
         }
 
-        private static <K extends Comparable<K>, V> boolean rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             Node<K, V> rightLeft = right.left;
             Node<K, V> rightRight = right.right;
             boolean rightLeftLocked = false;
             boolean rightRightLocked = false;
             if (rightLeft != null) {
                 if (!rightLeft.tryLockWrite()) {
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 rightLeftLocked = true;
             }
@@ -705,7 +773,7 @@ thiz.left.passLockedForInsertBarrier();
                     if (rightLeftLocked) {
                         rightLeft.unlockWrite();
                     }
-                    return false;
+                    return LocalRebalanceStatus.RETRY;
                 }
                 rightRightLocked = true;
             }
@@ -717,7 +785,7 @@ thiz.left.passLockedForInsertBarrier();
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
                         if (!innerLeft.tryLockWrite()) {
-                            return false;
+                            return LocalRebalanceStatus.RETRY;
                         }
                         innerLeftLocked = true;
                     }
@@ -726,13 +794,13 @@ thiz.left.passLockedForInsertBarrier();
                             if (innerLeftLocked) {
                                 innerLeft.unlockWrite();
                             }
-                            return false;
+                            return LocalRebalanceStatus.RETRY;
                         }
                         innerRightLocked = true;
                     }
                     try {
                         rotateRightLeftLocked(parent, current, right, rightLeft);
-                        return true;
+                        return LocalRebalanceStatus.ROTATED;
                     }
                     finally {
                         if (innerRightLocked) {
@@ -744,7 +812,7 @@ thiz.left.passLockedForInsertBarrier();
                     }
                 }
                 rotateLeftLocked(parent, current, right);
-                return true;
+                return LocalRebalanceStatus.ROTATED;
             }
             finally {
                 if (rightRightLocked) {
@@ -1621,9 +1689,10 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                     if (cmp < 0) {
                         Node<K, V> left = current.left;
                         if (left == null) {
+                            int oldHeight = current.height;
                             current.left = create(current, keyToInsert, valueFactory);
                             current.recalculateHeightLocked();
-                            return current;
+                            return current.height == oldHeight ? null : current;
                         }
                         left.lockWrite();
                         current.unlockWrite();
@@ -1632,9 +1701,10 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                     else {
                         Node<K, V> right = current.right;
                         if (right == null) {
+                            int oldHeight = current.height;
                             current.right = create(current, keyToInsert, valueFactory);
                             current.recalculateHeightLocked();
-                            return current;
+                            return current.height == oldHeight ? null : current;
                         }
                         right.lockWrite();
                         current.unlockWrite();
