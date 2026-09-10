@@ -13,7 +13,7 @@ public class AvlTreePerformanceTest {
     enum Workload {
 //        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
         //TMPCHANGED_THIS_ORIGINAL: WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 10, 90),
-        WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Write, 0% Delete)", 0, 100),
+        WRITE_HEAVY_NO_DELETE("b) Heavy Insert (0% Read, 100% Write, 0% Delete)", 0, 100),
 //        WRITE_HEAVY_WITH_DELETE_90("c) Heavy Delete (5% Read, 5% Write, 90% Delete)", 5, 5),
 //        BALANCED_DELETE_50("d) Balanced (25% Read, 25% Write, 50% Delete)", 25, 25)
         ;
@@ -22,17 +22,19 @@ public class AvlTreePerformanceTest {
     }
 
     enum Parallelism {
-        HEAVY("A) Heavy Parallel (16 Threads)", 24),
-//        NORMAL("B) Normal Parallel (4 Threads)", 8),
-//        LOW("C) no Parallel (2 Threads)", 4)
+        STRESS("A) Stress Parallel (124 Threads)", 124),
+        HEAVY("B) Heavy Parallel (64 Threads)", 64),
+        //NORMAL("C) Normal Parallel (24 Threads)", 24),
+        //LOW("D) Low Parallel (8 Threads)", 8),
+        NO("E) No Parallel (1 Thread)", 1)
         ;
         final String name; final int threads;
         Parallelism(String name, int t) { this.name = name; this.threads = t; }
     }
 
     enum Contention {
-        //LOW("temp super Low Collision", 2_000_000)//,
-        LOW("Low Collision", 500_000),
+        LOW("Low Collision", 2_000_000),
+        MIDDLE("Middle Collision", 500_000),
         HIGH("High Collision", 1_000)
         ;
         final String name; final int keyRange;
@@ -41,8 +43,8 @@ public class AvlTreePerformanceTest {
 
     enum PreFill {
         LOW("prepopulation 10%", 0.1),
-//        MEDIUM("prepopulation 40%", 0.4),
-//        HIGH("prepopulation 80%", 0.8)
+        MEDIUM("prepopulation 40%", 0.4),
+        HIGH("prepopulation 80%", 0.8)
         ;
         final String name; final double factor;
         PreFill(String name, double f) { this.name = name; this.factor = f; }

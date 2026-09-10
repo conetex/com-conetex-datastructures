@@ -234,7 +234,7 @@ public final class AvlTree2mfr2 {
                             repair(this); // heightChanged delegate to parent
                         }
                         else {
-                            System.out.println("do not repair");
+                            //System.out.println("do not repair");
                         }
                         return true; // NEW_ALONE
                     }
@@ -514,7 +514,7 @@ thiz.left.passLockedForInsertBarrier();
                     }
                     // retry
                     thiz.blockedByRepair = false;
-                    System.err.println("was this changed?");
+                    //System.err.println("was this changed?");
                 }
             }
 
@@ -615,21 +615,10 @@ thiz.left.passLockedForInsertBarrier();
                         retryBackoff(++retryCount);
                         continue;
                     }
-                    Node<K, V> sibling = null;
-                    boolean siblingLocked = false;
                     try {
                         if (current.parent != parent || !isDirectChild(parent, current)) {
                             retryBackoff(++retryCount);
                             continue;
-                        }
-
-                        sibling = parent.left == current ? parent.right : parent.left;
-                        if (sibling != null) {
-                            if (!sibling.tryLockWrite()) {
-                                retryBackoff(++retryCount);
-                                continue;
-                            }
-                            siblingLocked = true;
                         }
 
                         LocalRebalanceStatus rebalanceStatus = rebalanceAtLocked(parent, current);
@@ -646,9 +635,6 @@ thiz.left.passLockedForInsertBarrier();
                         return (Node<K, V>) current.parent;
                     }
                     finally {
-                        if (siblingLocked) {
-                            sibling.unlockWrite();
-                        }
                         current.unlockWrite();
                     }
                 }
@@ -1683,7 +1669,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         // NodeBlocker<K,V> blocker,
 
 
-        public int insertRecursiveNEWgpt(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             Node<K, V> repairStart = insertWithWriteLocks(keyToInsert, valueFactory, valueUpdate);
             if (repairStart != null) {
                 Node.repairWithWriteLocks(repairStart);
@@ -1691,7 +1677,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             return 0;
         }
 
-        public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEWmfr(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             // this.rootroot.lockForInsert();
             boolean re =  false;
