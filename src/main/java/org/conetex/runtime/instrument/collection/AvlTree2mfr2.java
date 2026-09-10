@@ -1683,7 +1683,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         // NodeBlocker<K,V> blocker,
 
 
-        public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEWgpt(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             Node<K, V> repairStart = insertWithWriteLocks(keyToInsert, valueFactory, valueUpdate);
             if (repairStart != null) {
                 Node.repairWithWriteLocks(repairStart);
@@ -1691,7 +1691,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             return 0;
         }
 
-        public int insertRecursiveNEWmfr(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
 
             // this.rootroot.lockForInsert();
             boolean re =  false;
@@ -1701,7 +1701,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                             return -3;
                         }, keyToInsert, valueFactory, valueUpdate);
                 if (!re) {
-                    System.out.println("cant insert into root. retry...");
+                    //System.out.println("cant insert into root. retry...");
                 }
             }
             /*
