@@ -439,7 +439,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
+    void aa_concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
         concurrentMapInsertPerf(128, 1000, 0L);
     }
 

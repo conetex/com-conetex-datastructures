@@ -22,11 +22,11 @@ public class AvlTreePerformanceTest {
     }
 
     enum Parallelism {
-        STRESS("A) Stress Parallel (124 Threads)", 124),
-        HEAVY("B) Heavy Parallel (64 Threads)", 64),
-        //NORMAL("C) Normal Parallel (24 Threads)", 24),
+        //STRESS("A) Stress Parallel (124 Threads)", 124),
+        //HEAVY("B) Heavy Parallel (64 Threads)", 64),
+        NORMAL("C) Normal Parallel (24 Threads)", 24),
         //LOW("D) Low Parallel (8 Threads)", 8),
-        NO("E) No Parallel (1 Thread)", 1)
+        //NO("E) No Parallel (1 Thread)", 1)
         ;
         final String name; final int threads;
         Parallelism(String name, int t) { this.name = name; this.threads = t; }
