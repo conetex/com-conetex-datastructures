@@ -534,16 +534,16 @@ thiz.left.passLockedForInsertBarrier();
                 Node<K, V> parent = (Node<K, V>) current.parent;
                 int parentHeightOld = parent.height;
 
-                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current);
+                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(parent, current);
                 if(whatever == null){
                     // we rotated
                     if(current.parent == parent){
                         if(parentHeightOld == parent.height){
-                            System.out.println(current.key + "! rotated, but parent was not changed. did another thread rotate? however height not changed, so we are done");
+                            //System.out.println(current.key + "! rotated, but parent was not changed. did another thread rotate? however height not changed, so we are done");
                             current = null;
                         }
                         else{
-                            System.out.println(current.key + "! rotated, but parent was not changed. did another thread rotate? however height was changed, so i know WE are not done. but I am done, it is not my job to rotate twice");
+                            //System.out.println(current.key + "! rotated, but parent was not changed. did another thread rotate? however height was changed, so i know WE are not done. but I am done, it is not my job to rotate twice");
                             current = null;
                         }
                     }
@@ -560,22 +560,22 @@ thiz.left.passLockedForInsertBarrier();
 
                                 if(current == parent.right){// parent merges left and right. but continuing to repair only half of the cases upwards doesn't work
                                     //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
-                                    current = (Node<K, V>) current.parent;
+                                    current = whatever;
                                 }
                                 else{
                                     //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
-                                    current = (Node<K, V>) current.parent;
+                                    current = whatever;
                                 }
 
                             }
                             else{
                                 //System.out.println("not rotated, height has changed, so we are not done");
-                                current = (Node<K, V>) current.parent;
+                                current = whatever;
                             }
                         }
                         else{
                             //System.out.println("not rotated, but parent changed. did other thread rotate? it will not care about parent, so i take over...");
-                            current = (Node<K, V>) current.parent;
+                            current = whatever;
                         }
                     }
                     else{
@@ -585,12 +585,12 @@ thiz.left.passLockedForInsertBarrier();
                                 current = whatever;
                             }
                             else{
-                                System.out.println(current.key + " super super rarely: not rotated, but returnedCurrent is not parent of current. what happend? height has changed, so we are not done");
+                                //System.out.println(current.key + " super super rarely: not rotated, but returnedCurrent is not parent of current. what happend? height has changed, so we are not done");
                                 current = whatever;
                             }
                         }
                         else{
-                            System.out.println(current.key + " super rarely: not rotated, but returnedCurrent is not parent of current and but parent changed. what happend? did other thread rotate? it will not care about parent, so i take over...");
+                            //System.out.println(current.key + " super rarely: not rotated, but returnedCurrent is not parent of current and but parent changed. what happend? did other thread rotate? it will not care about parent, so i take over...");
                             current = whatever;// it does not help to repeat current repair
                         }
                     }
@@ -600,7 +600,7 @@ thiz.left.passLockedForInsertBarrier();
             }
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current) {
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current, Node grandchild) {
             if (current.isOverRoot()) {
                 return null;
             }
@@ -615,6 +615,7 @@ thiz.left.passLockedForInsertBarrier();
                 Node<K, V> parent = (Node<K, V>) parentUntyped;
 
                 parent.lockWrite();
+                boolean parentLocked = true;
                 try {
                     if (current.parent != parent || !isDirectChild(parent, current)) {
                         //retryBackoff(++retryCount);
@@ -626,7 +627,15 @@ thiz.left.passLockedForInsertBarrier();
                         continue;
                     }*/
                     current.lockWrite();
+                    boolean currentLocked = true;
                     try {
+                        if(grandchild != null && grandchild.parent != current){
+                            current.unlockWrite();
+                            currentLocked = false;
+                            parent.unlockWrite();
+                            parentLocked = false;
+                            return rebalanceOneLevelWithWriteLocks((Node<K, V>)grandchild.parent, grandchild);
+                        }
                         if (current.parent != parent || !isDirectChild(parent, current)) {
                             System.err.println("this can not happen since parent is locked");
                             continue;
@@ -645,11 +654,15 @@ thiz.left.passLockedForInsertBarrier();
                         return (Node<K, V>) current.parent;
                     }
                     finally {
-                        current.unlockWrite();
+                        if(currentLocked) {
+                            current.unlockWrite();
+                        }
                     }
                 }
                 finally {
-                    parent.unlockWrite();
+                    if(parentLocked) {
+                        parent.unlockWrite();
+                    }
                 }
             }
         }
@@ -1733,7 +1746,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                 boolean insertedAsSibling = current.right != null;
                                 current.left = create(current, keyToInsert, valueFactory);
                                 current.recalculateHeightLocked();
-                                return insertedAsSibling ? null : current;
+                                return insertedAsSibling ? null : current.left;
                             }
                             if (!left.tryLockWrite()) {
                                 Node.retryBackoff(++retryCount);
@@ -1748,7 +1761,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                 boolean insertedAsSibling = current.left != null;
                                 current.right = create(current, keyToInsert, valueFactory);
                                 current.recalculateHeightLocked();
-                                return insertedAsSibling ? null : current;
+                                return insertedAsSibling ? null : current.right;
                             }
                             if (!right.tryLockWrite()) {
                                 Node.retryBackoff(++retryCount);
