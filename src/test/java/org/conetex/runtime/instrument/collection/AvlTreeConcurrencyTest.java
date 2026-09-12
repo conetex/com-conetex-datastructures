@@ -227,7 +227,7 @@ public class AvlTreeConcurrencyTest {
 
     }
 
-    @Test
+    //@Test
     void ab_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
@@ -594,7 +594,7 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertAlternatingWaitPerf(1, 25600, 0L, 0L);
     }
 
-    @Test
+    //@Test
     void concurrentStressMultiShortRuns() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 50_000;

@@ -553,6 +553,7 @@ thiz.left.passLockedForInsertBarrier();
                         //System.out.println("rotated, so we are done");
                         current = null;
                     }
+                    start = null;
                 }
                 else{
                     // we are not rotated.
@@ -580,7 +581,7 @@ thiz.left.passLockedForInsertBarrier();
                         }
                         else{
                             //System.out.println("not rotated, but parent changed. did other thread rotate? it will not care about parent, so i take over...");
-                            start = current;
+                            start = null;
                             current = whatever;
                         }
                     }
@@ -599,7 +600,7 @@ thiz.left.passLockedForInsertBarrier();
                         }
                         else{
                             //System.out.println(current.key + " super rarely: not rotated, but returnedCurrent is not parent of current and but parent changed. what happend? did other thread rotate? it will not care about parent, so i take over...");
-                            start = current;
+                            start = null;
                             current = whatever;// it does not help to repeat current repair
                         }
                     }
@@ -640,11 +641,12 @@ thiz.left.passLockedForInsertBarrier();
                     boolean currentLocked = true;
                     try {
                         if(grandchild != null && grandchild.parent != current){
+                            Node<K, V> grandchildParent = (Node<K, V>) grandchild.parent;
                             current.unlockWrite();
                             currentLocked = false;
                             parent.unlockWrite();
                             parentLocked = false;
-                            return rebalanceOneLevelWithWriteLocks((Node<K, V>)grandchild.parent, grandchild);
+                            return rebalanceOneLevelWithWriteLocks(grandchildParent, grandchild);
                         }
                         if (current.parent != parent || !isDirectChild(parent, current)) {
                             System.err.println("this can not happen since parent is locked");
