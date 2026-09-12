@@ -708,162 +708,232 @@ thiz.left.passLockedForInsertBarrier();
         }
 
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
-            Node<K, V> left = current.left;
-            Node<K, V> right = current.right;
-            boolean leftLocked = false;
-            boolean rightLocked = false;
-            if (left != null) {
-                left.lockWrite();
-                leftLocked = true;
-            }
-            if (right != null) {
-                right.lockWrite();
-                rightLocked = true;
-            }
-
-            if (current.left != left || current.right != right) {
-                System.err.println("imo this can not be");
-            }
-
-            try {
-                int oldHeight = current.height;
-                int balance = heightOf(left) - heightOf(right);
-                if (balance > 1 && left != null) {
-                    LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
-                    //OMG left.validateNode(null,null,false);
-                    return re;
+            while (true) {
+                Node<K, V> left = current.left;
+                Node<K, V> right = current.right;
+                boolean leftLocked = false;
+                boolean rightLocked = false;
+                if (left != null) {
+                    left.lockWrite();
+                    leftLocked = true;
                 }
-                if (balance < -1 && right != null) {
-                    LocalRebalanceStatus re =  rebalanceRightHeavyLocked(parent, current, right);
-                    //OMG right.validateNode(null,null,false);
-                    return re;
-                }
-                current.recalculateHeightLocked();
-                if(oldHeight == current.height){
-                    return LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED;
+                if (right != null) {
+                    right.lockWrite();
+                    rightLocked = true;
                 }
 
-                return LocalRebalanceStatus.BALANCED;
-            }
-            finally {
-                if (rightLocked) {
-                    right.unlockWrite();
+                // After acquiring locks, check if current's references changed
+                if (current.left != left || current.right != right) {
+                    // Path changed - unlock what we locked and retry
+                    if (rightLocked) {
+                        right.unlockWrite();
+                    }
+                    if (leftLocked) {
+                        left.unlockWrite();
+                    }
+                    continue;
                 }
-                if (leftLocked) {
-                    left.unlockWrite();
+
+                try {
+                    int oldHeight = current.height;
+                    int balance = heightOf(left) - heightOf(right);
+                    if (balance > 1 && left != null) {
+                        LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
+                        //OMG left.validateNode(null,null,false);
+                        return re;
+                    }
+                    if (balance < -1 && right != null) {
+                        LocalRebalanceStatus re =  rebalanceRightHeavyLocked(parent, current, right);
+                        //OMG right.validateNode(null,null,false);
+                        return re;
+                    }
+                    current.recalculateHeightLocked();
+                    if(oldHeight == current.height){
+                        return LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED;
+                    }
+
+                    return LocalRebalanceStatus.BALANCED;
+                }
+                finally {
+                    if (rightLocked) {
+                        right.unlockWrite();
+                    }
+                    if (leftLocked) {
+                        left.unlockWrite();
+                    }
                 }
             }
         }
 
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
-            Node<K, V> leftLeft = left.left;
-            Node<K, V> leftRight = left.right;
-            boolean leftLeftLocked = false;
-            boolean leftRightLocked = false;
-            if (leftLeft != null) {
-                leftLeft.lockWrite();
-                leftLeftLocked = true;
-            }
-            if (leftRight != null) {
-                leftRight.lockWrite();
-                leftRightLocked = true;
-            }
-            try {
+            while (true) {
+                Node<K, V> leftLeft = left.left;
+                Node<K, V> leftRight = left.right;
+                boolean leftLeftLocked = false;
+                boolean leftRightLocked = false;
+                if (leftLeft != null) {
+                    leftLeft.lockWrite();
+                    leftLeftLocked = true;
+                }
+                if (leftRight != null) {
+                    leftRight.lockWrite();
+                    leftRightLocked = true;
+                }
+                
+                // Check if left's children changed during locking
+                if (left.left != leftLeft || left.right != leftRight) {
+                    // Unlock and retry
+                    if (leftRightLocked) {
+                        leftRight.unlockWrite();
+                    }
+                    if (leftLeftLocked) {
+                        leftLeft.unlockWrite();
+                    }
+                    continue;
+                }
+                
+                try {
                 if (heightOf(leftRight) > heightOf(leftLeft) && leftRight == null) {
 System.err.println("this never should be");
                 }
                 if (heightOf(leftRight) > heightOf(leftLeft) && leftRight != null) {
 
-                    Node<K, V> innerLeft = leftRight.left;
-                    Node<K, V> innerRight = leftRight.right;
-                    boolean innerLeftLocked = false;
-                    boolean innerRightLocked = false;
-                    if (innerLeft != null) {
-                        innerLeft.lockWrite();
-                        innerLeftLocked = true;
-                    }
-                    if (innerRight != null) {
-                        innerRight.lockWrite();
-                        innerRightLocked = true;
-                    }
-                    try {
-                        rotateLeftRightLocked(parent, current, left, leftRight);
-                        return LocalRebalanceStatus.ROTATED;
-                    }
-                    finally {
-                        if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                    while (true) {
+                        Node<K, V> innerLeft = leftRight.left;
+                        Node<K, V> innerRight = leftRight.right;
+                        boolean innerLeftLocked = false;
+                        boolean innerRightLocked = false;
+                        if (innerLeft != null) {
+                            innerLeft.lockWrite();
+                            innerLeftLocked = true;
                         }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                        if (innerRight != null) {
+                            innerRight.lockWrite();
+                            innerRightLocked = true;
+                        }
+                        
+                        // Check if leftRight's children changed during locking
+                        if (leftRight.left != innerLeft || leftRight.right != innerRight) {
+                            // Unlock and retry
+                            if (innerRightLocked) {
+                                innerRight.unlockWrite();
+                            }
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
+                            continue;
+                        }
+                        
+                        try {
+                            rotateLeftRightLocked(parent, current, left, leftRight);
+                            return LocalRebalanceStatus.ROTATED;
+                        }
+                        finally {
+                            if (innerRightLocked) {
+                                innerRight.unlockWrite();
+                            }
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
                         }
                     }
                 }
                 rotateRightLocked(parent, current, left);
                 return LocalRebalanceStatus.ROTATED;
-            }
-            finally {
-                if (leftRightLocked) {
-                    leftRight.unlockWrite();
                 }
-                if (leftLeftLocked) {
-                    leftLeft.unlockWrite();
+                finally {
+                    if (leftRightLocked) {
+                        leftRight.unlockWrite();
+                    }
+                    if (leftLeftLocked) {
+                        leftLeft.unlockWrite();
+                    }
                 }
             }
         }
 
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
-            Node<K, V> rightLeft = right.left;
-            Node<K, V> rightRight = right.right;
-            boolean rightLeftLocked = false;
-            boolean rightRightLocked = false;
-            if (rightLeft != null) {
-                rightLeft.lockWrite();
-                rightLeftLocked = true;
-            }
-            if (rightRight != null) {
-                rightRight.lockWrite();
-                rightRightLocked = true;
-            }
-            try {
+            while (true) {
+                Node<K, V> rightLeft = right.left;
+                Node<K, V> rightRight = right.right;
+                boolean rightLeftLocked = false;
+                boolean rightRightLocked = false;
+                if (rightLeft != null) {
+                    rightLeft.lockWrite();
+                    rightLeftLocked = true;
+                }
+                if (rightRight != null) {
+                    rightRight.lockWrite();
+                    rightRightLocked = true;
+                }
+                
+                // Check if right's children changed during locking
+                if (right.left != rightLeft || right.right != rightRight) {
+                    // Unlock and retry
+                    if (rightRightLocked) {
+                        rightRight.unlockWrite();
+                    }
+                    if (rightLeftLocked) {
+                        rightLeft.unlockWrite();
+                    }
+                    continue;
+                }
+                
+                try {
                 if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft == null) {
                     System.err.println("this never should be");
                 }
                 if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft != null) {
-                    Node<K, V> innerLeft = rightLeft.left;
-                    Node<K, V> innerRight = rightLeft.right;
-                    boolean innerLeftLocked = false;
-                    boolean innerRightLocked = false;
-                    if (innerLeft != null) {
-                        innerLeft.lockWrite();
-                        innerLeftLocked = true;
-                    }
-                    if (innerRight != null) {
-                        innerRight.lockWrite();
-                        innerRightLocked = true;
-                    }
-                    try {
-                        rotateRightLeftLocked(parent, current, right, rightLeft);
-                        return LocalRebalanceStatus.ROTATED;
-                    }
-                    finally {
-                        if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                    while (true) {
+                        Node<K, V> innerLeft = rightLeft.left;
+                        Node<K, V> innerRight = rightLeft.right;
+                        boolean innerLeftLocked = false;
+                        boolean innerRightLocked = false;
+                        if (innerLeft != null) {
+                            innerLeft.lockWrite();
+                            innerLeftLocked = true;
                         }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                        if (innerRight != null) {
+                            innerRight.lockWrite();
+                            innerRightLocked = true;
+                        }
+                        
+                        // Check if rightLeft's children changed during locking
+                        if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
+                            // Unlock and retry
+                            if (innerRightLocked) {
+                                innerRight.unlockWrite();
+                            }
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
+                            continue;
+                        }
+                        
+                        try {
+                            rotateRightLeftLocked(parent, current, right, rightLeft);
+                            return LocalRebalanceStatus.ROTATED;
+                        }
+                        finally {
+                            if (innerRightLocked) {
+                                innerRight.unlockWrite();
+                            }
+                            if (innerLeftLocked) {
+                                innerLeft.unlockWrite();
+                            }
                         }
                     }
                 }
                 rotateLeftLocked(parent, current, right);
                 return LocalRebalanceStatus.ROTATED;
-            }
-            finally {
-                if (rightRightLocked) {
-                    rightRight.unlockWrite();
                 }
-                if (rightLeftLocked) {
-                    rightLeft.unlockWrite();
+                finally {
+                    if (rightRightLocked) {
+                        rightRight.unlockWrite();
+                    }
+                    if (rightLeftLocked) {
+                        rightLeft.unlockWrite();
+                    }
                 }
             }
         }
