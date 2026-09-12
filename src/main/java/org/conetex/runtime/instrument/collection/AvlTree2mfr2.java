@@ -181,7 +181,8 @@ public final class AvlTree2mfr2 {
 
         private enum LocalRebalanceStatus {
             ROTATED,
-            BALANCED
+            BALANCED,
+            BALANCED_HEIGHT_NOT_CHANGED
         }
 
 
@@ -524,7 +525,8 @@ thiz.left.passLockedForInsertBarrier();
         }
 
         private static <K extends Comparable<K>, V> void repairWithWriteLocks(Node<K, V> start) {
-            Node<K, V> current = start;
+            Node<K, V> current = (Node<K, V>) start;
+            start = null;
             int guard = 0;
             while (current != null && !current.isOverRoot()) {
                 if (++guard > 1_000_000) {
@@ -534,7 +536,7 @@ thiz.left.passLockedForInsertBarrier();
                 Node<K, V> parent = (Node<K, V>) current.parent;
                 int parentHeightOld = parent.height;
 
-                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(parent, current);
+                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current, start);
                 if(whatever == null){
                     // we rotated
                     if(current.parent == parent){
@@ -560,21 +562,25 @@ thiz.left.passLockedForInsertBarrier();
 
                                 if(current == parent.right){// parent merges left and right. but continuing to repair only half of the cases upwards doesn't work
                                     //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
+                                    start = current;
                                     current = whatever;
                                 }
                                 else{
                                     //System.out.println("not rotated, height not changed, so we are done, but for whatever reason we go out of balance stopping here, so i keep going");
+                                    start = current;
                                     current = whatever;
                                 }
 
                             }
                             else{
                                 //System.out.println("not rotated, height has changed, so we are not done");
+                                start = current;
                                 current = whatever;
                             }
                         }
                         else{
                             //System.out.println("not rotated, but parent changed. did other thread rotate? it will not care about parent, so i take over...");
+                            start = current;
                             current = whatever;
                         }
                     }
@@ -582,15 +588,18 @@ thiz.left.passLockedForInsertBarrier();
                         if(current.parent == parent){
                             if(parentHeightOld == parent.height){
                                 //System.out.println("never happens: not rotated, but returnedCurrent is not parent of current. what happend?");
+                                start = current;
                                 current = whatever;
                             }
                             else{
                                 //System.out.println(current.key + " super super rarely: not rotated, but returnedCurrent is not parent of current. what happend? height has changed, so we are not done");
+                                start = current;
                                 current = whatever;
                             }
                         }
                         else{
                             //System.out.println(current.key + " super rarely: not rotated, but returnedCurrent is not parent of current and but parent changed. what happend? did other thread rotate? it will not care about parent, so i take over...");
+                            start = current;
                             current = whatever;// it does not help to repeat current repair
                         }
                     }
@@ -615,6 +624,7 @@ thiz.left.passLockedForInsertBarrier();
                 Node<K, V> parent = (Node<K, V>) parentUntyped;
 
                 parent.lockWrite();
+                int oldHeight = parent.height;
                 boolean parentLocked = true;
                 try {
                     if (current.parent != parent || !isDirectChild(parent, current)) {
@@ -641,14 +651,24 @@ thiz.left.passLockedForInsertBarrier();
                             continue;
                         }
 
+
                         LocalRebalanceStatus rebalanceStatus = rebalanceAtLocked(parent, current);
                         parent.recalculateHeightLocked();
-
-
 
                         if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
                             //return parent.isOverRoot() ? null : parent;
                             return null;
+                        }
+
+                        if (oldHeight ==  parent.height) {
+                            if (rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED) {
+                                //return parent.isOverRoot() ? null : parent;
+                                return (Node<K, V>) current.parent; //current == parent.right ? null : (Node<K, V>) current.parent;
+                            }
+                            return (Node<K, V>) current.parent;
+                        }
+                        else if (rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED) {
+                            return (Node<K, V>) current.parent;
                         }
 
                         return (Node<K, V>) current.parent;
@@ -698,7 +718,13 @@ thiz.left.passLockedForInsertBarrier();
                 right.lockWrite();
                 rightLocked = true;
             }
+
+            if (current.left != left || current.right != right) {
+                System.err.println("imo this can not be");
+            }
+
             try {
+                int oldHeight = current.height;
                 int balance = heightOf(left) - heightOf(right);
                 if (balance > 1 && left != null) {
                     LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
@@ -711,6 +737,9 @@ thiz.left.passLockedForInsertBarrier();
                     return re;
                 }
                 current.recalculateHeightLocked();
+                if(oldHeight == current.height){
+                    return LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED;
+                }
 
                 return LocalRebalanceStatus.BALANCED;
             }
@@ -1709,8 +1738,8 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
 
 
 
-        // Cool
-        private Node<K, V> insertWithWriteLocks(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        //
+        private Node<K, V> insertWithWriteLocksCool(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
             retryInsert: while (true) {
                 Node<K, V> current = this.rootroot;
@@ -1785,8 +1814,8 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         */
 
         // wir bekommen hier mehr balance fehler
-        //  this does not help for performance
-        private Node<K, V> insertWithWriteLocksCoolWithoutRetryRoot(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        // CoolWithoutRetryRoot this does not help for performance
+        private Node<K, V> insertWithWriteLocks(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
             retryInsert: while (true) {
                 Node<K, V> current = this.rootroot;
@@ -1822,7 +1851,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                 boolean insertedAsSibling = current.right != null;
                                 current.left = create(current, keyToInsert, valueFactory);
                                 current.recalculateHeightLocked();
-                                return insertedAsSibling ? null : current;
+                                return insertedAsSibling ? null : current.left;
                             }
                             if (!left.tryLockWrite()) {
                                 Node.retryBackoff(++retryCount);
@@ -1837,7 +1866,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                 boolean insertedAsSibling = current.left != null;
                                 current.right = create(current, keyToInsert, valueFactory);
                                 current.recalculateHeightLocked();
-                                return insertedAsSibling ? null : current;
+                                return insertedAsSibling ? null : current.right;
                             }
                             if (!right.tryLockWrite()) {
                                 Node.retryBackoff(++retryCount);
@@ -1855,7 +1884,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         }
 
 //
-        // erstaunlich, dass dies hier garnichts bringt, sondern performance-schädlich ist
+        //  erstaunlich, dass dies hier garnichts bringt, sondern performance-schädlich ist
         private Node<K, V> insertWithWriteLocksReadLocksAndParentCheck(
                 K keyToInsert,
                 ValueFactory<V> valueFactory,

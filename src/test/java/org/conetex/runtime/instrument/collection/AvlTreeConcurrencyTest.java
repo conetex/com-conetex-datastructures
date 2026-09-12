@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class AvlTreeConcurrencyTest {
 
     @Test
-    void concurrentMapSizeInvariants() throws InterruptedException {
+    void ac_concurrentMapSizeInvariants() throws InterruptedException {
 
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         Set<Integer> benchmark = Collections.synchronizedSet(new TreeSet<>());
@@ -228,7 +228,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
+    void ab_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
         final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
