@@ -1,5 +1,6 @@
 package org.conetex.runtime.instrument.collection;
 
+import java.time.Instant;
 import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -90,6 +91,10 @@ public final class AvlTree2mfr2 {
         volatile AbstractNode<K, V> parent;
         volatile boolean blockedByRepair = false;
         //volatile int blockedByInsert = 0;
+
+        private static final AtomicInteger globalCounter = new AtomicInteger(0);
+        private final int created = globalCounter.incrementAndGet();
+
         private final AtomicInteger blockedByInsert = new AtomicInteger(0);
         private final ReentrantReadWriteLock nodeLock = new ReentrantReadWriteLock();
 
@@ -535,6 +540,8 @@ thiz.left.passLockedForInsertBarrier();
 
                 Node<K, V> parent = (Node<K, V>) current.parent;
                 int parentHeightOld = parent.height;
+                // LOGGING: parentHeightOld wird OHNE lock gelesen!
+                // boolean heightChangedByOtherThread = false;
 
                 Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current, start);
                 if(whatever == null){
@@ -653,21 +660,35 @@ thiz.left.passLockedForInsertBarrier();
                             continue;
                         }
 
-
                         LocalRebalanceStatus rebalanceStatus = rebalanceAtLocked(parent, current);
-                        parent.recalculateHeightLocked();
+
+                        /* SCHWACHSINN // LOGGING: Check if parent.height changed since we locked parent
+                        if (rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED
+                            || rebalanceStatus == LocalRebalanceStatus.BALANCED) {
+                            if (oldHeight != parent.height) {
+                                System.err.println("[RACE DETECTED] key=" + current.key 
+                                    + " oldHeight=" + oldHeight 
+                                    + " currentParentHeight=" + parent.height
+                                    + " status=" + rebalanceStatus
+                                    + " (parent.height changed while current was locked)");
+                            }
+                        } */
 
                         if (rebalanceStatus == LocalRebalanceStatus.ROTATED) {
                             //return parent.isOverRoot() ? null : parent;
                             return null;
                         }
 
-                        if (       parent.height > 2
-                                && oldHeight == parent.height
-                                && rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED
+                        if (
+//                                   parent.height > 4 &&
+//                                   oldHeight == parent.height &&
+                                  rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED
                         ) {
                             return null;
                         }
+
+                        parent.recalculateHeightLocked();
+
 /*
                         if (oldHeight == parent.height) {
                             if (rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED) {
@@ -723,6 +744,20 @@ thiz.left.passLockedForInsertBarrier();
 
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
             while (true) {
+
+                boolean currentWasLeft = false;
+                Node<K, V> parentright = parent.right;
+                Node<K, V> parentleft = parent.left;
+                if (current == parent.left) {
+                    currentWasLeft = true;
+                }
+                else if (current == parent.right) {
+                    currentWasLeft = false;
+                }
+                else {
+                    System.err.println("this can not be, because current+parent is locked");
+                }
+
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
                 boolean leftLocked = false;
@@ -749,22 +784,77 @@ thiz.left.passLockedForInsertBarrier();
                     continue;
                 }
 
+                int leftheight = heightOf(left);
+                int rightheight = heightOf(right);
+
                 try {
                     int oldHeight = current.height;
                     int balance = heightOf(left) - heightOf(right);
-                    if (balance > 1 && left != null) {
+                    if (current.height > 2 && balance > 1 && left != null) {
+                    //if (balance > 1 && right != null) {
                         LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
+                        if(currentWasLeft){
+                            if(current == parent.left){
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if(parent.height == parent.left.height + 1){
+                                return re;
+                            }
+                        }
+                        else{
+                            if(current == parent.right){
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if(parent.height == parent.right.height + 1){
+                                return re;
+                            }
+                        }
                         //OMG left.validateNode(null,null,false);
-                        return re;
+                        //System.err.println("this can not be, because we rotated");
+                        //return re;
                     }
-                    if (balance < -1 && right != null) {
+                    if (current.height > 2 && balance < -1 && right != null) {
+                    //if (balance < -1 && left != null) {
                         LocalRebalanceStatus re =  rebalanceRightHeavyLocked(parent, current, right);
+                        if(currentWasLeft){
+                            if(current == parent.left){
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if(parent.height == parent.left.height + 1){
+                                return re;
+                            }
+                        }
+                        else{
+                            if(current == parent.right){
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if(parent.height == parent.right.height + 1){
+                                return re;
+                            }
+                        }
                         //OMG right.validateNode(null,null,false);
-                        return re;
+                        //System.err.println("this can not be, because we rotated");
+                        //return re;
                     }
                     current.recalculateHeightLocked();
-                    if(oldHeight == current.height){
-                        return LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED;
+                    if(current.height > 2 &&
+                            oldHeight == current.height){
+                        if(
+                                (
+                                        currentWasLeft &&
+                                                parent.height == parent.left.height + 1
+                                )
+                                        ||
+                                (
+                                        !currentWasLeft &&
+                                                parent.height == parent.right.height + 1
+                                )
+                        ){
+                            return LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED;
+                        }
+                        else{
+                            return LocalRebalanceStatus.BALANCED;
+                        }
                     }
 
                     return LocalRebalanceStatus.BALANCED;
@@ -1733,7 +1823,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
 
 
         public AbstractTree() {
-            RootRoot rootroot = new RootRoot(null,null, null, null, null, 0);
+            RootRoot rootroot = new RootRoot(null,null, null, null, null, 1);
             rootroot.parent = rootroot;
             this.rootroot = rootroot;
         }
@@ -2108,8 +2198,15 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                     if (current.left == null) {
                                         boolean insertedAsSibling = current.right != null;
                                         current.left = create(current, keyToInsert, valueFactory);
-                                        current.recalculateHeightLocked();
-                                        return insertedAsSibling ? null : current;// it does not help to start repair at left
+                                        if(current.right == null){
+                                            return current.left;
+                                        }
+                                        else {
+                                            //current.recalculateHeightLocked();
+                                            return null;//current.left;
+                                        }
+                                        //current.recalculateHeightLocked();
+                                        //return insertedAsSibling ? null : current;// it does not help to start repair at left
                                     }
                                 } finally {
                                     current.unlockWrite();
@@ -2155,10 +2252,16 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
                                         continue retryInsert;
                                     }
                                     if (current.right == null) {
-                                        boolean insertedAsSibling = current.left != null;
+                                        //boolean insertedAsSibling = current.left != null;
                                         current.right = create(current, keyToInsert, valueFactory);
-                                        current.recalculateHeightLocked();
-                                        return insertedAsSibling ? null : current;// it does not help to start repair at left
+                                        if(current.left == null){
+                                            return current.right;
+                                        }
+                                        else {
+                                            //current.recalculateHeightLocked();
+                                            return null;//current.right;
+                                        }
+                                        //return insertedAsSibling ? null : current;// it does not help to start repair at right
                                     }
                                 } finally {
                                     current.unlockWrite();
