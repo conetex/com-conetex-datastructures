@@ -227,7 +227,7 @@ public class AvlTreeConcurrencyTest {
 
     }
 
-    //@Test
+    @Test
     void ab_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
@@ -594,7 +594,7 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertAlternatingWaitPerf(1, 25600, 0L, 0L);
     }
 
-    //@Test
+    @Test
     void concurrentStressMultiShortRuns() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 50_000;
@@ -607,7 +607,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
     }
 
-    //@Test
+    @Test
     void concurrentStressBalanced() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -615,7 +615,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 40, 40, 20);
     }
 
-    //@Test
+    @Test
     void concurrentStressInsertHeavy() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -623,7 +623,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 70, 20, 10);
     }
 
-    //@Test
+    @Test
     void concurrentStressDeleteHeavy() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -631,7 +631,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 20, 70, 10);
     }
 
-    //@Test
+    @Test
     void concurrentStressLongRun() throws Exception {
         int numThreads = 64;
         int operationsPerThread = 1_000_000;
