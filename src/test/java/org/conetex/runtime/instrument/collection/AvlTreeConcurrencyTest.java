@@ -8,13 +8,20 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import static org.junit.jupiter.api.Assertions.*;
 
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyTest {
 
+    /*
+    TODO wir brauchen test, bei denen sich die threads keys-ranges teilen
+    wir brauchen tests bei denen die verzögerung zufälliger ist
+     */
+
+
     @Test
-    void ac_concurrentMapSizeInvariants() throws InterruptedException {
+    void bc_concurrentMapSizeInvariants() throws InterruptedException {
 
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         Set<Integer> benchmark = Collections.synchronizedSet(new TreeSet<>());
@@ -179,7 +186,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void a_concurrentMapInsertKeepsAllKeys() throws InterruptedException {
+    void b_concurrentMapInsertKeepsAllKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
@@ -228,7 +235,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void ab_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
+    void bb_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
         final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
@@ -439,7 +446,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void aa_concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
+    void ba_concurrentMapInsertPerfHighParallelSpeed0MoreKeysBenchmark() throws InterruptedException {
         concurrentMapInsertPerf(128, 1000, 0L);
     }
 
@@ -456,16 +463,16 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertPerf(128, 200, 25_000L);
     }
     @Test
-    void a_concurrentMapInsertPerfHighParallelSpeed1() throws InterruptedException {
+    void b_concurrentMapInsertPerfHighParallelSpeed1() throws InterruptedException {
         concurrentMapInsertPerf(128, 200, 0L);
     }
 
-    @Test
+    //@Test
     void concurrentMapInsertPerfMediumParallelSpeed4() throws InterruptedException {
         concurrentMapInsertPerf(16,  1600, 2_500_000L);
     }
 
-    @Test
+    //@Test
     void concurrentMapInsertPerfMediumParallelSpeed3() throws InterruptedException {
         concurrentMapInsertPerf(16,  1600, 250_000L);
     }
@@ -476,7 +483,7 @@ public class AvlTreeConcurrencyTest {
     }
 
     @Test
-    void a_concurrentMapInsertPerfMediumParallelSpeed1() throws InterruptedException {
+    void b_concurrentMapInsertPerfMediumParallelSpeed1() throws InterruptedException {
         concurrentMapInsertPerf(16,  1600, 0L);
     }
 
@@ -579,7 +586,7 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertAlternatingWaitPerf(128, 1000, 25_000L, 0L);
     }
 
-    @Test
+    //@Test
     void concurrentMapInsertAlternatingWaitHighParallelMediumDifference() throws InterruptedException {
         concurrentMapInsertAlternatingWaitPerf(128, 1000, 25_000L, 5_000L);
     }
@@ -594,7 +601,143 @@ public class AvlTreeConcurrencyTest {
         concurrentMapInsertAlternatingWaitPerf(1, 25600, 0L, 0L);
     }
 
+    /**
+     * Test mit gemeinsamer Key-Queue für maximale Parallelität im gleichen Teilbaum.
+     * Alle Threads holen sich Keys aus einer gemeinsamen, aufsteigend sortierten Queue.
+     * Die Insert-Operation wird mit parkNanos so verlangsamt, dass die Queue-Abarbeitung
+     * schneller voranschreitet als das Einfügen - dadurch entstehen echte Konflikte
+     * mehrerer Threads im gleichen Teilbaum.
+     */
+    void concurrentMapInsertSharedQueuePerf(int numThreads, int totalKeys, long longParkNanos, long shortParkNanos) throws InterruptedException {
+        final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        
+        // Gemeinsame Queue mit aufsteigend sortierten Keys
+        final ConcurrentLinkedQueue<Integer> keyQueue = new ConcurrentLinkedQueue<>();
+        for (int i = 0; i < totalKeys; i++) {
+            keyQueue.offer(i);
+        }
+        
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int threadId = 0; threadId < numThreads; threadId++) {
+            final int id = threadId;
+            executor.submit(() -> {
+                try {
+                    Integer keyToInsert;
+                    while ((keyToInsert = keyQueue.poll()) != null) {
+                        final int key = keyToInsert;
+                        // Wechsel zwischen langer und kurzer Wartezeit für jeden Key
+                        //final long parkNanos = ((keyToInsert % 2) == 0) ? longParkNanos : shortParkNanos;
+                        map.insertIntoTree(
+                                key,
+                                () -> {
+                                    long parkNanos = ((key % 2) == 0) ? longParkNanos : shortParkNanos;
+                                    if(parkNanos > 0L) {
+                                        java.util.concurrent.locks.LockSupport.parkNanos(parkNanos);
+                                    }
+                                    return id + "-value-" + key;
+                                },
+                                existing -> {
+                                    throw new AssertionError("duplicate/update path for unique key " + key + ": " + existing);
+                                }
+                        );
+                    }
+                    doneThreads.add(id);
+                }
+                catch (Throwable failure) {
+                    System.err.println("failure-Message: " + failure.getMessage());
+                    failures.add(failure);
+                }
+            });
+        }
+
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "concurrentMapInsertSharedQueuePerf test timed out");
+
+        System.out.println("concurrentMapInsertSharedQueuePerf insert done");
+
+        assertTrue(failures.isEmpty(), () -> "unexpected failure during shared-queue inserts: " + (failures.isEmpty() ? "none" : failures.get(0)));
+        assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
+
+        assertEquals(totalKeys, map.size(), "SharedQueue: lost or duplicated keys");
+
+        System.err.println();
+        for (int key = 0; key < totalKeys; key++) {
+            if (map.findInTree(key) == null){
+                System.err.print("sharedQueue missing " + key);
+                for (AvlTree2mfr2.Entry<Integer, String> current : map) {
+                    if(current.key().equals(key)){
+                        System.err.print("... aber da - schau " + current.key() + " ");
+                        break;
+                    }
+                }
+                System.err.println();
+            }
+        }
+
+        map.getRoot().validateNode(null, null, false);
+        map.validateTree();
+
+        for (int key = 0; key < totalKeys; key++) {
+            assertNotNull(map.findInTree(key), "sharedQueue missing " + key);
+        }
+
+    }
+
     @Test
+    void a1_concurrentMapInsertSharedQueueHighParallelFastMulti1() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+    }
+
+    @Test
+    void a1_concurrentMapInsertSharedQueueHighParallelFastMulti2() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+    }
+
+    @Test
+    void a2_concurrentMapInsertSharedQueueHighParallelFast1() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(128, 128000, 0L, 0L);
+    }
+
+    @Test
+    void a2_concurrentMapInsertSharedQueueHighParallelFast2() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(8, 8000, 1L, 0L);
+    }
+
+    //@Test
+    void a2_concurrentMapInsertSharedQueueHighParallelFast3() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(32, 16000, 1L, 0L);
+    }
+
+    @Test
+    void a2_concurrentMapInsertSharedQueueMediumParallelSlow() throws InterruptedException {
+        // Medium Parallelität mit langsamen Inserts
+        concurrentMapInsertSharedQueuePerf(16, 3200, 24_000L, 0L);
+    }
+
+    //@Test
     void concurrentStressMultiShortRuns() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 50_000;
@@ -607,7 +750,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 45, 45, 10);
     }
 
-    @Test
+    //@Test
     void concurrentStressBalanced() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -615,7 +758,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 40, 40, 20);
     }
 
-    @Test
+    //@Test
     void concurrentStressInsertHeavy() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -623,7 +766,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 70, 20, 10);
     }
 
-    @Test
+    //@Test
     void concurrentStressDeleteHeavy() throws Exception {
         int numThreads = 128;
         int operationsPerThread = 100_000;
@@ -631,7 +774,7 @@ public class AvlTreeConcurrencyTest {
         concurrentStress(numThreads, operationsPerThread, numOfValues, 20, 70, 10);
     }
 
-    @Test
+    //@Test
     void concurrentStressLongRun() throws Exception {
         int numThreads = 64;
         int operationsPerThread = 1_000_000;

@@ -106,6 +106,10 @@ public final class AvlTree2mfr2 {
             this.nodeLock.readLock().unlock();
         }
 
+        private boolean isLockWrite() {
+            return this.nodeLock.writeLock().isHeldByCurrentThread();
+        }
+
         private void lockWrite() {
             this.nodeLock.writeLock().lock();
         }
@@ -533,6 +537,7 @@ thiz.left.passLockedForInsertBarrier();
             Node<K, V> current = (Node<K, V>) start;
             start = null;
             int guard = 0;
+            int mode = MODE_BALANCE;
             while (current != null && !current.isOverRoot()) {
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
@@ -543,7 +548,25 @@ thiz.left.passLockedForInsertBarrier();
                 // LOGGING: parentHeightOld wird OHNE lock gelesen!
                 // boolean heightChangedByOtherThread = false;
 
-                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current, start);
+                Node<K, V> l = current.left;
+                Node<K, V> r = current.right;
+                Node<K, V> whatever = rebalanceOneLevelWithWriteLocks(current, mode, start);
+                if(whatever == null){
+                    if(mode == MODE_BALANCE){
+                        //rebalanceOneLevelWithWriteLocks(l, mode, start);
+                        //rebalanceOneLevelWithWriteLocks(r, mode, start);
+                        mode = MODE_HEIGHT;
+                        current = (Node<K, V>) current.parent;
+                    }
+                    else{
+                        current = null;
+                    }
+                }
+                else{
+                    current = whatever;
+                }
+
+      /*
                 if(whatever == null){
                     // we rotated
                     if(current.parent == parent){
@@ -566,6 +589,7 @@ thiz.left.passLockedForInsertBarrier();
                     // we are not rotated.
                     start = null;
                     current = whatever;
+      */
 /*
                     if(current.parent == whatever){
                         if(current.parent == parent){
@@ -615,11 +639,14 @@ thiz.left.passLockedForInsertBarrier();
                     }
 */
 
-                }
+//                }
             }
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current, Node grandchild) {
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceOneLevelWithWriteLocks(Node<K, V> current, int mode, Node grandchild) {
+            if (current == null) {
+                return null;
+            }
             if (current.isOverRoot()) {
                 return null;
             }
@@ -640,6 +667,7 @@ thiz.left.passLockedForInsertBarrier();
                     if (current.parent != parent || !isDirectChild(parent, current)) {
                         //retryBackoff(++retryCount);
                         // i am on the wrong path. go to the right one
+                        //System.err.println("my parent has changed " + current.key);
                         continue;
                     }
                     /*if (!current.tryLockWrite()) {
@@ -655,16 +683,16 @@ thiz.left.passLockedForInsertBarrier();
                             currentLocked = false;
                             parent.unlockWrite();
                             parentLocked = false;
-                            return rebalanceOneLevelWithWriteLocks(grandchildParent, grandchild);
+                            return rebalanceOneLevelWithWriteLocks(grandchildParent, mode, grandchild);
                         }
                         if (current.parent != parent || !isDirectChild(parent, current)) {
-                            System.err.println("this can not happen since parent is locked");
+                            System.err.println("this can not happen since parent is locked - but looks like it can");
                             continue;
                         }
 
                         //LocalRebalanceStatus rebalanceStatus = rebalanceAtLocked(parent, current);
 
-                        return rebalanceAtLocked(parent, current);
+                        return rebalanceAtLocked(parent, current, mode,"i");
 
                         /* SCHWACHSINN // LOGGING: Check if parent.height changed since we locked parent
                         if (rebalanceStatus == LocalRebalanceStatus.BALANCED_HEIGHT_NOT_CHANGED
@@ -733,10 +761,16 @@ thiz.left.passLockedForInsertBarrier();
 
 
         private static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
+            if (! parent.isLockWrite()) {
+                System.err.println("not locked");
+            }
             return parent.left == child || parent.right == child;
         }
 
         private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
+            if (! parent.isLockWrite()) {
+                System.err.println("not locked");
+            }
             if (parent.left == oldChild) {
                 parent.left = newChild;
             }
@@ -746,10 +780,15 @@ thiz.left.passLockedForInsertBarrier();
             else {
                 throw new IllegalStateException("AVL rotation parent/child link changed while locked");
             }
+            if (! newChild.isLockWrite()) {
+                System.err.println("not locked");
+            }
             newChild.parent = parent;
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceAtLocked(Node<K, V> parent, Node<K, V> current) {
+        static int MODE_HEIGHT = 0;
+        static int MODE_BALANCE = 1;
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, int mode, String info) {
             while (true) {
 
                 boolean currentWasLeft = false;
@@ -800,82 +839,131 @@ thiz.left.passLockedForInsertBarrier();
                 int rightheight = heightOf(right);
 
                 try {
+
                     int oldHeight = current.height;
+                    int oldParentHeight = parent.height;
                     current.recalculateHeightLocked();
                     if(current.height < 2){
-                        return parent;
+                        System.err.println("left == null && right == null");
+                        //return parent;
                     }
 
-                    int balance = heightOf(left) - heightOf(right);
-                    if (heightOf(left) > 1 && left != null && balance > 1) {
-                        //if (balance > 1 && right != null) {
-                        LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
-                        current.recalculateHeightLocked();// überflüssig?
-                        if(((Node<K, V>)current.parent).height < current.height + 1){
-                            //return (Node<K, V>)current.parent;
+                    if(mode == MODE_BALANCE) {
+                        int balance = heightOf(left) - heightOf(right);
+                        if (heightOf(left) > 1 && left != null && balance > 1) {
+                            if (info.length() > 1) {
+                                System.out.println("rebalanceLeftHeavyLocked L " + info);
+                            }
+                            //if (balance > 1 && right != null) {
+                            LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
+                            //current.recalculateHeightLocked();// überflüssig?
+                            if (((Node<K, V>) current.parent).height < current.height + 1) {
+                                //return (Node<K, V>)current.parent;
+                            }
+                            if (currentWasLeft) {
+                                if (current == parent.left) {
+                                    System.err.println("Hey did we not rotate? this can not be");
+                                }
+                                if (parent.height == parent.left.height + 1) {
+                                    //return null;
+                                }
+                                if (parent.height > parent.left.height + 1) {
+                                    //return null;
+                                }
+                            } else {
+                                if (current == parent.right) {
+                                    System.err.println("Hey did we not rotate? this can not be");
+                                }
+                                if (parent.height == parent.right.height + 1) {
+                                    //return null;
+                                }
+                                if (parent.height > parent.right.height + 1) {
+                                    //return null;
+                                }
+                            }
+                            //OMG left.validateNode(null,null,false);
+                            //System.err.println("this can not be, because we rotated");
+                            //rebalanceAtLocked((Node<K, V>)current.parent, current, mode, info);// warum wirkt das so gut?
+                            //if(left != null){
+                            //    rebalanceAtLocked((Node<K, V>)left.parent, left, mode, info);
+                            //}
+
+                            int newLeftHeight = Math.max(heightOf(left.left), heightOf(left.right)) + 1;
+                            if(newLeftHeight == leftheight){
+                                int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                if(newParentHeight == oldParentHeight){
+                                    return null;
+                                }
+                                else{
+                                    return current;//(Node<K, V>)current.parent;//parent;//
+                                }
+                            }
+                            else{
+                                return current;
+                            }
+                            //return current;//(Node<K, V>)current.parent;//parent;//null;//
                         }
-                        if(currentWasLeft){
-                            if(current == parent.left){
-                                System.err.println("Hey did we not rotate? this can not be");
+                        if (heightOf(right) > 1 && right != null && balance < -1) {
+                            if (info.length() > 1) {
+                                System.out.println("rebalanceLeftHeavyLocked R " + info);
                             }
-                            if(parent.height == parent.left.height + 1){
-                                //return null;
+                            //if (balance < -1 && left != null) {
+                            LocalRebalanceStatus re = rebalanceRightHeavyLocked(parent, current, right);
+                            //current.recalculateHeightLocked();// überflüssig?
+                            if (((Node<K, V>) current.parent).height < current.height + 1) {
+                                //return (Node<K, V>)current.parent;
                             }
-                            if(parent.height > parent.left.height + 1){
-                                //return null;
+                            if (currentWasLeft) {
+                                if (current == parent.left) {
+                                    System.err.println("Hey did we not rotate? this can not be");
+                                }
+                                if (parent.height == parent.left.height + 1) {
+                                    //return null;
+                                }
+                                if (parent.height > parent.left.height + 1) {
+                                    //return null;
+                                }
+                            } else {
+                                if (current == parent.right) {
+                                    System.err.println("Hey did we not rotate? this can not be");
+                                }
+                                if (parent.height == parent.right.height + 1) {
+                                    //return null;
+                                }
+                                if (parent.height > parent.right.height + 1) {
+                                    //return null;
+                                }
                             }
+                            //OMG right.validateNode(null,null,false);
+                            //System.err.println("this can not be, because we rotated");
+                            //rebalanceAtLocked((Node<K, V>)current.parent, current, mode, info);// warum wirkt das so gut?
+                            //if(right != null) {
+                            //    rebalanceAtLocked((Node<K, V>) right.parent, right, mode, info);
+                            //}
+                            int newRightHeight = Math.max(heightOf(right.left), heightOf(right.right)) + 1;
+                            if(newRightHeight == rightheight){
+                                int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                if(newParentHeight == oldParentHeight){
+                                    return null;
+                                }
+                                else {
+                                    return current;//(Node<K, V>)current.parent;//parent;//
+                                }
+                            }
+                            else {
+                                return current;
+                            }
+                            //return current;//(Node<K, V>)current.parent;//parent;//null;//
                         }
-                        else{
-                            if(current == parent.right){
-                                System.err.println("Hey did we not rotate? this can not be");
-                            }
-                            if(parent.height == parent.right.height + 1){
-                                //return null;
-                            }
-                            if(parent.height > parent.right.height + 1){
-                                //return null;
-                            }
-                        }
-                        //OMG left.validateNode(null,null,false);
-                        //System.err.println("this can not be, because we rotated");
-                        rebalanceAtLocked((Node<K, V>)current.parent, current);// warum wirkt das so gut?
-                        return null;//parent;//(Node<K, V>)current.parent;//
-                    }
-                    if (heightOf(right) > 1 && right != null && balance < -1) {
-                        //if (balance < -1 && left != null) {
-                        LocalRebalanceStatus re =  rebalanceRightHeavyLocked(parent, current, right);
-                        current.recalculateHeightLocked();// überflüssig?
-                        if(((Node<K, V>)current.parent).height < current.height + 1){
-                            //return (Node<K, V>)current.parent;
-                        }
-                        if(currentWasLeft){
-                            if(current == parent.left){
-                                System.err.println("Hey did we not rotate? this can not be");
-                            }
-                            if(parent.height == parent.left.height + 1){
-                                //return null;
-                            }
-                            if(parent.height > parent.left.height + 1){
-                                //return null;
-                            }
-                        }
-                        else{
-                            if(current == parent.right){
-                                System.err.println("Hey did we not rotate? this can not be");
-                            }
-                            if(parent.height == parent.right.height + 1){
-                                //return null;
-                            }
-                            if(parent.height > parent.right.height + 1){
-                                //return null;
-                            }
-                        }
-                        //OMG right.validateNode(null,null,false);
-                        //System.err.println("this can not be, because we rotated");
-                        rebalanceAtLocked((Node<K, V>)current.parent, current);// warum wirkt das so gut?
-                        return null;//parent;//(Node<K, V>)current.parent;//
+                        return parent;//(Node<K, V>)current.parent;//parent;
                     }
 
+                    if(oldHeight == current.height){
+                        return null;
+                    }
+                    return parent;//(Node<K, V>)current.parent;//
+
+/*
                     if(oldHeight == current.height){
 //                        System.err.println("how can height be unchanged?");
                         if(((Node<K, V>)current.parent).height == current.height + 1){
@@ -883,13 +971,33 @@ thiz.left.passLockedForInsertBarrier();
                         }
                     }
 
+                    if(parent != current.parent){
+                        //rebalanceAtLocked((Node<K, V>)current.parent, current, info + " " + current.parent.key);// warum wirkt das so gut?
+                        return parent;//(Node<K, V>)current.parent;//
+                    }
 
+                    int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                    if(oldHeight == current.height){
+                        if(oldParentHeight == newParentHeight){
+                            //parent.validateNode(null,null,false);
+                            return null;
+                        }
+                        else{
+                            return parent;//(Node<K, V>)current.parent;//
+                        }
+                    }
+                    else{
+                        return (Node<K, V>)current.parent;//parent;//
+                    }
+*/
+
+/*
                     if(((Node<K, V>)current.parent).height < current.height + 1){
                         return (Node<K, V>)current.parent;
                     }
                     if(currentWasLeft){
                         if(current != parent.left){
-                            System.err.println("Hey did we rotate? this can not be");
+                            //System.err.println("Hey did we rotate? this can not be");
                         }
                         if(parent.height == parent.left.height + 1){
                             //return null;
@@ -900,7 +1008,7 @@ thiz.left.passLockedForInsertBarrier();
                     }
                     else{
                         if(current != parent.right){
-                            System.err.println("Hey did we rotate? this can not be");
+                            //System.err.println("Hey did we rotate? this can not be");
                         }
                         if(parent.height == parent.right.height + 1){
                             //return null;
@@ -910,6 +1018,7 @@ thiz.left.passLockedForInsertBarrier();
                         }
                     }
                     return (Node<K, V>)current.parent;//parent;//
+*/
                 }
                 finally {
                     if (rightLocked) {
@@ -1246,9 +1355,18 @@ System.err.println("this never should be");
         }
 
         private static <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            if (! right.isLockWrite()) {
+                System.err.println("not locked");
+            }
             Node<K, V> rightLeft = right.left;
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
             current.right = rightLeft;
             if (rightLeft != null) {
+                if (! rightLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 rightLeft.parent = current;
             }
             right.left = current;
@@ -1260,9 +1378,18 @@ System.err.println("this never should be");
         }
 
         private static <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            if (! left.isLockWrite()) {
+                System.err.println("not locked");
+            }
             Node<K, V> leftRight = left.right;
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
             current.left = leftRight;
             if (leftRight != null) {
+                if (! leftRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 leftRight.parent = current;
             }
             left.right = current;
@@ -1274,17 +1401,33 @@ System.err.println("this never should be");
         }
 
         private static <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            if (! leftRight.isLockWrite()) {
+                System.err.println("not locked");
+            }
             Node<K, V> middleLeft = leftRight.left;
             Node<K, V> middleRight = leftRight.right;
 
+            if (! left.isLockWrite()) {
+                System.err.println("not locked");
+            }
             left.right = middleLeft;
             if (middleLeft != null) {
+                if (! middleLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 middleLeft.parent = left;
+            }
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
             }
             current.left = middleRight;
             if (middleRight != null) {
+                if (! middleRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 middleRight.parent = current;
             }
+
 
             leftRight.left = left;
             left.parent = leftRight;
@@ -1299,15 +1442,30 @@ System.err.println("this never should be");
         }
 
         private static <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            if (! rightLeft.isLockWrite()) {
+                System.err.println("not locked");
+            }
             Node<K, V> middleLeft = rightLeft.left;
             Node<K, V> middleRight = rightLeft.right;
 
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
             current.right = middleLeft;
             if (middleLeft != null) {
+                if (! middleLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 middleLeft.parent = current;
+            }
+            if (! right.isLockWrite()) {
+                System.err.println("not locked");
             }
             right.left = middleRight;
             if (middleRight != null) {
+                if (! middleRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
                 middleRight.parent = right;
             }
 
@@ -2117,7 +2275,7 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
 
 
 
-        //
+        // Cool
         private Node<K, V> insertWithWriteLocksCool(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
             retryInsert: while (true) {
@@ -2193,8 +2351,8 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
         */
 
         // wir bekommen hier mehr balance fehler
-        //  this does not help for performance
-        private Node<K, V> insertWithWriteLocksCoolWithoutRetryRoot(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        // CoolWithoutRetryRoot this does not help for performance
+        private Node<K, V> insertWithWriteLocks(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
             retryInsert: while (true) {
                 Node<K, V> current = this.rootroot;
@@ -2262,10 +2420,81 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             }
         }
 
+        //  this does not help for performance
+        private Node<K, V> insertWithWriteLocksCoolWithoutRetryRootSiblingEscalate(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+            retryInsert: while (true) {
+                Node<K, V> current = this.rootroot;
+                if (!current.tryLockWrite()) {
+                    Node.retryBackoff(++retryCount);
+                    continue;
+                }
+                try {
+                    Node<K, V> root = this.rootroot.right;
+                    if (root == null) {
+                        this.rootroot.right = create(this.rootroot, keyToInsert, valueFactory);
+                        this.rootroot.recalculateHeightLocked();
+                        return null;
+                    }
+
+                    if (!root.tryLockWrite()) {
+                        Node.retryBackoff(++retryCount);
+                        continue;
+                    }
+                    current.unlockWrite();
+                    current = root;
+
+                    while (true) {
+                        int cmp = keyToInsert.compareTo(current.key);
+                        if (cmp == 0) {
+                            current.value = valueUpdate.update(current.value);
+                            return null;
+                        }
+
+                        if (cmp < 0) {
+                            Node<K, V> left = current.left;
+                            if (left == null) {
+                                boolean insertedAsSibling = current.right != null;
+                                current.left = create(current, keyToInsert, valueFactory);
+                                current.recalculateHeightLocked();
+                                //return insertedAsSibling ? null : current.left;
+                                return current.left;
+                            }
+                            if (!left.tryLockWrite()) {
+                                Node.retryBackoff(++retryCount);
+                                continue ;
+                            }
+                            current.unlockWrite();
+                            current = left;
+                        }
+                        else {
+                            Node<K, V> right = current.right;
+                            if (right == null) {
+                                boolean insertedAsSibling = current.left != null;
+                                current.right = create(current, keyToInsert, valueFactory);
+                                current.recalculateHeightLocked();
+                                //return insertedAsSibling ? null : current.right;
+                                return current.right;
+                            }
+                            if (!right.tryLockWrite()) {
+                                Node.retryBackoff(++retryCount);
+                                continue ;
+                            }
+                            current.unlockWrite();
+                            current = right;
+                        }
+                    }
+                }
+                finally {
+                    current.unlockWrite();
+                }
+            }
+        }
+
 //
-        // ReadLocksAndParentCheck erstaunlich, dass dies hier garnichts bringt, sondern performance-schädlich ist
+        //  erstaunlich, dass dies hier garnichts bringt, sondern performance-schädlich ist
         // ABER zusammen mit vorzeitigem abbruch repair wirkt das wunder ODER macht alles falsch
-        private Node<K, V> insertWithWriteLocks(
+        private Node<K, V> insertWithWriteLocksReadLocksAndParentCheck(
                 K keyToInsert,
                 ValueFactory<V> valueFactory,
                 ValueUpdate<V> valueUpdate
@@ -2496,7 +2725,237 @@ synchronizedThizleft.left.passLockedForInsertBarrier();
             }
         }
 
+        //  ReadLocksAndParentCheckInsertSiblingEscalates
+        private Node<K, V> insertWithWriteLocksReadLocksAndParentCheckInsertSiblingEscalates(
+                K keyToInsert,
+                ValueFactory<V> valueFactory,
+                ValueUpdate<V> valueUpdate
+        ) {
+            int retryCount = 0;
 
+            retryInsert:
+            while (true) {
+                Node<K, V> current = this.rootroot;
+                boolean currentReadLocked = false;
+
+                if (!current.tryLockRead()) {
+                    Node.retryBackoff(++retryCount);
+                    continue;
+                }
+
+                currentReadLocked = true;
+
+                try {
+                    Node<K, V> root = this.rootroot.right;
+
+                    if (root == null) {
+                        /*
+                         * Wir halten aktuell nur den Read-Lock auf rootroot.
+                         * Zum Schreiben müssen wir ihn freigeben und den Write-Lock holen.
+                         */
+                        current.unlockRead();
+                        currentReadLocked = false;
+
+                        while (!current.tryLockWrite()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+
+                        try {
+                            /*
+                             * Wichtig: Zustand erneut prüfen.
+                             * Zwischen unlockRead() und tryLockWrite() kann ein anderer Thread
+                             * rootroot.right gesetzt haben.
+                             */
+                            if (this.rootroot.right == null) {
+                                this.rootroot.right = create(this.rootroot, keyToInsert, valueFactory);
+                                this.rootroot.recalculateHeightLocked();
+                                return null;
+                            }
+                        } finally {
+                            current.unlockWrite();
+                        }
+
+                        /*
+                         * Jemand anders hat in der Zwischenzeit eingefügt.
+                         * Einfach komplett neu starten.
+                         */
+                        continue retryInsert;
+                    }
+
+                    if (!root.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                        continue retryInsert;
+                    }
+
+                    /*
+                     * Lock-Kopplung:
+                     * Kind ist read-locked, jetzt Parent freigeben.
+                     */
+                    current.unlockRead();
+                    currentReadLocked = false;
+
+                    current = root;
+                    currentReadLocked = true;
+
+                    while (true) {
+                        int cmp = keyToInsert.compareTo(current.key);
+
+                        if (cmp == 0) {
+                            /*
+                             * value ändern ist ein Schreibzugriff.
+                             * Also Read-Lock freigeben, Write-Lock nehmen, dann erneut prüfen.
+                             */
+                            current.unlockRead();
+                            currentReadLocked = false;
+
+                            while (!current.tryLockWrite()) {
+                                Node.retryBackoff(++retryCount);
+                            }
+
+                            try {
+                                /*
+                                 * Wenn key im Node unveränderlich ist und Nodes nicht entfernt werden,
+                                 * reicht diese Prüfung. Bei concurrent delete/rotation wäre mehr nötig.
+                                 */
+                                if (keyToInsert.compareTo(current.key) == 0) {
+                                    current.value = valueUpdate.update(current.value);
+                                    return null;
+                                }
+                            } finally {
+                                current.unlockWrite();
+                            }
+
+                            /*
+                             * Falls sich doch etwas geändert hat: sicherheitshalber neu starten.
+                             */
+                            continue retryInsert;
+                        }
+
+                        if (cmp < 0) {
+                            Node<K, V> left = current.left;
+
+                            if (left == null) {
+                                /*
+                                 * Upgrade Read -> Write geht nicht direkt.
+                                 * Also Read-Lock freigeben, Write-Lock nehmen, Zustand erneut prüfen.
+                                 */
+                                Node<K, V> parent = (Node<K, V>) current.parent;
+                                Node<K, V> parentParent = (Node<K, V>) parent.parent;
+                                Node<K, V> parentParentParent = (Node<K, V>) parentParent.parent;
+                                current.unlockRead();
+                                currentReadLocked = false;
+
+                                while (!current.tryLockWrite()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                try {
+//                                    if (current.parent != parent || ((Node<K, V>) current.parent).parent != parentParent) {
+                                    if (current.parent != parent || ((Node<K, V>) current.parent).parent != parentParent || ((Node<K, V>)((Node<K, V>) current.parent).parent).parent != parentParentParent){
+                                        continue retryInsert;
+                                    }
+                                    if (current.left == null) {
+                                        boolean insertedAsSibling = current.right != null;
+                                        current.left = create(current, keyToInsert, valueFactory);
+                                        if(current.right == null){
+                                            return current.left;
+                                        }
+                                        else {
+                                            //current.recalculateHeightLocked();
+                                            return current.left;//null;//
+                                        }
+                                        //current.recalculateHeightLocked();
+                                        //return insertedAsSibling ? null : current;// it does not help to start repair at left
+                                    }
+                                } finally {
+                                    current.unlockWrite();
+                                }
+
+                                /*
+                                 * Ein anderer Thread hat current.left inzwischen gesetzt.
+                                 * Wir nehmen den Read-Lock auf current wieder und laufen weiter.
+                                 */
+                                while (!current.tryLockRead()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                currentReadLocked = true;
+                                continue;
+                            } else {
+                                while (!left.tryLockRead()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                current.unlockRead();
+                                currentReadLocked = false;
+
+                                current = left;
+                                currentReadLocked = true;
+                            }
+                        } else {
+                            Node<K, V> right = current.right;
+
+                            if (right == null) {
+                                Node<K, V> parent = (Node<K, V>) current.parent;
+                                Node<K, V> parentParent = (Node<K, V>) parent.parent;
+                                Node<K, V> parentParentParent = (Node<K, V>) parentParent.parent;
+                                current.unlockRead();
+                                currentReadLocked = false;
+
+                                while (!current.tryLockWrite()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                try {
+                                    if (current.parent != parent || ((Node<K, V>) current.parent).parent != parentParent || ((Node<K, V>)((Node<K, V>) current.parent).parent).parent != parentParentParent) {
+                                        continue retryInsert;
+                                    }
+                                    if (current.right == null) {
+                                        //boolean insertedAsSibling = current.left != null;
+                                        current.right = create(current, keyToInsert, valueFactory);
+                                        if(current.left == null){
+                                            return current.right;
+                                        }
+                                        else {
+                                            //current.recalculateHeightLocked();
+                                            return current.right;//null;//
+                                        }
+                                        //return insertedAsSibling ? null : current;// it does not help to start repair at right
+                                    }
+                                } finally {
+                                    current.unlockWrite();
+                                }
+
+                                /*
+                                 * Ein anderer Thread hat current.right inzwischen gesetzt.
+                                 * Read-Lock wieder nehmen und weiterlaufen.
+                                 */
+                                while (!current.tryLockRead()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                currentReadLocked = true;
+                                continue;
+                            } else {
+                                while (!right.tryLockRead()) {
+                                    Node.retryBackoff(++retryCount);
+                                }
+
+                                current.unlockRead();
+                                currentReadLocked = false;
+
+                                current = right;
+                                currentReadLocked = true;
+                            }
+                        }
+                    }
+                } finally {
+                    if (currentReadLocked) {
+                        current.unlockRead();
+                    }
+                }
+            }
+        }
 
 
 
