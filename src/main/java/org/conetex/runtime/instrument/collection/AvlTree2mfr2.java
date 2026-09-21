@@ -238,21 +238,19 @@ public final class AvlTree2mfr2 {
             BALANCED_HEIGHT_NOT_CHANGED
         }
 
-        private static <K extends Comparable<K>, V> void repairWithWriteLocks(Node<K, V> grandchild) {
-            Node<K, V> current = (Node<K, V>) grandchild;
-            grandchild = null;
+        private static <K extends Comparable<K>, V> void repairWithWriteLocks(Node<K, V> current) {
             int guard = 0;
             while (current != null && !current.isOverRoot()) {
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                Node<K, V> whatever;
+                Node<K, V> nextToBalance;
                 int retryCount = 0;
                 loopRetryBalanceCurrent:
                 while (true) {
                     if (!(current.parent instanceof Node<K, V> parent)) {
                         System.err.println("this does not happen");
-                        whatever = null;
+                        nextToBalance = null;
                         break loopRetryBalanceCurrent;
                     }
 
@@ -267,30 +265,13 @@ public final class AvlTree2mfr2 {
                         current.lockWrite();
                         boolean currentLocked = true;
                         try {
-                            if(grandchild != null && grandchild.parent != current){
-                                Node<K, V> grandchildParent = (Node<K, V>) grandchild.parent;
-                                current.unlockWrite();
-                                currentLocked = false;
-                                parent.unlockWrite();
-                                parentLocked = false;
 
-                                current = grandchildParent;
-                                if (current == null) {
-                                    whatever = null;
-                                    break loopRetryBalanceCurrent;
-                                }
-                                if (current.isOverRoot()) {
-                                    whatever = null;
-                                    break loopRetryBalanceCurrent;
-                                }
-                                continue loopRetryBalanceCurrent;
-                            }
                             if (current.parent != parent || !isDirectChild(parent, current)) {
                                 System.err.println("this can not happen since parent is locked - but looks like it can");
                                 continue loopRetryBalanceCurrent;
                             }
 
-                            whatever = rebalanceAtLocked(parent, current, "i");
+                            nextToBalance = rebalanceAtLocked(parent, current, "i");
                             break loopRetryBalanceCurrent;
 
                         }
@@ -302,7 +283,7 @@ public final class AvlTree2mfr2 {
                         parent.unlockWrite();
                     }
                 }
-                current = whatever;
+                current = nextToBalance;
 
             }
         }
@@ -1325,7 +1306,7 @@ System.err.println("this never should be");
         // NodeBlocker<K,V> blocker,
 
 
-        public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
             //insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
             return 0;
@@ -1690,7 +1671,7 @@ System.err.println("this never should be");
                 return;
             }
             //super.insertNEW(keyToInsert, (lr) -> keyToInsert, existing -> existing);
-            super.insertRecursiveNEW("?", keyToInsert, () -> keyToInsert, existing -> existing);
+            super.insert(keyToInsert, () -> keyToInsert, existing -> existing);
         }
 
 
@@ -1753,7 +1734,7 @@ System.err.println("this never should be");
                 return;
             }
             //super.insertNEW(keyToInsert, (lr) -> valueToInsert, existing -> valueToInsert);
-            super.insertRecursiveNEW("?", keyToInsert, () -> valueToInsert, existing -> valueToInsert);
+            super.insert(keyToInsert, () -> valueToInsert, existing -> valueToInsert);
         }
 
         public void insertIntoTree(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory, AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
@@ -1761,7 +1742,7 @@ System.err.println("this never should be");
                 return;
             }
             //super.xinsertNEW(keyToInsert, valueFactory, valueUpdate);
-            super.insertRecursiveNEW("?", keyToInsert, valueFactory, valueUpdate);
+            super.insert(keyToInsert, valueFactory, valueUpdate);
         }
 
 
