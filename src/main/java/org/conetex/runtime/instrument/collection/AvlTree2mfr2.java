@@ -150,12 +150,12 @@ public final class AvlTree2mfr2 {
             int retryCount = 0;
 
             // there are no test failures when using this. but performance is poor
-            //this.lockWrite();
+            this.lockWrite();
 
             // there are test failures when using this. performance is 2*better than lockWrite()
-            while (!this.tryLockWrite()) {
-                Node.retryBackoff(++retryCount);
-            }
+            //while (!this.tryLockWrite()) {
+            //    Node.retryBackoff(++retryCount);
+            //}
 
             parent.unlockWrite();
 
@@ -1307,8 +1307,8 @@ System.err.println("this never should be");
 
 
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
-            //insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+            //insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
+            insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
             return 0;
         }
 

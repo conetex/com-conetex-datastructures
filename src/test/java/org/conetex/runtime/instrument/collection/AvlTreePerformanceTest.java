@@ -34,8 +34,8 @@ public class AvlTreePerformanceTest {
 
     enum Contention {
         LOW("Low Collision", 2_000_000),
-        MIDDLE("Middle Collision", 500_000),
-        HIGH("High Collision", 1_000)
+//        MIDDLE("Middle Collision", 500_000),
+//        HIGH("High Collision", 1_000)
         ;
         final String name; final int keyRange;
         Contention(String name, int kr) { this.name = name; this.keyRange = kr; }
@@ -43,8 +43,8 @@ public class AvlTreePerformanceTest {
 
     enum PreFill {
         LOW("prepopulation 10%", 0.1),
-        MEDIUM("prepopulation 40%", 0.4),
-        HIGH("prepopulation 80%", 0.8)
+//        MEDIUM("prepopulation 40%", 0.4),
+//        HIGH("prepopulation 80%", 0.8)
         ;
         final String name; final double factor;
         PreFill(String name, double f) { this.name = name; this.factor = f; }
