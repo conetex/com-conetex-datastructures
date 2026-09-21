@@ -173,10 +173,11 @@ public final class AvlTree2mfr2 {
                     Node<K, V> left = this.left;
                     if (left == null) {
                         boolean insertedAsSibling = this.right != null;
-                        this.left = Node.create(this, keyToInsert, valueFactory);
+                        left = Node.create(this, keyToInsert, valueFactory);
+                        this.left = left;
                         if (this.right == null) {
                             this.unlockWrite();
-                            Node.repairWithWriteLocks(this.left);
+                            Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
                             return true;
                         } else {
                             this.recalculateHeightLocked();
@@ -198,10 +199,11 @@ public final class AvlTree2mfr2 {
                     Node<K, V> right = this.right;
                     if (right == null) {
                         boolean insertedAsSibling = this.left != null;
-                        this.right = Node.create(this, keyToInsert, valueFactory);
+                        right = Node.create(this, keyToInsert, valueFactory);
+                        this.right = right;
                         if (this.left == null) {
                             this.unlockWrite();
-                            Node.repairWithWriteLocks(this.right);
+                            Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
                             return true;
                         } else {
                             this.recalculateHeightLocked();
@@ -1324,8 +1326,8 @@ System.err.println("this never should be");
 
 
         public int insertRecursiveNEW(String path, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            //insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
-            insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+            insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
+            //insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
             return 0;
         }
 
