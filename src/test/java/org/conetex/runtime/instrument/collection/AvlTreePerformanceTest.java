@@ -23,7 +23,7 @@ public class AvlTreePerformanceTest {
 
     enum Parallelism {
         //STRESS("A) Stress Parallel (124 Threads)", 124),
-        //HEAVY("B) Heavy Parallel (64 Threads)", 64),
+        HEAVY("B) Heavy Parallel (64 Threads)", 64),
         NORMAL("C) Normal Parallel (24 Threads)", 24),
         //LOW("D) Low Parallel (8 Threads)", 8),
         //NO("E) No Parallel (1 Thread)", 1)
@@ -34,8 +34,8 @@ public class AvlTreePerformanceTest {
 
     enum Contention {
         LOW("Low Collision", 2_000_000),
-//        MIDDLE("Middle Collision", 500_000),
-//        HIGH("High Collision", 1_000)
+        MIDDLE("Middle Collision", 500_000),
+        HIGH("High Collision", 1_000)
         ;
         final String name; final int keyRange;
         Contention(String name, int kr) { this.name = name; this.keyRange = kr; }

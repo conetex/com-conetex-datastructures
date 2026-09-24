@@ -91,7 +91,9 @@ public final class AvlTree2mfr2 {
         private final AtomicInteger blockedByInsert = new AtomicInteger(0);
         private final ReentrantReadWriteLock nodeLock = new ReentrantReadWriteLock();
 
-        void lockRead() {
+
+
+        void lockReadNotUsed() {
             this.nodeLock.readLock().lock();
         }
 
@@ -103,9 +105,68 @@ public final class AvlTree2mfr2 {
             return this.nodeLock.writeLock().isHeldByCurrentThread();
         }
 
-        void lockWrite() {
-            this.nodeLock.writeLock().lock();
+        boolean tryLockRead() {
+            if(   this.wantToWrite > 0 || //  ???
+                    this.wantUpGrade > 0
+            ){
+                return false;
+            }
+            return this.nodeLock.readLock().tryLock();
         }
+
+        private volatile int wantToWrite = 0;
+        private volatile Thread writerThreader;
+        void lockWrite() {
+            synchronized (this) {
+                this.wantToWrite++; //  ??? TODO costs this really performance
+            }
+            int retryCount = 0;
+            /*
+            while(true){
+                synchronized (this) {
+                    if(this.wantUpGrade < 1 && this.wantDownGrade < 1){
+                        break;
+                    }
+                }
+                Node.retryBackoff(++retryCount);
+            }
+            */
+            this.nodeLock.writeLock().lock();
+            synchronized (this) {
+                this.wantToWrite--;
+                this.writerThreader = Thread.currentThread();
+            }
+            //System.out.println("wlock " + Thread.currentThread() + " " + this);
+        }
+
+        private volatile int wantUpGrade = 0;
+        void lockUpgrade() {
+            synchronized (this) {
+                //this.wantToWrite++; //  ??? TODO costs this really performance
+                this.wantUpGrade++;
+            }
+            this.nodeLock.readLock().unlock();
+            this.nodeLock.writeLock().lock();
+            synchronized (this) {
+                this.wantUpGrade--;
+                //this.wantToWrite--;
+                this.writerThreader = Thread.currentThread();
+            }
+            //System.out.println("wlock " + Thread.currentThread() + " " + this);
+        }
+
+        private volatile int wantDownGrade = 0;
+        void lockDowngrade() {
+            //synchronized (this) {
+                //this.wantDownGrade++;
+            //}
+            this.nodeLock.writeLock().unlock();
+            this.nodeLock.readLock().lock();
+            //synchronized (this) {
+                //this.wantDownGrade--;
+            //}
+        }
+
 
         boolean tryLockWrite() {
             return this.nodeLock.writeLock().tryLock();
@@ -113,6 +174,8 @@ public final class AvlTree2mfr2 {
 
         void unlockWrite() {
             this.nodeLock.writeLock().unlock();
+            this.writerThreader = null;
+            //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
 
         private static int heightOf(Node<?, ?> node) {
@@ -146,24 +209,37 @@ public final class AvlTree2mfr2 {
             this.height = height;
         }
 
-        private boolean insertWithWriteLocksRecursive(Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        private boolean xinsertWithWriteLocksRecursive2(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
-
-            // there are no test failures when using this. but performance is poor
-            this.lockWrite();
-
-            // there are test failures when using this. performance is 2*better than lockWrite()
-            //while (!this.tryLockWrite()) {
-            //    Node.retryBackoff(++retryCount);
-            //}
-
-            parent.unlockWrite();
 
             tryToInsertIntoCurrent: while(true) {
                 retryCount++;
 
-                if (this.parent != parent) {
-                    this.unlockWrite();
+                // there are no test failures when using this. but performance is poor
+                //this.lockRead();
+
+                // there are test failures when using this. performance is 2*better than lockWrite()
+
+
+                /*if (grandParent != null) {
+                    while (!parent.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+
+                    if ( parent.parent != grandParent ) {
+                        parent.unlockRead();
+                        return false;
+                    }
+                }*/
+
+                while (!this.tryLockRead()) {
+                    Node.retryBackoff(++retryCount);
+                }
+
+                parent.unlockRead();
+
+                if ( this.parent != parent && grandParent != null && parent.parent != grandParent ) {
+                    this.unlockRead();
                     return false;
                 }
 
@@ -171,62 +247,435 @@ public final class AvlTree2mfr2 {
 
                 if (cmp < 0) {
                     Node<K, V> left = this.left;
+
                     if (left == null) {
-                        boolean insertedAsSibling = this.right != null;
-                        left = Node.create(this, keyToInsert, valueFactory);
-                        this.left = left;
-                        if (this.right == null) {
+
+                        this.unlockRead();
+                        this.lockWrite();
+                        if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
                             this.unlockWrite();
-                            Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
-                            return true;
-                        } else {
-                            this.recalculateHeightLocked();
-                            this.unlockWrite();
-                            return true;
+                            return false;
                         }
+                        left = this.left;
+                        if (left == null) {
+                            boolean insertedAsSibling = this.right != null;
+                            left = Node.create(this, keyToInsert, valueFactory);
+                            this.left = left;
+                            if (this.right == null) {
+                                this.unlockWrite();
+                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.unlockWrite();
+
+                    }
+
+                    if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
+                        return false;
+                    }
+                    while (!this.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
                     }
                     else{
-                        if ( left.insertWithWriteLocksRecursive(this, keyToInsert, valueFactory, valueUpdate) ) {
-                            return true;
-                        }
-                        else{
-                            continue tryToInsertIntoCurrent;
-                        }
+                        continue tryToInsertIntoCurrent;
                     }
+
                 }
 
                 if (cmp > 0) {
                     Node<K, V> right = this.right;
+                    this.unlockRead();
+
                     if (right == null) {
-                        boolean insertedAsSibling = this.left != null;
-                        right = Node.create(this, keyToInsert, valueFactory);
-                        this.right = right;
-                        if (this.left == null) {
+
+                        this.lockWrite();
+                        if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
                             this.unlockWrite();
-                            Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
-                            return true;
-                        } else {
-                            this.recalculateHeightLocked();
-                            this.unlockWrite();
-                            return true;
+                            return false;
                         }
+                        right = this.right;
+                        if (right == null) {
+                            boolean insertedAsSibling = this.left != null;
+                            right = Node.create(this, keyToInsert, valueFactory);
+                            this.right = right;
+                            if (this.left == null) {
+                                this.unlockWrite();
+                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.unlockWrite();
+
                     }
-                    else {
-                        if ( right.insertWithWriteLocksRecursive(this, keyToInsert, valueFactory, valueUpdate) ) {
-                            return true;
-                        }
-                        else{
-                            continue tryToInsertIntoCurrent;
-                        }
+
+                    if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
+                        return false;
                     }
+                    while (!this.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        continue tryToInsertIntoCurrent;
+                    }
+
                 }
 
                 // cmp == 0
                 this.value = valueUpdate.update(this.value);
-                this.unlockWrite();
+                this.unlockRead();
                 return true;
             }
         }
+
+        //
+        private boolean insertWithWriteLocksRecursiveNoHH(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+
+            parent.unlockRead();
+
+            while (!this.tryLockRead()) {
+                Node.retryBackoff(++retryCount);
+            }
+
+            tryToInsertIntoCurrent: while(true) {
+                retryCount++;
+
+                // there are no test failures when using this. but performance is poor
+                //this.lockRead();
+
+                // there are test failures when using this. performance is 2*better than lockWrite()
+
+
+                /*if (grandParent != null) {
+                    while (!parent.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+
+                    if ( parent.parent != grandParent ) {
+                        parent.unlockRead();
+                        return false;
+                    }
+                }*/
+
+
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+                int cmp = keyToInsert.compareTo(this.key);
+
+                if (cmp < 0) {
+                    Node<K, V> left = this.left;
+                    //this.unlockRead();
+
+                    if (left == null) {
+
+                        this.lockUpgrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+//???                                        || left != this.left
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        left = this.left;
+                        if (left == null) {
+                            boolean insertedAsSibling = this.right != null;
+                            left = Node.create(this, keyToInsert, valueFactory);
+                            this.left = left;
+                            if (this.right == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!                                       || left != this.left
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (cmp > 0) {
+                    Node<K, V> right = this.right;
+
+                    if (right == null) {
+
+                        this.lockUpgrade();
+                        if (this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???                               || right != this.right
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        right = this.right;
+                        if (right == null) {
+                            boolean insertedAsSibling = this.left != null;
+                            right = Node.create(this, keyToInsert, valueFactory);
+                            this.right = right;
+                            if (this.left == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!                                       || right != this.right
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    return false;
+                }
+
+                // cmp == 0
+                this.value = valueUpdate.update(this.value);
+                this.unlockRead();
+                return true;
+            }
+        }
+
+        // HHworks
+        private boolean insertWithWriteLocksRecursive(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+
+            while (!this.tryLockRead()) {
+                Node.retryBackoff(++retryCount);
+            }
+
+            parent.unlockRead();
+
+            tryToInsertIntoCurrent: while(true) {
+                retryCount++;
+
+                // there are no test failures when using this. but performance is poor
+                //this.lockRead();
+
+                // there are test failures when using this. performance is 2*better than lockWrite()
+
+
+                /*if (grandParent != null) {
+                    while (!parent.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+
+                    if ( parent.parent != grandParent ) {
+                        parent.unlockRead();
+                        return false;
+                    }
+                }*/
+
+
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+                int cmp = keyToInsert.compareTo(this.key);
+
+                if (cmp < 0) {
+                    Node<K, V> left = this.left;
+                    //this.unlockRead();
+
+                    if (left == null) {
+
+                        this.lockUpgrade();
+                        if (
+                                this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+//???                                        || left != this.left
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        left = this.left;
+                        if (left == null) {
+                            boolean insertedAsSibling = this.right != null;
+                            left = Node.create(this, keyToInsert, valueFactory);
+                            this.left = left;
+                            if (this.right == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???!
+                                || left != this.left
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (cmp > 0) {
+                    Node<K, V> right = this.right;
+
+                    if (right == null) {
+
+                        this.lockUpgrade();
+                        if (this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???                               || right != this.right
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        right = this.right;
+                        if (right == null) {
+                            boolean insertedAsSibling = this.left != null;
+                            right = Node.create(this, keyToInsert, valueFactory);
+                            this.right = right;
+                            if (this.left == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???!
+                                || right != this.right
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    return false;
+                }
+
+                // cmp == 0
+                this.value = valueUpdate.update(this.value);
+                this.unlockRead();
+                return true;
+            }
+        }
+
 
         static <K extends Comparable<K>, V> Node<K, V> create(Node<K, V> parent, K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory) {
             return new Node<K, V>(parent, null, keyToInsert, valueFactory.create(), null, 1);
@@ -254,7 +703,9 @@ public final class AvlTree2mfr2 {
                         break loopRetryBalanceCurrent;
                     }
 
-                    parent.lockWrite();
+                    if(! parent.isLockWrite()){
+                        parent.lockWrite();
+                    }
                     int oldHeight = parent.height;
                     boolean parentLocked = true;
                     try {
@@ -1308,28 +1759,41 @@ System.err.println("this never should be");
 
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             //insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
-            insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+            try {
+                insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+            }
+            catch(Exception e) {
+                System.err.println("hey!");
+            }
             return 0;
         }
 
         // hand over hand recursive
         private void insertWithWriteLocksRecursive(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-
+            int retryCount = 0;
             retryInsertAtRoot: while (true) {
 
-                this.rootroot.lockWrite();
+                while (!this.rootroot.tryLockRead()) {
+                    Node.retryBackoff(++retryCount);
+                }
 
                 Node<K, V> root = this.rootroot.right;
                 if (this.rootroot.right == null) {
-                    this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
-                    this.rootroot.recalculateHeightLocked();
+                    this.rootroot.unlockRead();
+                    this.rootroot.lockWrite();
+                    if (this.rootroot.right == null) {
+                        this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        this.rootroot.recalculateHeightLocked();
+                        this.rootroot.unlockWrite();
+                        return;
+                    }
                     this.rootroot.unlockWrite();
-                    return;
                 }
-
-                //this.rootroot.unlockWrite();
-                if( root.insertWithWriteLocksRecursive(this.rootroot, keyToInsert, valueFactory, valueUpdate) ){
-                    break;
+                else{
+                    //this.rootroot.unlockRead();
+                    if( root.insertWithWriteLocksRecursive(null, this.rootroot, keyToInsert, valueFactory, valueUpdate) ){
+                        break;
+                    }
                 }
 
             }
@@ -1432,17 +1896,23 @@ System.err.println("this never should be");
 
 
         public V findInTree(K keyToFind) {
+            int retryCount = 0;
             if (keyToFind == null) {
                 return null;
             }
             Node<K, V> current = this.rootroot;
-            current.lockRead();
+            while (!current.tryLockRead()) {
+                Node.retryBackoff(++retryCount);
+            }
             try {
                 Node<K, V> root = this.rootroot.right;
                 if (root == null) {
                     return null;
                 }
-                root.lockRead();
+                while (!root.tryLockRead()) {
+                    Node.retryBackoff(++retryCount);
+                }
+
                 current.unlockRead();
                 current = root;
 
@@ -1455,7 +1925,9 @@ System.err.println("this never should be");
                     if (next == null) {
                         return null;
                     }
-                    next.lockRead();
+                    while (!next.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
                     current.unlockRead();
                     current = next;
                 }
