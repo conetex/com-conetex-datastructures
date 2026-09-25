@@ -74,6 +74,9 @@ public final class AvlTree2mfr2 {
         volatile Node<K, V> right;
         volatile AbstractNode<K, V> parent;
 
+
+        private volatile int downRotationGeneration = Integer.MIN_VALUE;
+
         public int height() {
             return height;
         }
@@ -209,139 +212,6 @@ public final class AvlTree2mfr2 {
             this.height = height;
         }
 
-        private boolean xinsertWithWriteLocksRecursive2(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            int retryCount = 0;
-
-            tryToInsertIntoCurrent: while(true) {
-                retryCount++;
-
-                // there are no test failures when using this. but performance is poor
-                //this.lockRead();
-
-                // there are test failures when using this. performance is 2*better than lockWrite()
-
-
-                /*if (grandParent != null) {
-                    while (!parent.tryLockRead()) {
-                        Node.retryBackoff(++retryCount);
-                    }
-
-                    if ( parent.parent != grandParent ) {
-                        parent.unlockRead();
-                        return false;
-                    }
-                }*/
-
-                while (!this.tryLockRead()) {
-                    Node.retryBackoff(++retryCount);
-                }
-
-                parent.unlockRead();
-
-                if ( this.parent != parent && grandParent != null && parent.parent != grandParent ) {
-                    this.unlockRead();
-                    return false;
-                }
-
-                int cmp = keyToInsert.compareTo(this.key);
-
-                if (cmp < 0) {
-                    Node<K, V> left = this.left;
-
-                    if (left == null) {
-
-                        this.unlockRead();
-                        this.lockWrite();
-                        if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
-                            this.unlockWrite();
-                            return false;
-                        }
-                        left = this.left;
-                        if (left == null) {
-                            boolean insertedAsSibling = this.right != null;
-                            left = Node.create(this, keyToInsert, valueFactory);
-                            this.left = left;
-                            if (this.right == null) {
-                                this.unlockWrite();
-                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
-                                return true;
-                            } else {
-                                this.recalculateHeightLocked();
-                                this.unlockWrite();
-                                return true;
-                            }
-                        }
-                        this.unlockWrite();
-
-                    }
-
-                    if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
-                        return false;
-                    }
-                    while (!this.tryLockRead()) {
-                        Node.retryBackoff(++retryCount);
-                    }
-                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
-                        return true;
-                    }
-                    else{
-                        continue tryToInsertIntoCurrent;
-                    }
-
-                }
-
-                if (cmp > 0) {
-                    Node<K, V> right = this.right;
-                    this.unlockRead();
-
-                    if (right == null) {
-
-                        this.lockWrite();
-                        if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
-                            this.unlockWrite();
-                            return false;
-                        }
-                        right = this.right;
-                        if (right == null) {
-                            boolean insertedAsSibling = this.left != null;
-                            right = Node.create(this, keyToInsert, valueFactory);
-                            this.right = right;
-                            if (this.left == null) {
-                                this.unlockWrite();
-                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
-                                return true;
-                            } else {
-                                this.recalculateHeightLocked();
-                                this.unlockWrite();
-                                return true;
-                            }
-                        }
-                        this.unlockWrite();
-
-                    }
-
-                    if (this.parent != parent && grandParent != null && parent.parent != grandParent) {
-                        return false;
-                    }
-                    while (!this.tryLockRead()) {
-                        Node.retryBackoff(++retryCount);
-                    }
-                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
-                        return true;
-                    }
-                    else{
-                        continue tryToInsertIntoCurrent;
-                    }
-
-                }
-
-                // cmp == 0
-                this.value = valueUpdate.update(this.value);
-                this.unlockRead();
-                return true;
-            }
-        }
-
         //
         private boolean insertWithWriteLocksRecursiveNoHH(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
@@ -427,7 +297,7 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( left.insertWithWriteLocksRecursiveNoHH(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
@@ -481,7 +351,7 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( right.insertWithWriteLocksRecursiveNoHH(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
@@ -509,7 +379,7 @@ public final class AvlTree2mfr2 {
         }
 
         // HHworks
-        private boolean insertWithWriteLocksRecursive(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        private boolean insertWithWriteLocksRecursiveOrg(Node<K, V> grandParent, Node<K, V> parent, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
 
             while (!this.tryLockRead()) {
@@ -594,7 +464,7 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( left.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( left.insertWithWriteLocksRecursiveOrg(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
@@ -649,10 +519,418 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( right.insertWithWriteLocksRecursive(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( right.insertWithWriteLocksRecursiveOrg(parent, this, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    return false;
+                }
+
+                // cmp == 0
+                this.value = valueUpdate.update(this.value);
+                this.unlockRead();
+                return true;
+            }
+        }
+
+        private boolean insertWithWriteLocksRecursiveNewNoOrderErrors(Node<K, V> grandParent, Node<K, V> parent, int downRotateGen, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+
+            while (!this.tryLockRead()) {
+                Node.retryBackoff(++retryCount);
+            }
+
+            int leftRotateGen = this.left == null ? 0 : this.left.downRotationGeneration;
+            int rightRotateGen = this.right == null ? 0 : this.right.downRotationGeneration;
+
+            parent.unlockRead();
+
+            tryToInsertIntoCurrent: while(true) {
+                retryCount++;
+
+                // there are no test failures when using this. but performance is poor
+                //this.lockRead();
+
+                // there are test failures when using this. performance is 2*better than lockWrite()
+
+
+                /*if (grandParent != null) {
+                    while (!parent.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+
+                    if ( parent.parent != grandParent ) {
+                        parent.unlockRead();
+                        return false;
+                    }
+                }*/
+
+
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+
+                if (
+                        this.downRotationGeneration != downRotateGen
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+                int cmp = keyToInsert.compareTo(this.key);
+
+                if (cmp < 0) {
+                    Node<K, V> left = this.left;
+                    //this.unlockRead();
+
+                    if (left == null) {
+
+                        this.lockUpgrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+//???                                        || left != this.left
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        left = this.left;
+                        if (left == null) {
+                            boolean insertedAsSibling = this.right != null;
+                            left = Node.create(this, keyToInsert, valueFactory);
+                            this.left = left;
+                            if (this.right == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!
+                                        || left != this.left
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( left.insertWithWriteLocksRecursiveNew(parent, this, leftRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        if(left.downRotationGeneration != leftRotateGen){
+                            return false;
+                        }
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (cmp > 0) {
+                    Node<K, V> right = this.right;
+
+                    if (right == null) {
+
+                        this.lockUpgrade();
+                        if (this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???                               || right != this.right
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        right = this.right;
+                        if (right == null) {
+                            boolean insertedAsSibling = this.left != null;
+                            right = Node.create(this, keyToInsert, valueFactory);
+                            this.right = right;
+                            if (this.left == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!
+                                        || right != this.right
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( right.insertWithWriteLocksRecursiveNew(parent, this, rightRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        if(right.downRotationGeneration != rightRotateGen){
+                            return false;
+                        }
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (
+                        this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    return false;
+                }
+
+                // cmp == 0
+                this.value = valueUpdate.update(this.value);
+                this.unlockRead();
+                return true;
+            }
+        }
+
+        /*
+        * HH muss nicht gemacht werden.
+        *   wenn das wegbleibt wirkt sich das vielleicht sehr positiv auf performance aus?
+        *
+mit:
+prefill: 0 0 0   => CSLM: 10737ms | AVL: 92868ms | SyncTree: 12365ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 7303ms | AVL: 68471ms | SyncTree: 11068ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 11981ms | AVL: 42496ms | SyncTree: 6209ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 2120ms | AVL: 12613ms | SyncTree: 5541ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 1506ms | AVL: 11538ms | SyncTree: 6584ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 8358ms | AVL: 8116ms | SyncTree: 2513ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+
+prefill: 0 0 0   => CSLM: 4124ms | AVL: 85097ms | SyncTree: 12222ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 3454ms | AVL: 62713ms | SyncTree: 13277ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 14387ms | AVL: 50652ms | SyncTree: 5597ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 2599ms | AVL: 11949ms | SyncTree: 8270ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 1618ms | AVL: 12901ms | SyncTree: 9560ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 7439ms | AVL: 9995ms | SyncTree: 4930ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+
+*
+*
+*
+ohne
+prefill: 0 0 0   => CSLM: 4273ms | AVL: 41628ms | SyncTree: 11464ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 4329ms | AVL: 39702ms | SyncTree: 12796ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 11957ms | AVL: 50369ms | SyncTree: 6026ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 3156ms | AVL: 6249ms | SyncTree: 6527ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 1587ms | AVL: 6650ms | SyncTree: 8019ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 9607ms | AVL: 8755ms | SyncTree: 4004ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+
+prefill: 0 0 0   => CSLM: 9190ms | AVL: 34931ms | SyncTree: 9369ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 3394ms | AVL: 38588ms | SyncTree: 9871ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 11108ms | AVL: 42322ms | SyncTree: 6587ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 3309ms | AVL: 7026ms | SyncTree: 7174ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 1670ms | AVL: 6604ms | SyncTree: 7830ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
+
+        *
+        *
+        * der this.parent != parent check muss bleiben, sonst machen wir einfügefehler
+        * der parent.parent != grandParent check muss bleiben (nur der erste kann wegbleiben?), sonst machen wir (sehr wenig) balancefehler
+        * */
+        private boolean insertWithWriteLocksRecursiveNew(Node<K, V> grandParent, Node<K, V> parent, int downRotateGen, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+
+            parent.unlockRead();
+
+            while (!this.tryLockRead()) {
+                Node.retryBackoff(++retryCount);
+            }
+
+            int leftRotateGen = this.left == null ? 0 : this.left.downRotationGeneration;
+            int rightRotateGen = this.right == null ? 0 : this.right.downRotationGeneration;
+
+            tryToInsertIntoCurrent: while(true) {
+                retryCount++;
+
+                // there are no test failures when using this. but performance is poor
+                //this.lockRead();
+
+                // there are test failures when using this. performance is 2*better than lockWrite()
+
+
+                /*if (grandParent != null) {
+                    while (!parent.tryLockRead()) {
+                        Node.retryBackoff(++retryCount);
+                    }
+
+                    if ( parent.parent != grandParent ) {
+                        parent.unlockRead();
+                        return false;
+                    }
+                }*/
+
+
+
+                if (
+                        this.parent != parent
+//                                || (grandParent != null && parent.parent != grandParent)
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+
+                if (
+                        this.downRotationGeneration != downRotateGen
+                ) {
+                    this.unlockRead();
+                    return false;
+                }
+
+                int cmp = keyToInsert.compareTo(this.key);
+
+                if (cmp < 0) {
+                    Node<K, V> left = this.left;
+                    //this.unlockRead();
+
+                    if (left == null) {
+
+                        this.lockUpgrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+//???                                        || left != this.left
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        left = this.left;
+                        if (left == null) {
+                            boolean insertedAsSibling = this.right != null;
+                            left = Node.create(this, keyToInsert, valueFactory);
+                            this.left = left;
+                            if (this.right == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(left);// this.left or left? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!                                 || left != this.left
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( left.insertWithWriteLocksRecursiveNew(parent, this, leftRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        if(left.downRotationGeneration != leftRotateGen){
+                            return false;
+                        }
+                        while (!this.tryLockRead()) {
+                            Node.retryBackoff(++retryCount);
+                        }
+                        continue tryToInsertIntoCurrent;
+                        //return false;
+                    }
+
+                }
+
+                if (cmp > 0) {
+                    Node<K, V> right = this.right;
+
+                    if (right == null) {
+
+                        this.lockUpgrade();
+                        if (this.parent != parent
+                                || (grandParent != null && parent.parent != grandParent)
+// ???                               || right != this.right
+                        ) {
+                            this.unlockWrite();
+                            return false;
+                        }
+                        right = this.right;
+                        if (right == null) {
+                            boolean insertedAsSibling = this.left != null;
+                            right = Node.create(this, keyToInsert, valueFactory);
+                            this.right = right;
+                            if (this.left == null) {
+                                //this.unlockWrite();
+                                Node.repairWithWriteLocks(right);// this.right or right? RACE it is relevant
+                                return true;
+                            } else {
+                                this.recalculateHeightLocked();
+                                this.unlockWrite();
+                                return true;
+                            }
+                        }
+                        this.lockDowngrade();
+                        if (
+                                this.parent != parent
+                                        || (grandParent != null && parent.parent != grandParent)
+// ???!                                 || right != this.right
+                        ) {
+                            this.unlockRead();
+                            return false;
+                        }
+
+                    }
+
+
+                    if ( right.insertWithWriteLocksRecursiveNew(parent, this, rightRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                        return true;
+                    }
+                    else{
+                        if(right.downRotationGeneration != rightRotateGen){
+                            return false;
+                        }
                         while (!this.tryLockRead()) {
                             Node.retryBackoff(++retryCount);
                         }
@@ -847,7 +1125,7 @@ public final class AvlTree2mfr2 {
                                 return null;
                             }
                             else{
-                                return parent;//current;//(Node<K, V>)current.parent;//
+                                return current;//parent;//(Node<K, V>)current.parent;//
                             }
                         }
                         else{
@@ -894,7 +1172,7 @@ public final class AvlTree2mfr2 {
                                 return null;
                             }
                             else {
-                                return parent;//current;//(Node<K, V>)current.parent;//
+                                return current;//parent;//(Node<K, V>)current.parent;//
                             }
                         }
                         else {
@@ -1108,132 +1386,11 @@ System.err.println("this never should be");
             }
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
-            if (! right.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            Node<K, V> rightLeft = right.left;
-            if (! current.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            current.right = rightLeft;
-            if (rightLeft != null) {
-                if (! rightLeft.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                rightLeft.parent = current;
-            }
-            right.left = current;
-            current.parent = right;
-            replaceChildLocked(parent, current, right);
-            current.recalculateHeightLocked();
-            right.recalculateHeightLocked();
-            return right;
-        }
-
-        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
-            if (! left.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            Node<K, V> leftRight = left.right;
-            if (! current.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            current.left = leftRight;
-            if (leftRight != null) {
-                if (! leftRight.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                leftRight.parent = current;
-            }
-            left.right = current;
-            current.parent = left;
-            replaceChildLocked(parent, current, left);
-            current.recalculateHeightLocked();
-            left.recalculateHeightLocked();
-            return left;
-        }
-
-        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
-            if (! leftRight.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            Node<K, V> middleLeft = leftRight.left;
-            Node<K, V> middleRight = leftRight.right;
-
-            if (! left.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            left.right = middleLeft;
-            if (middleLeft != null) {
-                if (! middleLeft.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                middleLeft.parent = left;
-            }
-            if (! current.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            current.left = middleRight;
-            if (middleRight != null) {
-                if (! middleRight.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                middleRight.parent = current;
-            }
 
 
-            leftRight.left = left;
-            left.parent = leftRight;
-            leftRight.right = current;
-            current.parent = leftRight;
-            replaceChildLocked(parent, current, leftRight);
 
-            left.recalculateHeightLocked();
-            current.recalculateHeightLocked();
-            leftRight.recalculateHeightLocked();
-            return leftRight;
-        }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
-            if (! rightLeft.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            Node<K, V> middleLeft = rightLeft.left;
-            Node<K, V> middleRight = rightLeft.right;
 
-            if (! current.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            current.right = middleLeft;
-            if (middleLeft != null) {
-                if (! middleLeft.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                middleLeft.parent = current;
-            }
-            if (! right.isLockWrite()) {
-                System.err.println("not locked");
-            }
-            right.left = middleRight;
-            if (middleRight != null) {
-                if (! middleRight.isLockWrite()) {
-                    System.err.println("not locked");
-                }
-                middleRight.parent = right;
-            }
-
-            rightLeft.left = current;
-            current.parent = rightLeft;
-            rightLeft.right = right;
-            right.parent = rightLeft;
-            replaceChildLocked(parent, current, rightLeft);
-
-            current.recalculateHeightLocked();
-            right.recalculateHeightLocked();
-            rightLeft.recalculateHeightLocked();
-            return rightLeft;
-        }
 
         private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
             if (! parent.isLockWrite()) {
@@ -1328,6 +1485,31 @@ System.err.println("this never should be");
          * </pre>
          */
 
+        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            if (! right.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> rightLeft = right.left;
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            current.right = rightLeft;
+            if (rightLeft != null) {
+                if (! rightLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                rightLeft.parent = current;
+            }
+            right.left = current;
+            current.parent = right;
+            replaceChildLocked(parent, current, right);
+
+            current.downRotationGeneration++;
+
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
+            return right;
+        }
 
         /** rotateRightNEW
          * Right rotation returns the new root l
@@ -1340,8 +1522,122 @@ System.err.println("this never should be");
          *      x   lr                lr    y
          * </pre>
          */
+        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            if (! left.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> leftRight = left.right;
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            current.left = leftRight;
+            if (leftRight != null) {
+                if (! leftRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                leftRight.parent = current;
+            }
+            left.right = current;
+            current.parent = left;
+            replaceChildLocked(parent, current, left);
 
+            current.downRotationGeneration++;
 
+            current.recalculateHeightLocked();
+            left.recalculateHeightLocked();
+            return left;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            if (! leftRight.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> middleLeft = leftRight.left;
+            Node<K, V> middleRight = leftRight.right;
+
+            if (! left.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            left.right = middleLeft;
+            if (middleLeft != null) {
+                if (! middleLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                middleLeft.parent = left;
+            }
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            current.left = middleRight;
+            if (middleRight != null) {
+                if (! middleRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                middleRight.parent = current;
+            }
+
+            leftRight.left = left;
+            left.parent = leftRight;
+
+            left.downRotationGeneration++;
+
+            leftRight.right = current;
+            current.parent = leftRight;
+
+            replaceChildLocked(parent, current, leftRight);
+
+            current.downRotationGeneration++;
+
+            left.recalculateHeightLocked();
+            current.recalculateHeightLocked();
+            leftRight.recalculateHeightLocked();
+            return leftRight;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            if (! rightLeft.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> middleLeft = rightLeft.left;
+            Node<K, V> middleRight = rightLeft.right;
+
+            if (! current.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            current.right = middleLeft;
+            if (middleLeft != null) {
+                if (! middleLeft.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                middleLeft.parent = current;
+            }
+            if (! right.isLockWrite()) {
+                System.err.println("not locked");
+            }
+            right.left = middleRight;
+            if (middleRight != null) {
+                if (! middleRight.isLockWrite()) {
+                    System.err.println("not locked");
+                }
+                middleRight.parent = right;
+            }
+
+            rightLeft.left = current;
+            current.parent = rightLeft;
+            rightLeft.right = right;
+            right.parent = rightLeft;
+
+            right.downRotationGeneration++;
+
+            replaceChildLocked(parent, current, rightLeft);
+
+            current.downRotationGeneration++;
+
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
+            rightLeft.recalculateHeightLocked();
+            return rightLeft;
+        }
 
 ////////////////////////////////////////////////////
     }
@@ -1791,7 +2087,9 @@ System.err.println("this never should be");
                 }
                 else{
                     //this.rootroot.unlockRead();
-                    if( root.insertWithWriteLocksRecursive(null, this.rootroot, keyToInsert, valueFactory, valueUpdate) ){
+                    int rootRotationGen = root.downRotationGeneration;
+
+                    if( root.insertWithWriteLocksRecursiveNew(null, this.rootroot, rootRotationGen, keyToInsert, valueFactory, valueUpdate) ){
                         break;
                     }
                 }
