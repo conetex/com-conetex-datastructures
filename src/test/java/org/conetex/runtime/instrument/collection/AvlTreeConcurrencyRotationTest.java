@@ -18,11 +18,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Test for repairWithWriteLocks under multithreading conditions.
- *
+ * <p>
  * Strategy:
  * 1. Build unbalanced tree with skipRepair=true (inserts without triggering repairs)
  * 2. Launch multiple threads that walk the tree and call repairWithWriteLocks on random nodes
  * 3. Verify no deadlocks occur and BST properties are maintained
+ */
+/*
+TODO
+
+rotateLeftLocked, rotateRightLocked, rotateLeftRightLocked, rotateRightLeftLocked in der klasse Node.
+findest du die usages dieser methoden (rebalanceRightHeavyLocked, rebalanceLeftHeavyLocked, rebalanceAtLocked, repairWithWriteLocks) bis zum initialen aufrufer insertWithWriteLocksRecursiveNew?
+diese aufruf-kette betrachend: gibt es hierbei Entscheidungen zu rotationen, die auf basis von height informationen getroffen werden, die aus nicht per writeLock geschützen Nodes stammen?
+bitte antworte so knapp wie möglich
+---
+Ja, teilweise:
+Die unmittelbare Entscheidung ob und welche Rotation ausgeführt wird, basiert auf write-gelockten Nodes (current, left/right und deren Kinder).
+Nach der Rotation wird jedoch in rebalanceAtLocked() mit
+Math.max(heightOf(parent.left), heightOf(parent.right))
+auf Höhen zugegriffen. Der nicht beteiligte Geschwisterknoten ist dabei nicht zwingend write-gelockt. Das beeinflusst, ob repairWithWriteLocks() weiter nach oben läuft oder abbricht.
+Also: Rotationsauswahl geschützt; Fortsetzungsentscheidung nach Rotation nicht vollständig geschützt.
+===
+
+
+
+eine kluge AI sagte: weitermachen oder nicht, muss auch von parent abhängen - nicht nur von "ich hab schon was gemacht"
+wieder von meiner seite gedacht ("ich kümmer mich nur um meinen kram, wenn das jeder macht ist um alles gekümmert"):
+durch die rotation skippe ich ggf. balance notwendigkeiten anderer?
  */
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyRotationTest {
@@ -48,11 +70,12 @@ public class AvlTreeConcurrencyRotationTest {
     interface NodeRepairStrategy {
         /**
          * Apply repair strategy to a single node.
+         *
          * @param node The node to repair
          * @param tree The tree containing the node
          */
-        void repairNode(AvlTree2mfr2.AbstractNode<Integer, String> node, 
-                       AvlTree2mfr2.Map<Integer, String> tree);
+        void repairNode(AvlTree2mfr2.Node<Integer, String> node,
+                        AvlTree2mfr2.Map<Integer, String> tree);
     }
 
     /**
@@ -76,7 +99,7 @@ public class AvlTreeConcurrencyRotationTest {
 
     /**
      * Random node selector with height-based probability strategy.
-     * 
+     * <p>
      * Strategy:
      * - Starts at tree root
      * - At each node: only call repair if height==1 AND left==null AND right==null (true leaf)
@@ -86,12 +109,14 @@ public class AvlTreeConcurrencyRotationTest {
 
     static class RandomNodeSelector {
         private final Random random;
+        private final double repairProbability;
         private int repairCallsCount = 0;
         private int nodesVisitedCount = 0;
         private StringBuilder debugLog = new StringBuilder();
 
-        RandomNodeSelector(long seed) {
+        RandomNodeSelector(long seed, double repairProbability) {
             this.random = new Random(seed);
+            this.repairProbability = repairProbability;
         }
 
         /**
@@ -112,7 +137,7 @@ public class AvlTreeConcurrencyRotationTest {
 
         /**
          * Recursively traverses tree and eventually calls repairWithWriteLocks on a leaf node.
-         * 
+         * <p>
          * Strategy:
          * - If node has no children: 100% call repair
          * - Otherwise: 25% chance to call repair, 75% chance to descend to a child
@@ -128,8 +153,8 @@ public class AvlTreeConcurrencyRotationTest {
             AvlTree2mfr2.AbstractNode<Integer, String> rightChild = currentNode.right();
 
             debugLog.append("  Node visited: height=").append(nodeHeight)
-                .append(" left=").append(leftChild != null)
-                .append(" right=").append(rightChild != null).append("\n");
+                    .append(" left=").append(leftChild != null)
+                    .append(" right=").append(rightChild != null).append("\n");
 
             // If this is a true leaf (no children): always repair
             if (leftChild == null && rightChild == null) {
@@ -139,10 +164,10 @@ public class AvlTreeConcurrencyRotationTest {
             } else {
                 // Non-leaf node: 25% chance repair, 75% chance descend
                 double rng = random.nextDouble();
-                if (rng < 0.25) {
+                if (rng < repairProbability) {
                     tree.repairNodeForTest(currentNode);
                     repairCallsCount++;
-                    debugLog.append("    -> REPAIR called (25% prob)\n");
+                    debugLog.append("    -> REPAIR called (" + repairProbability + "% prob)\n");
                 } else {
                     // Descend to a child (75% prob)
                     boolean goLeft = random.nextBoolean();
@@ -164,7 +189,7 @@ public class AvlTreeConcurrencyRotationTest {
         int getNodesVisitedCount() {
             return nodesVisitedCount;
         }
-        
+
         String getDebugLog() {
             return debugLog.toString();
         }
@@ -178,27 +203,53 @@ public class AvlTreeConcurrencyRotationTest {
         for (AvlTree2mfr2.Entry<Integer, String> entry : tree) {
             sortedKeys.add(entry.key());
         }
-        
+
         // Verify sorted
         for (int i = 1; i < sortedKeys.size(); i++) {
             assertTrue(sortedKeys.get(i - 1) < sortedKeys.get(i),
-                "BST violation: " + sortedKeys.get(i - 1) + " should be < " + sortedKeys.get(i));
+                    "BST violation: " + sortedKeys.get(i - 1) + " should be < " + sortedKeys.get(i));
         }
     }
 
     @Test
     void parallelRepairOnRandomNodes() throws InterruptedException {
-        System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs ===");
-        
-        final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
         final int numInserts = 20000;
         final int numThreadsForRepair = 124;
         final int repairsPerThread = numInserts / numThreadsForRepair;
-        final int maxNumOfIterations = numInserts / 2;
+        final int maxNumOfIterations = 512;
+        runParallelRepairOnRandomNodes(numInserts, numThreadsForRepair, repairsPerThread, maxNumOfIterations, true, 1, 0.25);
+        runParallelRepairOnRandomNodes(numInserts, numThreadsForRepair, repairsPerThread, maxNumOfIterations, true, 1, 0.75);
+    }
+
+    @Test
+    void parallelRepairOnRandomNodesInvalidHeights() throws InterruptedException {
+        final int numInserts = 20000;
+        final int numThreadsForRepair = 124;
+        final int repairsPerThread = numInserts / numThreadsForRepair;
+        final int maxNumOfIterations = 512;
+        runParallelRepairOnRandomNodes(numInserts, numThreadsForRepair, repairsPerThread, maxNumOfIterations, false, 1, 0.25);
+        runParallelRepairOnRandomNodes(numInserts, numThreadsForRepair, repairsPerThread, maxNumOfIterations, false, 1, 0.75);
+    }
+
+    void runParallelRepairOnRandomNodes(
+            int numInserts,
+            int numThreadsForRepair,
+            int repairsPerThread,
+            int maxNumOfIterations,
+            boolean doCalculateHeights,
+            long initialSeed,
+            double repairProbability
+    ) throws InterruptedException {
+
+        System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs! at max " + maxNumOfIterations + " times: run " + numThreadsForRepair + " threads (each repairing " + repairsPerThread + " random ~" + repairProbability*100 + "% parent-nodes / ~" + (1-repairProbability)*100 + "% leaf-nodes) on a tree sized " + numInserts + " === ");
+
+
+        final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
+
 
         // Phase 1: Build unbalanced tree with skipRepair=true
         //System.out.println("Phase 1: Building unbalanced tree (skipRepair=true)...");
-        List<Integer> keys = phase1(numInserts, tree);
+        List<Integer> keys = phase1(numInserts, tree, "tree", doCalculateHeights);
 /*
         // Create random insertion order (shuffled keys)
         List<Integer> keys = new ArrayList<>();
@@ -240,6 +291,7 @@ public class AvlTreeConcurrencyRotationTest {
         List<IterationStats> iterationStats = new ArrayList<>();
 
         // Add initial pre-repair stats row (iteration = -1) using balance errors from tree after phase1
+
         AtomicInteger initialBalance = countBalanceErrors(tree);
         int initialErrorCount = initialBalance.get();
         iterationStats.add(new IterationStats(-1, 0, 0, 0, 0, initialErrorCount));
@@ -247,20 +299,21 @@ public class AvlTreeConcurrencyRotationTest {
         System.out.println("\nPhase 2 (Launching " + numThreadsForRepair + " threads for concurrent repairs) + Phase 3 (Validating BST properties) + Phase 4 (Counting AVL balance errors) in a LOOP:");
 
         AtomicInteger balanceErrorCount = new AtomicInteger(-1);
+        int balanceErrorCountInt = -1;
         for (int iteration = 0; iteration < maxNumOfIterations && balanceErrorCount.get() != 0; iteration++) {
             final int currentIteration = iteration;
             //System.out.println("\n=== ITERATION " + (iteration + 1) + "/" + maxNumOfIterations + " ===");
-            
+
             // Phase 2: Concurrent repairs with random node selection
             //System.out.println("Phase 2: Launching " + numThreadsForRepair + " threads for concurrent repairs...");
             AtomicLong totalRepairCalls = new AtomicLong(0);
             AtomicInteger threadsCompleted = new AtomicInteger(0);
-            
+
             // Reset rotation counters before phase 2
             AvlTree2mfr2.Node.resetRotationCounters();
-            
+
             ExecutorService executor = Executors.newFixedThreadPool(numThreadsForRepair);
-            
+
             List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
             for (int t = 0; t < numThreadsForRepair; t++) {
                 final int threadId = t;
@@ -268,7 +321,7 @@ public class AvlTreeConcurrencyRotationTest {
                     try {
                         long threadRepairCalls = 0;
                         for (int repair = 0; repair < repairsPerThread; repair++) {
-                            RandomNodeSelector selector = new RandomNodeSelector(threadId * 1000L + repair + currentIteration * 100000L);
+                            RandomNodeSelector selector = new RandomNodeSelector(initialSeed + threadId * 1000L + repair + currentIteration * 100000L, repairProbability);
                             selector.selectAndRepair(tree);
                             long c = selector.getRepairCallsCount();
                             totalRepairCalls.addAndGet(c);
@@ -308,10 +361,10 @@ public class AvlTreeConcurrencyRotationTest {
             }
             boolean finished = executor.awaitTermination(120, TimeUnit.SECONDS);
             assertFalse(hadTimeout, "Test timed out - possible deadlock!");
-            
+
             //System.out.println("  Threads completed: " + threadsCompleted.get() + "/" + numThreadsForRepair);
             //System.out.println("  Total repair calls: " + totalRepairCalls.get());
-            
+
             // Log rotation statistics from Phase 2
             //System.out.println("  Rotation statistics:");
             //System.out.println("    rotateLeftLocked: " + AvlTree2mfr2.Node.getRotateLeftLockedCount());
@@ -326,24 +379,29 @@ public class AvlTreeConcurrencyRotationTest {
 
             // Phase 4: Count balance errors via validateNodeCountingErrors
             //System.out.println("Phase 4: Counting AVL balance errors...");
+            int balanceErrorCountBeforeInt = balanceErrorCountInt;
             balanceErrorCount = countBalanceErrors(tree);
-            System.out.println("iteration " + (iteration + 1) + "/" + maxNumOfIterations + ":  Balance errors found: " + balanceErrorCount.get());
-            
+            balanceErrorCountInt = balanceErrorCount.get();
+            System.out.println("iteration " + (iteration + 1) + "/" + maxNumOfIterations + ":  Balance errors found: " + balanceErrorCountInt);
+            if (balanceErrorCountBeforeInt < balanceErrorCountInt && balanceErrorCountBeforeInt >= 0) {
+                System.err.println("iteration " + (iteration + 1) + "/" + maxNumOfIterations + ":  Balance errors found: " + balanceErrorCountInt + ". that is more than before " + balanceErrorCountBeforeInt);
+            }
+
             // Collect iteration statistics
             iterationStats.add(new IterationStats(
-                iteration + 1,
-                AvlTree2mfr2.Node.getRotateLeftLockedCount(),
-                AvlTree2mfr2.Node.getRotateRightLockedCount(),
-                AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
-                AvlTree2mfr2.Node.getRotateRightLeftLockedCount(),
-                balanceErrorCount.get()
+                    iteration + 1,
+                    AvlTree2mfr2.Node.getRotateLeftLockedCount(),
+                    AvlTree2mfr2.Node.getRotateRightLockedCount(),
+                    AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
+                    AvlTree2mfr2.Node.getRotateRightLeftLockedCount(),
+                    balanceErrorCount.get()
             ));
         }
-        
+
         // Print summary statistics in table format
         printStatisticsTable(iterationStats);
-        
-        System.out.println("=== Test PASSED ===\n");
+
+        //System.out.println("=== Test PASSED ===\n");
     }
 
     private static AtomicInteger countBalanceErrors(AvlTree2mfr2.Map<Integer, String> tree) {
@@ -357,61 +415,166 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void parallelRepairOnAllNodes() throws InterruptedException {
+    void parallelRepairOnAllNodes1Tranche() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
-                , 2000000, 256, "All Nodes");
+                , 2000000, 256, 1, "All Nodes", true);
     }
 
     @Test
-    void parallelRepairOnLeafsOnly() throws InterruptedException {
+    void parallelRepairOnAllNodes8Tranches() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> tree.repairNodeForTest(node)
+                , 2000000, 256, 8, "All Nodes", true);
+    }
+
+    @Test
+    void parallelRepairOnAllNodes1TrancheInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> tree.repairNodeForTest(node)
+                , 2000000, 256, 1, "All Nodes", false);
+    }
+
+    @Test
+    void parallelRepairOnAllNodes8TranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> tree.repairNodeForTest(node)
+                , 2000000, 256, 8, "All Nodes", false);
+    }
+
+    @Test
+    void parallelRepairOnLeafs1Tranche() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
                         tree.repairNodeForTest(node);
                     }
                 }
-                , 2000000, 256, "Leaf Nodes Only");
+                , 2000000, 256, 1, "Leaf Nodes Only", true);
+    }
+
+    @Test
+    void parallelRepairOnLeafs8Tranches() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left() == null && node.right() == null) {
+                        tree.repairNodeForTest(node);
+                    }
+                }
+                , 2000000, 256, 8, "Leaf Nodes Only", true);
+    }
+
+    @Test
+    void parallelRepairOnLeafs1TrancheInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left() == null && node.right() == null) {
+                        tree.repairNodeForTest(node);
+                    }
+                }
+                , 2000000, 256, 1, "Leaf Nodes Only", false);
+    }
+
+    @Test
+    void parallelRepairOnLeafs8TranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left() == null && node.right() == null) {
+                        tree.repairNodeForTest(node);
+                    }
+                }
+                , 2000000, 256, 8, "Leaf Nodes Only", false);
+    }
+
+    @Test
+    void parallelRepairOnOnlyChildLeafs1Tranche() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , 2000000, 256, 1, "Only Child Leaf Nodes Only", true);
+    }
+
+    @Test
+    void parallelRepairOnOnlyChildLeafs8Tranches() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , 2000000, 256, 8, "Only Child Leaf Nodes Only", true);
+    }
+
+    @Test
+    void parallelRepairOnOnlyChildLeafs1TrancheInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , 2000000, 256, 1, "Only Child Leaf Nodes Only", false);
+    }
+
+    @Test
+    void parallelRepairOnOnlyChildLeafs8TranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , 2000000, 256, 8, "Only Child Leaf Nodes Only", false);
     }
 
     /**
      * Generic systematic repair test that can be configured with different repair strategies.
-     * 
-     * @param strategy The repair strategy to apply to nodes
-     * @param numInserts Number of items to insert into the tree
-     * @param numThreads Number of threads to use for repairs
+     *
+     * @param strategy     The repair strategy to apply to nodes
+     * @param numInserts   Number of items to insert into the tree
+     * @param numThreads   Number of threads to use for repairs
      * @param strategyName Description of the strategy for logging
      * @throws InterruptedException if thread operations fail
      */
-    private void runSystematicRepairTest(NodeRepairStrategy strategy, int numInserts, 
-                                         int numThreads, String strategyName) throws InterruptedException {
-        System.out.println("\n=== Test: Systematic Repair (" + strategyName + ") ===");
-        
+    private void runSystematicRepairTest(NodeRepairStrategy strategy, int numInserts,
+                                         int numThreads, int trancheCount, String strategyName, boolean doCalculateHeights) throws InterruptedException {
+        System.out.println("\n=== Test: Systematic Repair (" + strategyName + ", " + numThreads + " threads in " + trancheCount + " tranches) on tree size " + numInserts + " === ");
+
         final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
 
-        List<Integer> keys = phase1(numInserts, tree);
+        List<Integer> keys = phase1(numInserts, tree, "tree", doCalculateHeights);
 
         // Phase 1b: Distribute keys fairly among threads and create node lists
         System.out.println("  Distributing keys to threads and creating node lists...");
-        List<List<AvlTree2mfr2.AbstractNode<Integer, String>>> nodeListsPerThread = new ArrayList<>();
-        
+        List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerThread = new ArrayList<>();
+
         for (int t = 0; t < numThreads; t++) {
             nodeListsPerThread.add(new ArrayList<>());
         }
-        
+
         // Distribute keys round-robin to threads
         for (int i = 0; i < keys.size(); i++) {
             int threadIndex = i % numThreads;
             Integer key = keys.get(i);
-            AvlTree2mfr2.AbstractNode<Integer, String> node = findNodeByKeyInTree(tree, key);
+            AvlTree2mfr2.Node<Integer, String> node = findNodeByKeyInTree(tree, key);
             if (node != null) {
                 nodeListsPerThread.get(threadIndex).add(node);
-            }
-            else{
+            } else {
                 System.err.println("  key " + key + " not found");
             }
         }
-        
+
         // Verify distribution
         int totalNodesDistributed = 0;
         for (int t = 0; t < numThreads; t++) {
@@ -422,85 +585,107 @@ public class AvlTreeConcurrencyRotationTest {
 
         // Count initial balance errors BEFORE repairs
         //System.out.println("\nCounting initial balance errors (before repairs)...");
-        AtomicInteger initialBalanceErrors = countBalanceErrors(tree);
-        int initialErrorCount = initialBalanceErrors.get();
+
+
+        AtomicInteger balanceAfter = countBalanceErrors(tree);
+        int balanceAfterCount = balanceAfter.get();
+
+        //AtomicInteger initialBalanceErrors = countBalanceErrors(tree);
+        //int initialErrorCount = initialBalanceErrors.get();
         //System.out.println("  Initial balance errors: " + initialErrorCount);
 
-        // Prepare iteration stats list (will hold initial and post-repair rows)
+        // Prepare iteration stats list (will hold initial and per-tranche rows)
         List<IterationStats> iterationStats = new ArrayList<>();
+        iterationStats.add(new IterationStats(-1, 0, 0, 0, 0, balanceAfterCount));
 
-        // Phase 2: Launch threads to repair their assigned nodes using the strategy
-        System.out.println("\nPhase 2: Launching " + numThreads + " threads for repairs (" + strategyName + ")...");
-        AvlTree2mfr2.Node.resetRotationCounters();
-        
-        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
-        List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
-        
-        for (int t = 0; t < numThreads; t++) {
-            final int threadId = t;
-            final List<AvlTree2mfr2.AbstractNode<Integer, String>> nodesToRepair = nodeListsPerThread.get(t);
-            
-            futures.add(executor.submit(() -> {
-                try {
-                    for (AvlTree2mfr2.AbstractNode<Integer, String> node : nodesToRepair) {
-                        strategy.repairNode(node, tree);
+
+        // Determine tranche sizing
+        if (trancheCount <= 0) {
+            trancheCount = 1;
+        }
+        final int trancheSize = (numThreads + trancheCount - 1) / trancheCount; // ceil division
+
+        //System.out.println("\nPhase 2: Launching repairs in " + trancheCount + " tranches (" + numThreads + " threads total) for strategy: " + strategyName);
+        //Phase 2 (Launching 124 threads for concurrent repairs) + Phase 3 (Validating BST properties) + Phase 4 (Counting AVL balance errors) in a LOOP:
+        System.out.println("\nPhase 2 (Launching " + numThreads + " threads for concurrent repairs) + Phase 3 (Validating BST properties) + Phase 4 (Counting AVL balance errors) in " + trancheCount + " TRANCHES:");
+
+
+        for (int trancheIndex = 0; trancheIndex < trancheCount; trancheIndex++) {
+
+            // Reset rotation counters once before tranches (cumulative rotation counts)
+            AvlTree2mfr2.Node.resetRotationCounters();
+
+            int start = trancheIndex * trancheSize;
+            if (start >= numThreads) break; // no more threads to schedule
+            int end = Math.min(start + trancheSize, numThreads);
+
+            //System.out.println("  Starting tranche " + trancheIndex + " (threads " + start + ".." + (end - 1) + ")...");
+
+            ExecutorService trancheExecutor = Executors.newFixedThreadPool(Math.max(1, end - start));
+            List<java.util.concurrent.Future<?>> trancheFutures = new ArrayList<>();
+
+            for (int t = start; t < end; t++) {
+                final int threadId = t;
+                final List<AvlTree2mfr2.Node<Integer, String>> nodesToRepair = nodeListsPerThread.get(t);
+                trancheFutures.add(trancheExecutor.submit(() -> {
+                    try {
+                        for (AvlTree2mfr2.Node<Integer, String> node : nodesToRepair) {
+                            strategy.repairNode(node, tree);
+                        }
+                    } catch (Exception e) {
+                        System.err.println("  Thread " + threadId + " error: " + e.getMessage());
+                        e.printStackTrace();
                     }
-                } catch (Exception e) {
-                    System.err.println("  Thread " + threadId + " error: " + e.getMessage());
-                    e.printStackTrace();
-                }
-            }));
-        }
-
-        // Wait for all threads to complete
-        executor.shutdown();
-        boolean hadTimeout = false;
-        for (java.util.concurrent.Future<?> f : futures) {
-            try {
-                f.get(120, TimeUnit.SECONDS);
-            } catch (java.util.concurrent.TimeoutException te) {
-                hadTimeout = true;
-                System.err.println("A worker future timed out - possible deadlock.");
-                executor.shutdownNow();
-                break;
-            } catch (Exception e) {
-                System.err.println("Worker future failed: " + e.getMessage());
+                }));
             }
+
+            trancheExecutor.shutdown();
+            boolean trancheHadTimeout = false;
+            for (java.util.concurrent.Future<?> f : trancheFutures) {
+                try {
+                    f.get(120, TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException te) {
+                    trancheHadTimeout = true;
+                    System.err.println("A worker future in tranche timed out - possible deadlock.");
+                    trancheExecutor.shutdownNow();
+                    break;
+                } catch (Exception e) {
+                    System.err.println("Worker future failed: " + e.getMessage());
+                }
+            }
+            trancheExecutor.awaitTermination(120, TimeUnit.SECONDS);
+            assertFalse(trancheHadTimeout, "Test timed out - possible deadlock in tranche!");
+
+            // After tranche finished: validate and count balance errors
+            validateBSTProperties(tree);
+            int balanceErrorCountBeforeInt = balanceAfterCount;
+            balanceAfter = countBalanceErrors(tree);
+            balanceAfterCount = balanceAfter.get();
+            System.out.print("  Tranche " + trancheIndex + " (threads " + start + ".." + (end - 1) + "): ");
+            System.out.print("BST properties validated.");
+            System.out.println("  after tranche " + trancheIndex + ": Balance errors found: " + balanceAfterCount);
+            if (balanceErrorCountBeforeInt < balanceAfterCount && balanceErrorCountBeforeInt >= 0) {
+                System.err.println("  after tranche " + trancheIndex + ": Balance errors found: " + balanceAfterCount + ". that is more than before " + balanceErrorCountBeforeInt);
+            }
+
+            // Read rotation counters (cumulative)
+            int rotL = AvlTree2mfr2.Node.getRotateLeftLockedCount();
+            int rotR = AvlTree2mfr2.Node.getRotateRightLockedCount();
+            int rotLR = AvlTree2mfr2.Node.getRotateLeftRightLockedCount();
+            int rotRL = AvlTree2mfr2.Node.getRotateRightLeftLockedCount();
+
+            iterationStats.add(new IterationStats(trancheIndex, rotL, rotR, rotLR, rotRL, balanceAfterCount));
         }
-        executor.awaitTermination(120, TimeUnit.SECONDS);
-        assertFalse(hadTimeout, "Test timed out - possible deadlock!");
 
-        // Phase 3: Verify BST properties
-        System.out.println("\nPhase 3: Validating BST properties...");
-        validateBSTProperties(tree);
-        System.out.println("  BST validation passed - no sort errors!");
-
-        // Phase 4: Count balance errors
-        System.out.println("\nPhase 4: Counting AVL balance errors...");
-        AtomicInteger balanceErrorCount = countBalanceErrors(tree);
-        int finalBalanceErrors = balanceErrorCount.get();
-        System.out.println("  Balance errors found: " + finalBalanceErrors);
-        System.out.println("  Note: Balance errors > 0 does not cause test failure (diagnostic only)");
-        
-        // Collect a pre-repair stats row (iteration = -1) and the post-repair row (iteration = 0)
-        iterationStats.add(new IterationStats(-1, 0, 0, 0, 0, initialErrorCount));
-        
-        int rotL = AvlTree2mfr2.Node.getRotateLeftLockedCount();
-        int rotR = AvlTree2mfr2.Node.getRotateRightLockedCount();
-        int rotLR = AvlTree2mfr2.Node.getRotateLeftRightLockedCount();
-        int rotRL = AvlTree2mfr2.Node.getRotateRightLeftLockedCount();
-        
-        iterationStats.add(new IterationStats(0, rotL, rotR, rotLR, rotRL, finalBalanceErrors));
-        
         // Print unified statistics table (includes Delta column)
         printStatisticsTable(iterationStats);
-        
-        System.out.println("=== Test PASSED ===\n");
+
+        //System.out.println("=== Test PASSED ===\n");
     }
 
-    private static List<Integer> phase1(int numInserts, AvlTree2mfr2.Map<Integer, String> tree) {
+    private static List<Integer> phase1(int numInserts, AvlTree2mfr2.Map<Integer, String> tree, String treeName, boolean doCalculateHeights) {
         // Phase 1: Build unbalanced tree with skipRepair=true
-        System.out.println("Phase 1: Building unbalanced tree (skipRepair=true)...");
+        System.out.println("Phase 1: Building unbalanced " + treeName + " (skipRepair=true, doCalculateHeights=" + doCalculateHeights + ")...");
 
         // Create random insertion order (shuffled keys)
         List<Integer> keys = new ArrayList<>();
@@ -532,10 +717,14 @@ public class AvlTreeConcurrencyRotationTest {
         System.out.println("  Tree size verified: " + treeSize);
 
         // Recalculate heights for all nodes
-        int heightsRecalculated = recalculateHeights(tree);
-        System.out.print("  optional a: Recalculating node heights...");
-        System.out.println("  Heights recalculated for " + heightsRecalculated + " nodes");
-
+        if (doCalculateHeights) {
+            int heightsRecalculated = recalculateHeights(tree);
+            System.out.print("  optional: Recalculating node heights...");
+            System.out.println("  Heights recalculated for " + heightsRecalculated + " nodes");
+        } else {
+            System.out.print("  optional: SKIPPED Recalculating node heights...");
+            System.out.println("  NO Heights recalculated. SO BALANCE ERRORS MIGHT BE 'JUST' WRONG HEIGHT INFOS");
+        }
         AtomicInteger balanceErrorCount = countBalanceErrors(tree);
         int finalBalanceErrors = balanceErrorCount.get();
         System.out.println("  initial:  Balance errors found: " + balanceErrorCount.get());
@@ -593,7 +782,7 @@ public class AvlTreeConcurrencyRotationTest {
         int rightHeight = recalculateHeightsRecursive(right, counter);
 
         int newHeight = 1 + Math.max(leftHeight, rightHeight);
-        
+
         // Set height using reflection (height field is private)
         try {
             Field heightField = node.getClass().getDeclaredField("height");
@@ -618,16 +807,16 @@ public class AvlTreeConcurrencyRotationTest {
 
         System.out.println("\n___________________________________________________ STATISTICS ___________________________________________________");
         System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
-                                         "Iter", "RotL", "RotR", "RotLR", "RotRL", "RotSum", "BalErr", "Delta"));
-        System.out.println(  "--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
-        
+                "Iter/Tr", "RotL", "RotR", "RotLR", "RotRL", "RotSum", "BalErr", "BalErrDelta"));
+        System.out.println("--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
+
         Integer lastPrintedBalanceErrors = null;
         for (int i = 0; i < stats.size(); i++) {
             IterationStats stat = stats.get(i);
             int totalRotations = stat.rotateLeft + stat.rotateRight + stat.rotateLeftRight + stat.rotateRightLeft;
             boolean hasRotations = totalRotations > 0;
             boolean balanceErrorChanged = (lastPrintedBalanceErrors == null) || (lastPrintedBalanceErrors.intValue() != stat.balanceErrors);
-            
+
             // Print row if rotations occurred OR balance errors changed
             if (hasRotations || balanceErrorChanged) {
                 String deltaStr;
@@ -637,7 +826,7 @@ public class AvlTreeConcurrencyRotationTest {
                     int delta = stat.balanceErrors - lastPrintedBalanceErrors.intValue();
                     deltaStr = String.valueOf(delta);
                 }
-                
+
                 System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
                         stat.iteration,
                         stat.rotateLeft,
@@ -647,11 +836,11 @@ public class AvlTreeConcurrencyRotationTest {
                         totalRotations,
                         stat.balanceErrors,
                         deltaStr));
-                
+
                 lastPrintedBalanceErrors = Integer.valueOf(stat.balanceErrors);
             }
         }
-        
+
         // Print footer with totals and overall delta (final - initial)
         int totalRotL = stats.stream().mapToInt(s -> s.rotateLeft).sum();
         int totalRotR = stats.stream().mapToInt(s -> s.rotateRight).sum();
@@ -661,10 +850,10 @@ public class AvlTreeConcurrencyRotationTest {
         int initialBalanceErrors = stats.isEmpty() ? 0 : stats.get(0).balanceErrors;
         int finalBalanceErrors = stats.isEmpty() ? 0 : stats.get(stats.size() - 1).balanceErrors;
         int totalDelta = finalBalanceErrors - initialBalanceErrors;
-        
-        System.out.println(  "--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
+
+        System.out.println("--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
         System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
-                "TOT",
+                "TOTAL",
                 totalRotL,
                 totalRotR,
                 totalRotLR,
@@ -672,7 +861,7 @@ public class AvlTreeConcurrencyRotationTest {
                 totalRotations,
                 finalBalanceErrors,
                 totalDelta));
-        System.out.println("Legend: Iter=Iteration, RotL/R/LR/RL=Rotation counts, BalErr=Balance errors, Delta=change vs last printed");
+        System.out.println("Legend: Iter/Tr=Iteration/Tranche, RotL/R/LR/RL=Rotation counts, BalErr=Balance errors, BalErrDelta=BalErr change vs last printed");
         System.out.println("Note: Rows shown only if rotations occurred or balance errors changed");
         System.out.println();
     }
@@ -681,21 +870,21 @@ public class AvlTreeConcurrencyRotationTest {
      * Finds and returns the Node with the given key in the tree.
      * Similar to tree lookup but returns the Node itself instead of the value.
      */
-    private static AvlTree2mfr2.AbstractNode<Integer, String> findNodeByKeyInTree(
+    private static AvlTree2mfr2.Node<Integer, String> findNodeByKeyInTree(
             AvlTree2mfr2.Map<Integer, String> tree, Integer key) {
-        AvlTree2mfr2.AbstractNode<Integer, String> current = tree.getInternalRootForTest();
-        
+        AvlTree2mfr2.Node<Integer, String> current = tree.getInternalRootForTest();
+
         while (current != null && !current.isOverRoot()) {
             int cmp = key.compareTo(current.key());
             if (cmp < 0) {
-                current = current.left();
+                current = current.left;
             } else if (cmp > 0) {
-                current = current.right();
+                current = current.right;
             } else {
                 return current; // Found the key
             }
         }
-        
+
         return null; // Key not found
     }
 }

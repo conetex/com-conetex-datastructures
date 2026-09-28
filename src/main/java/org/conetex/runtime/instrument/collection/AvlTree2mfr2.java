@@ -2105,7 +2105,7 @@ System.err.println("this never should be");
 
 
 
-        AbstractNode<K, V> getRoot() {
+        Node<K, V> getRoot() {
             return this.rootroot.right;
         }
 
@@ -2635,7 +2635,7 @@ System.err.println("this never should be");
         }
 
         // Test helper: expose internal root node for testing/traversal
-        public AvlTree2mfr2.AbstractNode<K, V> getInternalRootForTest() {
+        public AvlTree2mfr2.Node<K, V> getInternalRootForTest() {
             return this.getRoot();
         }
 
