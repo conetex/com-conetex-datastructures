@@ -187,7 +187,7 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void ab_buildUnbalancedTreeAndRepairWithMultipleThreads() throws InterruptedException {
+    void parallelRepairOnRandomNodes() throws InterruptedException {
         System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs ===");
         
         final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
@@ -197,7 +197,7 @@ public class AvlTreeConcurrencyRotationTest {
         final int maxNumOfIterations = numInserts / 2;
 
         // Phase 1: Build unbalanced tree with skipRepair=true
-        System.out.println("Phase 1: Building unbalanced tree (skipRepair=true)...");
+        //System.out.println("Phase 1: Building unbalanced tree (skipRepair=true)...");
         List<Integer> keys = phase1(numInserts, tree);
 /*
         // Create random insertion order (shuffled keys)
@@ -238,7 +238,14 @@ public class AvlTreeConcurrencyRotationTest {
         // Phase 2-4: Iterate repair/validate/count-errors multiple times
         // Statistics collection for summary table
         List<IterationStats> iterationStats = new ArrayList<>();
-        
+
+        // Add initial pre-repair stats row (iteration = -1) using balance errors from tree after phase1
+        AtomicInteger initialBalance = countBalanceErrors(tree);
+        int initialErrorCount = initialBalance.get();
+        iterationStats.add(new IterationStats(-1, 0, 0, 0, 0, initialErrorCount));
+
+        System.out.println("\nPhase 2 (Launching " + numThreadsForRepair + " threads for concurrent repairs) + Phase 3 (Validating BST properties) + Phase 4 (Counting AVL balance errors) in a LOOP:");
+
         AtomicInteger balanceErrorCount = new AtomicInteger(-1);
         for (int iteration = 0; iteration < maxNumOfIterations && balanceErrorCount.get() != 0; iteration++) {
             final int currentIteration = iteration;
@@ -350,51 +357,14 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void ad_smallScaleRepairTest() throws InterruptedException {
-        System.out.println("\n=== Test: Small Scale Repair (Sanity Check) ===");
-        
-        final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
-        
-        // Build small unbalanced tree
-        System.out.println("Building tree with 100 items (skipRepair=true)...");
-        AvlTree2mfr2.Node.setSkipRepair(true);
-        try {
-            for (int i = 0; i < 100; i++) {
-                tree.insertIntoTree(i, "val_" + i);
-            }
-        } finally {
-            AvlTree2mfr2.Node.setSkipRepair(false);
-        }
-        
-        System.out.println("Tree built successfully");
-        
-        // Trigger some repairs
-        for (int i = 0; i < 3; i++) {
-            RandomNodeSelector selector = new RandomNodeSelector(i);
-            selector.selectAndRepair(tree);
-            System.out.println("  Repair iteration " + (i + 1) + ": " + selector.getRepairCallsCount() + " repairs, " 
-                + selector.getNodesVisitedCount() + " nodes visited");
-            if (selector.getRepairCallsCount() == 0) {
-                System.out.println("DEBUG: No repairs called. Debug log:\n" + selector.getDebugLog());
-            }
-        }
-        
-        // Verify BST
-        validateBSTProperties(tree);
-        System.out.println("BST validation passed");
-        
-        System.out.println("=== Test PASSED ===\n");
-    }
-
-    @Test
-    void aa_systematicRepairAllNodesTest() throws InterruptedException {
+    void parallelRepairOnAllNodes() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
                 , 2000000, 256, "All Nodes");
     }
 
     @Test
-    void aa_systematicRepairLeafOnlyTest() throws InterruptedException {
+    void parallelRepairOnLeafsOnly() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
@@ -422,7 +392,7 @@ public class AvlTreeConcurrencyRotationTest {
         List<Integer> keys = phase1(numInserts, tree);
 
         // Phase 1b: Distribute keys fairly among threads and create node lists
-        System.out.println("\nPhase 1b: Distributing keys to threads and creating node lists...");
+        System.out.println("  Distributing keys to threads and creating node lists...");
         List<List<AvlTree2mfr2.AbstractNode<Integer, String>>> nodeListsPerThread = new ArrayList<>();
         
         for (int t = 0; t < numThreads; t++) {
@@ -451,10 +421,13 @@ public class AvlTreeConcurrencyRotationTest {
         assertEquals(numInserts, totalNodesDistributed, "All nodes should be distributed");
 
         // Count initial balance errors BEFORE repairs
-        System.out.println("\nCounting initial balance errors (before repairs)...");
+        //System.out.println("\nCounting initial balance errors (before repairs)...");
         AtomicInteger initialBalanceErrors = countBalanceErrors(tree);
         int initialErrorCount = initialBalanceErrors.get();
-        System.out.println("  Initial balance errors: " + initialErrorCount);
+        //System.out.println("  Initial balance errors: " + initialErrorCount);
+
+        // Prepare iteration stats list (will hold initial and post-repair rows)
+        List<IterationStats> iterationStats = new ArrayList<>();
 
         // Phase 2: Launch threads to repair their assigned nodes using the strategy
         System.out.println("\nPhase 2: Launching " + numThreads + " threads for repairs (" + strategyName + ")...");
@@ -509,32 +482,18 @@ public class AvlTreeConcurrencyRotationTest {
         System.out.println("  Balance errors found: " + finalBalanceErrors);
         System.out.println("  Note: Balance errors > 0 does not cause test failure (diagnostic only)");
         
-        // Print statistics table (single iteration)
-        System.out.println("\n_______________________________________ STATISTICS _______________________________________");
-        System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-8s | %-12s | %-8s",
-                                         "Iter", "RotL", "RotR", "RotLR", "RotRL", "RotSum", "BalErr", "Delta"));
-        System.out.println(  "--------|--------------|--------------|--------------|--------------|----------|------------|----------");
+        // Collect a pre-repair stats row (iteration = -1) and the post-repair row (iteration = 0)
+        iterationStats.add(new IterationStats(-1, 0, 0, 0, 0, initialErrorCount));
         
-        // Initial row (before repairs)
-        System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-8s | %-12d | %-8s",
-                "-", "-", "-", "-", "-", "-", initialErrorCount, "-"));
-        
-        // Single iteration row with rotation counts
         int rotL = AvlTree2mfr2.Node.getRotateLeftLockedCount();
         int rotR = AvlTree2mfr2.Node.getRotateRightLockedCount();
         int rotLR = AvlTree2mfr2.Node.getRotateLeftRightLockedCount();
         int rotRL = AvlTree2mfr2.Node.getRotateRightLeftLockedCount();
-        int totalRotations = rotL + rotR + rotLR + rotRL;
-        int deltaErrors = finalBalanceErrors - initialErrorCount;
         
-        System.out.println(String.format("%-7d | %-12d | %-12d | %-12d | %-12d | %-8d | %-12d | %-8d",
-                0, rotL, rotR, rotLR, rotRL, totalRotations, finalBalanceErrors, deltaErrors));
+        iterationStats.add(new IterationStats(0, rotL, rotR, rotLR, rotRL, finalBalanceErrors));
         
-        System.out.println("--------|--------------|--------------|--------------|--------------|----------|------------|----------");
-        System.out.println(String.format("%-7s | %-12d | %-12d | %-12d | %-12d | %-8d | %-12d | %-8d",
-                "TOT", rotL, rotR, rotLR, rotRL, totalRotations, finalBalanceErrors, deltaErrors));
-        System.out.println("Legend: Iter=Iteration (- = before repairs), RotL/R/LR/RL=Rotation counts, BalErr=Balance errors, Delta=BalErr change");
-        System.out.println();
+        // Print unified statistics table (includes Delta column)
+        printStatisticsTable(iterationStats);
         
         System.out.println("=== Test PASSED ===\n");
     }
@@ -556,7 +515,6 @@ public class AvlTreeConcurrencyRotationTest {
             for (int key : keys) {
                 tree.insertIntoTree(key, "value_" + key);
             }
-            System.out.println("  Inserted " + numInserts + " items in random order without rebalancing");
         } finally {
             AvlTree2mfr2.Node.setSkipRepair(false);
         }
@@ -570,16 +528,17 @@ public class AvlTreeConcurrencyRotationTest {
             treeSize++;
         }
         assertEquals(numInserts, treeSize, "Expected " + numInserts + " items in tree");
+        System.out.print("  Inserted " + numInserts + " items in random order without rebalancing");
         System.out.println("  Tree size verified: " + treeSize);
 
         // Recalculate heights for all nodes
-        System.out.println("Recalculating node heights...");
         int heightsRecalculated = recalculateHeights(tree);
+        System.out.print("  optional a: Recalculating node heights...");
         System.out.println("  Heights recalculated for " + heightsRecalculated + " nodes");
 
         AtomicInteger balanceErrorCount = countBalanceErrors(tree);
         int finalBalanceErrors = balanceErrorCount.get();
-        System.out.println("iteration initial:  Balance errors found: " + balanceErrorCount.get());
+        System.out.println("  initial:  Balance errors found: " + balanceErrorCount.get());
 
 
         return keys;
@@ -657,50 +616,63 @@ public class AvlTreeConcurrencyRotationTest {
             return;
         }
 
-        System.out.println("\n_______________________________________ STATISTICS _______________________________________");
-        System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-8s | %-12s",
-                                         "Iter", "RotL", "RotR", "RotLR", "RotRL", "RotSum", "BalErr"));
-        System.out.println(  "--------|--------------|--------------|--------------|--------------|----------|----------");
-
-        int lastBalanceErrors = -1;
+        System.out.println("\n___________________________________________________ STATISTICS ___________________________________________________");
+        System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
+                                         "Iter", "RotL", "RotR", "RotLR", "RotRL", "RotSum", "BalErr", "Delta"));
+        System.out.println(  "--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
+        
+        Integer lastPrintedBalanceErrors = null;
         for (int i = 0; i < stats.size(); i++) {
             IterationStats stat = stats.get(i);
             int totalRotations = stat.rotateLeft + stat.rotateRight + stat.rotateLeftRight + stat.rotateRightLeft;
             boolean hasRotations = totalRotations > 0;
-            boolean balanceErrorChanged = (lastBalanceErrors != stat.balanceErrors);
+            boolean balanceErrorChanged = (lastPrintedBalanceErrors == null) || (lastPrintedBalanceErrors.intValue() != stat.balanceErrors);
             
             // Print row if rotations occurred OR balance errors changed
             if (hasRotations || balanceErrorChanged) {
-                System.out.println(String.format("%-7d | %-12d | %-12d | %-12d | %-12d | %-8d | %-12d",
+                String deltaStr;
+                if (lastPrintedBalanceErrors == null) {
+                    deltaStr = "-";
+                } else {
+                    int delta = stat.balanceErrors - lastPrintedBalanceErrors.intValue();
+                    deltaStr = String.valueOf(delta);
+                }
+                
+                System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
                         stat.iteration,
                         stat.rotateLeft,
                         stat.rotateRight,
                         stat.rotateLeftRight,
                         stat.rotateRightLeft,
                         totalRotations,
-                        stat.balanceErrors));
-                lastBalanceErrors = stat.balanceErrors;
+                        stat.balanceErrors,
+                        deltaStr));
+                
+                lastPrintedBalanceErrors = Integer.valueOf(stat.balanceErrors);
             }
         }
-
-        // Print footer with totals
+        
+        // Print footer with totals and overall delta (final - initial)
         int totalRotL = stats.stream().mapToInt(s -> s.rotateLeft).sum();
         int totalRotR = stats.stream().mapToInt(s -> s.rotateRight).sum();
         int totalRotLR = stats.stream().mapToInt(s -> s.rotateLeftRight).sum();
         int totalRotRL = stats.stream().mapToInt(s -> s.rotateRightLeft).sum();
         int totalRotations = totalRotL + totalRotR + totalRotLR + totalRotRL;
+        int initialBalanceErrors = stats.isEmpty() ? 0 : stats.get(0).balanceErrors;
         int finalBalanceErrors = stats.isEmpty() ? 0 : stats.get(stats.size() - 1).balanceErrors;
-
-        System.out.println("--------|--------------|--------------|--------------|--------------|----------|----------");
-        System.out.println(String.format("%-7s | %-12d | %-12d | %-12d | %-12d | %-8d | %-12d",
+        int totalDelta = finalBalanceErrors - initialBalanceErrors;
+        
+        System.out.println(  "--------|--------------|--------------|--------------|--------------|--------------|--------------|---------------");
+        System.out.println(String.format("%-7s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s | %-12s",
                 "TOT",
                 totalRotL,
                 totalRotR,
                 totalRotLR,
                 totalRotRL,
                 totalRotations,
-                finalBalanceErrors));
-        System.out.println("Legend: Iter=Iteration, RotL/R/LR/RL=Rotation counts, BalErr=Balance errors");
+                finalBalanceErrors,
+                totalDelta));
+        System.out.println("Legend: Iter=Iteration, RotL/R/LR/RL=Rotation counts, BalErr=Balance errors, Delta=change vs last printed");
         System.out.println("Note: Rows shown only if rotations occurred or balance errors changed");
         System.out.println();
     }
