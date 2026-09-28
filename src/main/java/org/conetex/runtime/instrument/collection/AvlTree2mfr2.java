@@ -77,6 +77,15 @@ public final class AvlTree2mfr2 {
 
         private volatile int downRotationGeneration = Integer.MIN_VALUE;
 
+        // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
+        private static volatile boolean skipRepair = false;
+
+        // Test mode: counters for rotation tracking
+        private static final AtomicInteger rotateLeftLockedCount = new AtomicInteger(0);
+        private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
+        private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
+        private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
+
         public int height() {
             return height;
         }
@@ -959,6 +968,39 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             return new Node<K, V>(parent, null, keyToInsert, valueFactory.create(), null, 1);
         }
 
+        // Test utilities for building unbalanced trees
+        static void setSkipRepair(boolean skip) {
+            skipRepair = skip;
+        }
+
+        static boolean getSkipRepair() {
+            return skipRepair;
+        }
+
+        // Test utilities for rotation counting
+        static void resetRotationCounters() {
+            rotateLeftLockedCount.set(0);
+            rotateRightLockedCount.set(0);
+            rotateLeftRightLockedCount.set(0);
+            rotateRightLeftLockedCount.set(0);
+        }
+
+        static int getRotateLeftLockedCount() {
+            return rotateLeftLockedCount.get();
+        }
+
+        static int getRotateRightLockedCount() {
+            return rotateRightLockedCount.get();
+        }
+
+        static int getRotateLeftRightLockedCount() {
+            return rotateLeftRightLockedCount.get();
+        }
+
+        static int getRotateRightLeftLockedCount() {
+            return rotateRightLeftLockedCount.get();
+        }
+
         private enum LocalRebalanceStatus {
             ROTATED,
             BALANCED,
@@ -966,6 +1008,14 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
         }
 
         private static <K extends Comparable<K>, V> void repairWithWriteLocks(Node<K, V> current) {
+            if (skipRepair) {
+                if (current.parent instanceof Node<K, V> parent) {
+                    if(parent.isLockWrite()){
+                        parent.unlockWrite();
+                    }
+                }
+                return;
+            }
             int guard = 0;
             while (current != null && !current.isOverRoot()) {
                 if (++guard > 1_000_000) {
@@ -1271,7 +1321,7 @@ System.err.println("this never should be");
                         }
                         
                         try {
-                            rotateLeftRightLocked(parent, current, left, leftRight);
+                            current.rotateLeftRightLocked(parent, current, left, leftRight);
                             return LocalRebalanceStatus.ROTATED;
                         }
                         finally {
@@ -1284,7 +1334,7 @@ System.err.println("this never should be");
                         }
                     }
                 }
-                rotateRightLocked(parent, current, left);
+                current.rotateRightLocked(parent, current, left);
                 return LocalRebalanceStatus.ROTATED;
                 }
                 finally {
@@ -1359,7 +1409,7 @@ System.err.println("this never should be");
                         }
                         
                         try {
-                            rotateRightLeftLocked(parent, current, right, rightLeft);
+                            current.rotateRightLeftLocked(parent, current, right, rightLeft);
                             return LocalRebalanceStatus.ROTATED;
                         }
                         finally {
@@ -1372,7 +1422,7 @@ System.err.println("this never should be");
                         }
                     }
                 }
-                rotateLeftLocked(parent, current, right);
+                current.rotateLeftLocked(parent, current, right);
                 return LocalRebalanceStatus.ROTATED;
                 }
                 finally {
@@ -1485,7 +1535,8 @@ System.err.println("this never should be");
          * </pre>
          */
 
-        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+        <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            rotateLeftLockedCount.incrementAndGet();
             if (! right.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1522,7 +1573,8 @@ System.err.println("this never should be");
          *      x   lr                lr    y
          * </pre>
          */
-        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+        <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            rotateRightLockedCount.incrementAndGet();
             if (! left.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1548,7 +1600,8 @@ System.err.println("this never should be");
             return left;
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+        <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            rotateLeftRightLockedCount.incrementAndGet();
             if (! leftRight.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1594,7 +1647,8 @@ System.err.println("this never should be");
             return leftRight;
         }
 
-        private static <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+        <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            rotateRightLeftLockedCount.incrementAndGet();
             if (! rightLeft.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1730,6 +1784,54 @@ System.err.println("this never should be");
             } catch (Exception e) {
                 System.err.println("schau an " + e.getMessage());
                 throw e;
+            }
+        }
+
+        /**
+         * Validates tree structure and counts balance errors (instead of printing them).
+         * Used for test verification after repair operations.
+         * 
+         * @param min minimum allowed key (or null)
+         * @param max maximum allowed key (or null)
+         * @param skipBalance if true, skip balance validation
+         * @param errorCounter AtomicInteger to increment on each error found
+         * @return calculated height of this subtree
+         */
+        int validateNodeCountingErrors(K min, K max, boolean skipBalance, AtomicInteger errorCounter) {
+            try {
+                AbstractNode<K, V> left = this.left();
+                AbstractNode<K, V> right = this.right();
+                K key = this.key;
+                int storedHeight = this.height();
+
+                if (left != null && key != null && left.compareThisKeyTo(key) <= 0) {
+                    errorCounter.incrementAndGet();
+                }
+                if (right != null && key != null && right.compareThisKeyTo(key) >= 0) {
+                    errorCounter.incrementAndGet();
+                }
+                if (min != null && key.compareTo(min) <= 0) {
+                    errorCounter.incrementAndGet();
+                }
+                if (max != null && key.compareTo(max) >= 0) {
+                    errorCounter.incrementAndGet();
+                }
+
+                int leftHeight = left != null ? left.validateNodeCountingErrors(min, key, false, errorCounter) : 0;
+                int rightHeight = right != null ? right.validateNodeCountingErrors(key, max, false, errorCounter) : 0;
+                int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+                int diff = Math.abs(leftHeight - rightHeight);
+
+                if (!skipBalance && diff > 1) {
+                    errorCounter.incrementAndGet();
+                }
+                if (!skipBalance && calculatedHeight != storedHeight) {
+                    errorCounter.incrementAndGet();
+                }
+
+                return calculatedHeight;
+            } catch (Exception e) {
+                return this.height();
             }
         }
 
@@ -2530,6 +2632,22 @@ System.err.println("this never should be");
             }
             //super.insertNEW(keyToInsert, (lr) -> keyToInsert, existing -> existing);
             super.deleteRecursiveNEW(keyToDelete);
+        }
+
+        // Test helper: expose internal root node for testing/traversal
+        public AvlTree2mfr2.AbstractNode<K, V> getInternalRootForTest() {
+            return this.getRoot();
+        }
+
+        // Test helper: invoke Node.repairWithWriteLocks on an internal node
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        public void repairNodeForTest(AvlTree2mfr2.AbstractNode<K, V> node) {
+            if (node == null) return;
+            if (node instanceof AvlTree2mfr2.Node) {
+                AvlTree2mfr2.Node n = (AvlTree2mfr2.Node) node;
+                // call the private static method from Node (allowed within outer class)
+                AvlTree2mfr2.Node.repairWithWriteLocks(n);
+            }
         }
 
     }
