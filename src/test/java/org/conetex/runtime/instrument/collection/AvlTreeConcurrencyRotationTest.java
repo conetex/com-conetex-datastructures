@@ -49,6 +49,10 @@ durch die rotation skippe ich ggf. balance notwendigkeiten anderer?
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyRotationTest {
 
+    public static final int NUM_OF_INSERTS = 2000000;
+    public static final int NUM_OF_THREADS = 256;
+    public static final int NUM_OF_TRANCHES_MULTI = 8;
+
     @BeforeEach
     void setUp() {
         // Ensure global state is clean before each test
@@ -212,7 +216,7 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void parallelRepairOnRandomNodes() throws InterruptedException {
+    void repairOnRandomNodes() throws InterruptedException {
         final int numInserts = 20000;
         final int numThreadsForRepair = 124;
         final int repairsPerThread = numInserts / numThreadsForRepair;
@@ -222,7 +226,7 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void parallelRepairOnRandomNodesInvalidHeights() throws InterruptedException {
+    void repairOnRandomNodesInvalidHeights() throws InterruptedException {
         final int numInserts = 20000;
         final int numThreadsForRepair = 124;
         final int repairsPerThread = numInserts / numThreadsForRepair;
@@ -241,7 +245,7 @@ public class AvlTreeConcurrencyRotationTest {
             double repairProbability
     ) throws InterruptedException {
 
-        System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs! at max " + maxNumOfIterations + " times: run " + numThreadsForRepair + " threads (each repairing " + repairsPerThread + " random ~" + repairProbability*100 + "% parent-nodes / ~" + (1-repairProbability)*100 + "% leaf-nodes) on a tree sized " + numInserts + " === ");
+        System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs! at max " + maxNumOfIterations + " times: run " + numThreadsForRepair + " threads (each repairing " + repairsPerThread + " random ~" + repairProbability*100 + "% parent-nodes / ~" + (1 -repairProbability)*100 + "% leaf-nodes) on a tree sized " + numInserts + " === ");
 
 
         final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
@@ -415,79 +419,115 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
-    void parallelRepairOnAllNodes1Tranche() throws InterruptedException {
+    void repairOnAllNodesMaxParallel() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
-                , 2000000, 256, 1, "All Nodes", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "All Nodes", true);
     }
 
     @Test
-    void parallelRepairOnAllNodes8Tranches() throws InterruptedException {
+    void repairOnAllNodesParallelInMultiTranches() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
-                , 2000000, 256, 8, "All Nodes", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "All Nodes", true);
     }
 
     @Test
-    void parallelRepairOnAllNodes1TrancheInvalidHeights() throws InterruptedException {
+    void repairOnAllNodes1by1() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
-                , 2000000, 256, 1, "All Nodes", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "All Nodes", true);
     }
 
     @Test
-    void parallelRepairOnAllNodes8TranchesInvalidHeights() throws InterruptedException {
+    void repairOnAllNodesMaxParallelInvalidHeights() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
-                , 2000000, 256, 8, "All Nodes", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "All Nodes", false);
     }
 
     @Test
-    void parallelRepairOnLeafs1Tranche() throws InterruptedException {
+    void repairOnAllNodesParallelInMultiTranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> tree.repairNodeForTest(node)
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "All Nodes", false);
+    }
+
+    @Test
+    void repairOnAllNodes1by1InvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> tree.repairNodeForTest(node)
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "All Nodes", false);
+    }
+
+    @Test
+    void repairOnLeafsMaxParallel() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
                         tree.repairNodeForTest(node);
                     }
                 }
-                , 2000000, 256, 1, "Leaf Nodes Only", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnLeafs8Tranches() throws InterruptedException {
+    void repairOnLeafsParallelInMultiTranches() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
                         tree.repairNodeForTest(node);
                     }
                 }
-                , 2000000, 256, 8, "Leaf Nodes Only", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnLeafs1TrancheInvalidHeights() throws InterruptedException {
+    void repairOnLeafs1by1() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
                         tree.repairNodeForTest(node);
                     }
                 }
-                , 2000000, 256, 1, "Leaf Nodes Only", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnLeafs8TranchesInvalidHeights() throws InterruptedException {
+    void repairOnLeafsMaxParallelInvalidHeights() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left() == null && node.right() == null) {
                         tree.repairNodeForTest(node);
                     }
                 }
-                , 2000000, 256, 8, "Leaf Nodes Only", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "Leaf Nodes Only", false);
     }
 
     @Test
-    void parallelRepairOnOnlyChildLeafs1Tranche() throws InterruptedException {
+    void repairOnLeafsParallelInMultiTranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left() == null && node.right() == null) {
+                        tree.repairNodeForTest(node);
+                    }
+                }
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "Leaf Nodes Only", false);
+    }
+
+    @Test
+    void repairOnLeafs1by1InvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left() == null && node.right() == null) {
+                        tree.repairNodeForTest(node);
+                    }
+                }
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "Leaf Nodes Only", false);
+    }
+
+    @Test
+    void repairOnOnlyChildLeafsMaxParallel() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left == null && node.right == null) {
@@ -496,11 +536,11 @@ public class AvlTreeConcurrencyRotationTest {
                         }
                     }
                 }
-                , 2000000, 256, 1, "Only Child Leaf Nodes Only", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "Only Child Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnOnlyChildLeafs8Tranches() throws InterruptedException {
+    void repairOnOnlyChildLeafsParallelInMultiTranches() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left == null && node.right == null) {
@@ -509,11 +549,11 @@ public class AvlTreeConcurrencyRotationTest {
                         }
                     }
                 }
-                , 2000000, 256, 8, "Only Child Leaf Nodes Only", true);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "Only Child Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnOnlyChildLeafs1TrancheInvalidHeights() throws InterruptedException {
+    void repairOnOnlyChildLeafs1by1() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left == null && node.right == null) {
@@ -522,11 +562,11 @@ public class AvlTreeConcurrencyRotationTest {
                         }
                     }
                 }
-                , 2000000, 256, 1, "Only Child Leaf Nodes Only", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "Only Child Leaf Nodes Only", true);
     }
 
     @Test
-    void parallelRepairOnOnlyChildLeafs8TranchesInvalidHeights() throws InterruptedException {
+    void repairOnOnlyChildLeafsMaxParallelInvalidHeights() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> {
                     if (node.left == null && node.right == null) {
@@ -535,7 +575,33 @@ public class AvlTreeConcurrencyRotationTest {
                         }
                     }
                 }
-                , 2000000, 256, 8, "Only Child Leaf Nodes Only", false);
+                , NUM_OF_INSERTS, NUM_OF_THREADS, 1, "Only Child Leaf Nodes Only", false);
+    }
+
+    @Test
+    void repairOnOnlyChildLeafsParallelInMultiTranchesInvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_TRANCHES_MULTI, "Only Child Leaf Nodes Only", false);
+    }
+
+    @Test
+    void repairOnOnlyChildLeafs1by1InvalidHeights() throws InterruptedException {
+        runSystematicRepairTest(
+                (node, tree) -> {
+                    if (node.left == null && node.right == null) {
+                        if (node.parent.left() == null || node.parent.right() == null) {
+                            tree.repairNodeForTest(node);
+                        }
+                    }
+                }
+                , NUM_OF_INSERTS, NUM_OF_THREADS, NUM_OF_THREADS, "Only Child Leaf Nodes Only", false);
     }
 
     /**
