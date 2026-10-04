@@ -1067,6 +1067,230 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             }
         }
 
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceAtLockedEx(Node<K, V> parent, Node<K, V> current, String info) {
+            while (true) {
+
+                boolean currentWasLeft = false;
+                Node<K, V> parentright = parent.right;
+                Node<K, V> parentleft = parent.left;
+                if (current == parent.left) {
+                    currentWasLeft = true;
+                }
+                else if (current == parent.right) {
+                    currentWasLeft = false;
+                }
+                else {
+                    System.err.println("this can not be, because current+parent is locked");
+                }
+
+                Node<K, V> left = current.left;
+                Node<K, V> right = current.right;
+                boolean leftLocked = false;
+                boolean rightLocked = false;
+
+                if (left == null && right == null) {
+                    current.recalculateHeightLocked();
+                    return parent;
+                }
+
+                if (left != null) {
+                    left.lockWrite();
+                    leftLocked = true;
+                }
+                if (right != null) {
+                    right.lockWrite();
+                    rightLocked = true;
+                }
+
+                // After acquiring locks, check if current's references changed
+                if (current.left != left || current.right != right) {
+                    // Path changed - unlock what we locked and retry
+                    if (rightLocked) {
+                        right.unlockWrite();
+                    }
+                    if (leftLocked) {
+                        left.unlockWrite();
+                    }
+                    System.err.println("this can not be, because current is locked");
+                    continue;
+                }
+
+                int leftheight = heightOf(left);
+                int rightheight = heightOf(right);
+                int newRightHeight = rightheight;
+                int newLeftHeight = leftheight;
+
+                try {
+
+                    int oldHeight = current.height;
+                    int oldParentHeight = parent.height;
+                    current.recalculateHeightLocked();
+                    if(current.height < 2){
+                        System.err.println("left == null && right == null");
+                        //return parent;
+                    }
+
+
+                    int balance = heightOf(left) - heightOf(right);
+                    if (heightOf(left) > 1 && left != null && balance > 1) {
+                        if (info.length() > 1) {
+                            System.out.println("rebalanceLeftHeavyLocked L " + info);
+                        }
+                        //if (balance > 1 && right != null) {
+                        LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
+                        //current.recalculateHeightLocked();// überflüssig?
+                        if (((Node<K, V>) current.parent).height < current.height + 1) {
+                            //return (Node<K, V>)current.parent;
+                        }
+                        if (currentWasLeft) {
+                            if (current == parent.left) {
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if (parent.height == parent.left.height + 1) {
+                                //return null;
+                            }
+                            if (parent.height > parent.left.height + 1) {
+                                //return null;
+                            }
+                        } else {
+                            if (current == parent.right) {
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if (parent.height == parent.right.height + 1) {
+                                //return null;
+                            }
+                            if (parent.height > parent.right.height + 1) {
+                                //return null;
+                            }
+                        }
+                        //OMG left.validateNode(null,null,false);
+                        //System.err.println("this can not be, because we rotated");
+                        //rebalanceAtLocked((Node<K, V>)current.parent, current, mode, info);// warum wirkt das so gut?
+                        //if(left != null){
+                        //    rebalanceAtLocked((Node<K, V>)left.parent, left, mode, info);
+                        //}
+                        newLeftHeight = Math.max(heightOf(left.left), heightOf(left.right)) + 1;
+                        /*
+                        if(newLeftHeight == leftheight){
+                            int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                            if(newParentHeight == oldParentHeight){
+                                return null;
+                            }
+                            else{
+                                return current;//parent;//(Node<K, V>)current.parent;//
+                            }
+                        }
+                        else{
+                            return current;//parent;//(Node<K, V>)current.parent;//parent;//
+                        }
+                        //return current;//(Node<K, V>)current.parent;//parent;//null;//
+                        */
+                    }
+                    if (heightOf(right) > 1 && right != null && balance < -1) {
+                        if (info.length() > 1) {
+                            System.out.println("rebalanceLeftHeavyLocked R " + info);
+                        }
+                        //if (balance < -1 && left != null) {
+                        LocalRebalanceStatus re = rebalanceRightHeavyLocked(parent, current, right);
+                        //current.recalculateHeightLocked();// überflüssig?
+                        if (((Node<K, V>) current.parent).height < current.height + 1) {
+                            //return (Node<K, V>)current.parent;
+                        }
+                        if (currentWasLeft) {
+                            if (current == parent.left) {
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if (parent.height == parent.left.height + 1) {
+                                //return null;
+                            }
+                            if (parent.height > parent.left.height + 1) {
+                                //return null;
+                            }
+                        } else {
+                            if (current == parent.right) {
+                                System.err.println("Hey did we not rotate? this can not be");
+                            }
+                            if (parent.height == parent.right.height + 1) {
+                                //return null;
+                            }
+                            if (parent.height > parent.right.height + 1) {
+                                //return null;
+                            }
+                        }
+                        //rebalanceAtLocked((Node<K, V>)current.parent, current, mode, info);// warum wirkt das so gut?
+                        newRightHeight = Math.max(heightOf(right.left), heightOf(right.right)) + 1;
+                        /*
+                        if(newRightHeight == rightheight){
+                            int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                            if(newParentHeight == oldParentHeight){
+                                return null;
+                            }
+                            else {
+                                return current;//parent;//(Node<K, V>)current.parent;//
+                            }
+                        }
+                        else {
+                            return current;//(Node<K, V>)current.parent;//parent;//
+                        }
+                        */
+                        //return current;//(Node<K, V>)current.parent;//parent;//null;//
+                    }
+
+
+                    if(oldHeight == current.height){
+                        //return null;
+                    }
+                    //return parent;//(Node<K, V>)current.parent;//
+
+                    int balanceNew = heightOf(current.left) - heightOf(current.right);
+                    if((balanceNew < -1 && current.right != null) || (balanceNew > 1 && current.left != null)){
+                        return current;
+                    }
+
+                    if(newRightHeight != rightheight){
+                        return current;
+                    }
+                    if(newLeftHeight != leftheight){
+                        return current;
+                    }
+
+                    int parentBalance = heightOf(parent.left) - heightOf(parent.right);
+                    if(parentBalance < -1 || parentBalance > 1){
+                        return parent;
+                    }
+
+                    if(currentWasLeft){
+                        if(oldHeight != parent.left.height){
+                            return parent.left;
+                        }
+                    }
+                    else{
+                        if(oldHeight != parent.right.height){
+                            return parent.right;
+                        }
+                    }
+
+                    int newParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                    if(newParentHeight == oldParentHeight){
+                        return parent;//null;//
+                    }
+                    else {
+                        return parent;//(Node<K, V>)current.parent;//current;//
+                    }
+
+
+                }
+                finally {
+                    if (rightLocked) {
+                        right.unlockWrite();
+                    }
+                    if (leftLocked) {
+                        left.unlockWrite();
+                    }
+                }
+            }
+        }
+
         private static <K extends Comparable<K>, V> Node<K, V> rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, String info) {
             while (true) {
 
@@ -2645,6 +2869,7 @@ System.err.println("this never should be");
             if (node == null) return;
             if (node instanceof AvlTree2mfr2.Node) {
                 AvlTree2mfr2.Node n = (AvlTree2mfr2.Node) node;
+
                 // call the private static method from Node (allowed within outer class)
                 AvlTree2mfr2.Node.repairWithWriteLocks(n);
             }

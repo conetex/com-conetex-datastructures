@@ -433,6 +433,13 @@ public class AvlTreeConcurrencyRotationTest {
     }
 
     @Test
+    void tmpSuitRepair1by1() throws InterruptedException {
+        repairOnOnlyChildLeafs1by1();
+        repairOnLeafs1by1();
+        repairOnAllNodes1by1();
+    }
+
+    @Test
     void repairOnAllNodes1by1() throws InterruptedException {
         runSystematicRepairTest(
                 (node, tree) -> tree.repairNodeForTest(node)
@@ -633,7 +640,11 @@ public class AvlTreeConcurrencyRotationTest {
         for (int i = 0; i < keys.size(); i++) {
             int threadIndex = i % numThreads;
             Integer key = keys.get(i);
+            int keyint = key.intValue();
             AvlTree2mfr2.Node<Integer, String> node = findNodeByKeyInTree(tree, key);
+            if(keyint < 156364 && keyint > 156344 ){
+                System.out.println("  key " + key + " is in tranche " + threadIndex + " at " + nodeListsPerThread.get(threadIndex).size());
+            }
             if (node != null) {
                 nodeListsPerThread.get(threadIndex).add(node);
             } else {
@@ -676,6 +687,7 @@ public class AvlTreeConcurrencyRotationTest {
         System.out.println("\nPhase 2 (Launching " + numThreads + " threads for concurrent repairs) + Phase 3 (Validating BST properties) + Phase 4 (Counting AVL balance errors) in " + trancheCount + " TRANCHES:");
 
 
+        //for (int trancheIndex = trancheCount - 1; trancheIndex > -1; trancheIndex--) {
         for (int trancheIndex = 0; trancheIndex < trancheCount; trancheIndex++) {
 
             // Reset rotation counters once before tranches (cumulative rotation counts)
@@ -690,6 +702,7 @@ public class AvlTreeConcurrencyRotationTest {
             ExecutorService trancheExecutor = Executors.newFixedThreadPool(Math.max(1, end - start));
             List<java.util.concurrent.Future<?>> trancheFutures = new ArrayList<>();
 
+            //for (int t = end - 1; t >= start; t--) {
             for (int t = start; t < end; t++) {
                 final int threadId = t;
                 final List<AvlTree2mfr2.Node<Integer, String>> nodesToRepair = nodeListsPerThread.get(t);
@@ -729,7 +742,7 @@ public class AvlTreeConcurrencyRotationTest {
             balanceAfterCount = balanceAfter.get();
             System.out.print("  Tranche " + trancheIndex + " (threads " + start + ".." + (end - 1) + "): ");
             System.out.print("BST properties validated.");
-            System.out.println("  after tranche " + trancheIndex + ": Balance errors found: " + balanceAfterCount);
+            System.out.println(" after tranche " + trancheIndex + ": Balance errors found: " + balanceAfterCount);
             if (balanceErrorCountBeforeInt < balanceAfterCount && balanceErrorCountBeforeInt >= 0) {
                 System.err.println("  after tranche " + trancheIndex + ": Balance errors found: " + balanceAfterCount + ". that is more than before " + balanceErrorCountBeforeInt);
             }
@@ -742,6 +755,9 @@ public class AvlTreeConcurrencyRotationTest {
 
             iterationStats.add(new IterationStats(trancheIndex, rotL, rotR, rotLR, rotRL, balanceAfterCount));
         }
+
+        // just for debugging
+        countBalanceErrors(tree);
 
         // Print unified statistics table (includes Delta column)
         printStatisticsTable(iterationStats);
@@ -953,4 +969,82 @@ public class AvlTreeConcurrencyRotationTest {
 
         return null; // Key not found
     }
+
+    /*
+key	tranche	at
+156346	1	5000
+156361	9	7256
+156363	10	7084
+156362	13	1505
+156360	22	1998
+156350	23	7806
+156345	26	3880
+156349	28	6683
+156354	29	6531
+156347	54	3304
+156351	133	4323
+156355	143	5615
+156359	147	2555
+156358	152	6110
+156356	171	1751
+156352	179	1779
+156357	189	3458
+156353	197	7378
+156348	230	6840
+
+    *
+     */
+    @Test
+    void smallExample() throws InterruptedException, NoSuchFieldException, IllegalAccessException {
+
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
+        rootField.setAccessible(true);
+        AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
+        rootroot.right                                        = new AvlTree2mfr2.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree2mfr2.Node<Integer, String> n99 = rootroot.right                                       ;
+        rootroot.right.right                                  = new AvlTree2mfr2.MapNode<>(rootroot.right                                , null, 62, "62", null, 7); AvlTree2mfr2.Node<Integer, String> n4  = rootroot.right.right                                 ;
+        rootroot.right.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 56, "56", null, 6); AvlTree2mfr2.Node<Integer, String> n15 = rootroot.right.right.left                            ;
+        rootroot.right.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 5); AvlTree2mfr2.Node<Integer, String> n16 = rootroot.right.right.left.left                       ;
+        rootroot.right.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 47, "47", null, 4); AvlTree2mfr2.Node<Integer, String> n10 = rootroot.right.right.left.left.left                  ;
+        rootroot.right.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 45, "45", null, 2); AvlTree2mfr2.Node<Integer, String> n7  = rootroot.right.right.left.left.left.left             ;
+        rootroot.right.right.left.left.left.left.right        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 1); AvlTree2mfr2.Node<Integer, String> n1  = rootroot.right.right.left.left.left.left.right       ;
+        rootroot.right.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 51, "51", null, 3); AvlTree2mfr2.Node<Integer, String> n11 = rootroot.right.right.left.left.left.right            ;
+        rootroot.right.right.left.left.left.right.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right     , null, 49, "49", null, 2); AvlTree2mfr2.Node<Integer, String> n8  = rootroot.right.right.left.left.left.right.left       ;
+        rootroot.right.right.left.left.left.right.left.left   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 48, "48", null, 1); AvlTree2mfr2.Node<Integer, String> n19 = rootroot.right.right.left.left.left.right.left.left  ;
+        rootroot.right.right.left.left.left.right.left.right  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 50, "50", null, 1); AvlTree2mfr2.Node<Integer, String> n6  = rootroot.right.right.left.left.left.right.left.right ;
+        rootroot.right.right.left.left.right                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 55, "55", null, 3); AvlTree2mfr2.Node<Integer, String> n12 = rootroot.right.right.left.left.right                 ;
+        rootroot.right.right.left.left.right.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right          , null, 54, "54", null, 2); AvlTree2mfr2.Node<Integer, String> n9  = rootroot.right.right.left.left.right.left            ;
+        rootroot.right.right.left.left.right.left.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right.left     , null, 53, "53", null, 1); AvlTree2mfr2.Node<Integer, String> n18 = rootroot.right.right.left.left.right.left.left       ;
+        rootroot.right.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 60, "60", null, 4); AvlTree2mfr2.Node<Integer, String> n5  = rootroot.right.right.left.right                      ;
+        rootroot.right.right.left.right.left                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 59, "59", null, 3); AvlTree2mfr2.Node<Integer, String> n13 = rootroot.right.right.left.right.left                 ;
+        rootroot.right.right.left.right.left.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left          , null, 57, "57", null, 2); AvlTree2mfr2.Node<Integer, String> n17 = rootroot.right.right.left.right.left.left            ;
+        rootroot.right.right.left.right.left.left.right       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left.left     , null, 58, "58", null, 1); AvlTree2mfr2.Node<Integer, String> n14 = rootroot.right.right.left.right.left.left.right      ;
+        rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
+        rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
+
+        map.repairNodeForTest(n1);
+        map.repairNodeForTest(n2);
+        map.repairNodeForTest(n3);
+        map.repairNodeForTest(n4);
+        map.repairNodeForTest(n5);
+        map.repairNodeForTest(n6);
+        map.repairNodeForTest(n7);
+        map.repairNodeForTest(n8);
+        map.repairNodeForTest(n9);
+
+        map.repairNodeForTest(n10);
+        map.repairNodeForTest(n11);
+        map.repairNodeForTest(n12);
+        map.repairNodeForTest(n13);
+        map.repairNodeForTest(n14);
+        map.repairNodeForTest(n15);
+        map.repairNodeForTest(n16);
+        map.repairNodeForTest(n17);
+        map.repairNodeForTest(n18);
+        map.repairNodeForTest(n19);
+
+        System.out.println("so whats now");
+
+    }
+
 }
