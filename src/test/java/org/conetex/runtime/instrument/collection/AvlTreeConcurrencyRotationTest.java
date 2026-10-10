@@ -1023,39 +1023,71 @@ key	tranche	at
         rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
         rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
 
-
-        String expectedVisualizationOfInitialState =
+        String expectedCompactVisualizationOfInitialState =
                 """
-                  44_________________________________________________
-                 /                                                   \\
-                                                      ________________62
-                                                     /                  \\
-                                            _______56________            63
-                                           /                 \\          /  \\
-                              ___________52_____              60 
-                             /                  \\            /  \\
-                        ___47_______             55      __59    61
-                       /            \\           /  \\    /    \\  /  \\
-                     45            __51       54      57
-                    /  \\          /    \\     /       /  \\
-                        46      49         53            58
-                       /  \\    /  \\       /  \\          /  \\
-                             48    50
-                            /  \\  /  \\
-                """
+                44__________________________________
+                /                                   \\
+                                          __________62
+                                         /            \\
+                                  ______56______      63
+                                 /              \\     /\\
+                        ________52____          60
+                       /              \\        /  \\
+                    __47______        55    __59  61
+                   /          \\      / \\   /   \\  /\\
+                  45        __51    54    57
+                  / \\      /   \\   / \\    / \\
+                    46    49      53        58
+                    /\\   /  \\     /\\        /\\
+                        48  50
+                        /\\  /\\"""
                 ;
 
-        String visualizationOfInitialState = printNodes(rootroot.right);
+        String expectedNormalVisualizationOfInitialState =
+                """
+                 44____________________________________________________
+                /                                                      \\
+                                                       ________________62_
+                                                      /                   \\
+                                           __________56__________         63
+                                          /                      \\       /  \\
+                            _____________52_______              _60_
+                           /                      \\            /    \\
+                      ____47__________           _55      ____59    61
+                     /                \\         /   \\    /      \\  /  \\
+                    45_           ____51      _54       57_
+                   /   \\         /      \\    /   \\     /   \\
+                       46      _49_         53             58
+                      /  \\    /    \\       /  \\           /  \\
+                             48    50
+                            /  \\  /  \\"""
+                ;
 
-        System.out.println("initial expected:\n" + expectedVisualizationOfInitialState);
-        System.out.println("initial actual:\n" + printNodes(rootroot.right));
+        String compactNullNodeRepresentation = "";
+        String compactHiddenSubtreeRepresentation = "A";
 
-        assertEquals(expectedVisualizationOfInitialState, visualizationOfInitialState);
+        String normalNullNodeRepresentation = " ";
+        String normalHiddenSubtreeRepresentation = "...";
+
+        String compactVisualizationOfInitialState = printNodes(rootroot.right, 9, compactNullNodeRepresentation, compactHiddenSubtreeRepresentation);
+        assertEquals(expectedCompactVisualizationOfInitialState, compactVisualizationOfInitialState);
+
+        String normalVisualizationOfInitialState = printNodes(rootroot.right, 9, normalNullNodeRepresentation, normalHiddenSubtreeRepresentation);
+        assertEquals(expectedNormalVisualizationOfInitialState, normalVisualizationOfInitialState);
+
+        String nullNodeRepresentationToUse = "";
+        String hiddenSubtreeRepresentationToUse = "...";
+
+        System.out.println("initial:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
+
         map.repairNodeForTest(n1);
-        System.out.println("after repair n1:\n" + printNodes(rootroot.right));
+        System.out.println("after repair n1:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
         map.repairNodeForTest(n2);
+        System.out.println("after repair n2:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
         map.repairNodeForTest(n3);
+        System.out.println("after repair n3:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
         map.repairNodeForTest(n4);
+        System.out.println("after repair n4:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
         map.repairNodeForTest(n5);
         map.repairNodeForTest(n6);
         map.repairNodeForTest(n7);
@@ -1085,19 +1117,19 @@ key	tranche	at
      * Las líneas de subrayados (_) indican la amplitud de cada nodo.
      * Shows complete AVL subtrees up to maxDepth, with deeper nodes shown as "...".
      */
-    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth) {
+    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth, String leafRepresentation , String hiddenSubTreeRepresentation) {
         if (root == null) {
             return "";
         }
 
         int rootHeight = root.height();
-        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, rootHeight, rootHeight, maxDepth);
+        NodeLayout leaf = new NodeLayout(leafRepresentation);
+        NodeLayout invisibleSubtree = new NodeLayout(hiddenSubTreeRepresentation);
+        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, 1, maxDepth, leaf, invisibleSubtree);
         return layout.toString();
     }
 
-    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root) {
-        return printNodes(root, 10);
-    }
+
 
     /**
      * Internal class to hold layout information for a subtree.
@@ -1124,6 +1156,15 @@ key	tranche	at
             maxLineIdx = Math.max(maxLineIdx, idx);
         }
 
+        NodeLayout(String content) {
+            this.width = content.length();
+            this.keyCol = 0;
+            this.keyLen = content.length();
+            this.lines = new TreeMap<>();
+            lines.put(0, content);
+            maxLineIdx = 0;
+        }
+
         String getLine(int idx) {
             return lines.getOrDefault(idx, "");
         }
@@ -1143,17 +1184,29 @@ key	tranche	at
 
     private static <K extends Comparable<K>, V> NodeLayout layoutNode(
             AvlTree2mfr2.Node<K, V> node,
-            int nodeHeight,
-            int rootHeight,
-            int maxDepth) {
+            int currentDepth,
+            int maxDepth,
+            NodeLayout leaf,
+            NodeLayout invisibleSubTree
 
-        int depth = rootHeight - nodeHeight;
+            ) {
+
+
+        if (node == null) {
+            //NodeLayout layout = new NodeLayout(1, 0, 1);
+            //layout.setLine(0, " ");  // Use relative index 0, not absolute
+            //return new NodeLayout("");
+            return leaf;
+        }
+        int nodeHeight = node.height();
+        //int depth = rootHeight - nodeHeight;
 
         // If we're at max depth, show placeholder
-        if (depth >= maxDepth) {
+        if (currentDepth >= maxDepth) {
             NodeLayout layout = new NodeLayout(3, 0, 3);
             layout.setLine(0, "...");  // Use relative index 0, not absolute
-            return layout;
+            //return layout;
+            return invisibleSubTree;
         }
 
         // Line indices are RELATIVE to this node (0 = key line)
@@ -1167,12 +1220,16 @@ key	tranche	at
         NodeLayout leftLayout = null;
         NodeLayout rightLayout = null;
 
-        if (leftChild != null) {
-            leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, leftChild.height(), rootHeight, maxDepth);
-        }
-        if (rightChild != null) {
-            rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, rightChild.height(), rootHeight, maxDepth);
-        }
+        //if (leftChild != null) {
+            leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, currentDepth + 1, maxDepth,
+                     leaf,
+                     invisibleSubTree);
+        //}
+        //if (rightChild != null) {
+            rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, currentDepth + 1, maxDepth,
+                     leaf,
+                     invisibleSubTree);
+        //}
 
         String keyStr = String.valueOf(node.key());
         int keyLen = keyStr.length();
@@ -1201,34 +1258,34 @@ key	tranche	at
           }
           String keyLine = keyLineBuilder.toString();
 
-          // Build connection line with smart positioning using REAL coordinates
-          // "/" should be over the LAST character of left child's key
-          // "\" should be over the FIRST character of right child's key
-          StringBuilder connBuilder = new StringBuilder();
-          
-          // Draw "/" for left child - positioned over the last char of left child's key
-          int slashPos;
-          if (leftLayout != null) {
-              // Position "/" over the last character of the left child's key
-              slashPos = leftLayout.keyCol + leftLayout.keyLen - 1;
-          } else {
-              // No left child - use virtual center for positioning
-              slashPos = Math.max(0, virtualLeftWidth / 2);
-          }
-          while (connBuilder.length() < slashPos) {
-              connBuilder.append(" ");
-          }
-          connBuilder.append("/");
+           // Build connection line with smart positioning using REAL coordinates
+           // "/" should be over last character of left child's key
+           // "\" should be over first character of right child's key
+           StringBuilder connBuilder = new StringBuilder();
+           
+           // Draw "/" for left child - positioned over the left child's key  
+           int slashPos;
+           if (leftLayout != null && leftLayout.keyLen > 0 ) {
+               // Position "/" over last char of the left child's key
+               slashPos = leftLayout.keyCol + leftLayout.keyLen - 1;
+           } else {
+               // No left child - position "/" over center of virtual child (virtual width = 1)
+               slashPos = leftLayout.keyCol + leftLayout.keyLen;
+           }
+           while (connBuilder.length() < slashPos) {
+               connBuilder.append(" ");
+           }
+           connBuilder.append("/");
 
-          // Draw "\" for right child - positioned over the first char of right child's key
-          int backslashPos;
-          if (rightLayout != null) {
-              // Position "\" over the first character of the right child's key
-              backslashPos = leftWidth + keyLen + rightLayout.keyCol;
-          } else {
-              // No right child - use virtual center for positioning
-              backslashPos = leftWidth + keyLen + Math.max(0, (virtualRightWidth / 2));
-          }
+           // Draw "\" for right child - positioned over the right child's key
+           int backslashPos;
+           if (rightLayout != null && rightLayout.keyLen > 0 ) {
+               // Position "\" over position 0 of the right child's key
+               backslashPos = leftWidth + keyLen + rightLayout.keyCol;
+           } else {
+               // No right child - position "\" over center of virtual child (virtual width = 1)
+               backslashPos = leftWidth + keyLen + rightLayout.keyCol - 1;
+           }
           while (connBuilder.length() < backslashPos) {
               connBuilder.append(" ");
           }
@@ -1241,31 +1298,31 @@ key	tranche	at
              connLine += " ";
          }
          
-         // Clean up underscores: replace those left of "/" and right of "\" with spaces
-          char[] keyChars = keyLine.toCharArray();
-          int slashIdx = connLine.indexOf('/');
-          int backslashIdx = connLine.lastIndexOf('\\');
-          
+          // Clean up underscores: replace underscore DIRECTLY UNDER "/" and "\" with spaces
+           char[] keyChars = keyLine.toCharArray();
+           int slashIdx = connLine.indexOf('/');
+           int backslashIdx = connLine.lastIndexOf('\\');
+
           // Replace underscores left of slash with spaces
           if (slashIdx >= 0) {
               for (int i = 0; i <= slashIdx && i < keyChars.length; i++) {
                   if (keyChars[i] == '_') {
                       keyChars[i] = ' ';
                   }
-              }
-          }
-          
+                   }
+               }
+
           // Replace underscores right of backslash with spaces
           if (backslashIdx >= 0) {
               for (int i = backslashIdx; i < keyChars.length; i++) {
                   if (keyChars[i] == '_') {
                       keyChars[i] = ' ';
-                  }
-              }
+                   }
+               }
           }
-          
+
           keyLine = new String(keyChars);
-         
+
          layout.setLine(keyLineIdx, keyLine);
          layout.setLine(connLineIdx, connLine);
 
