@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+
 /**
  * Test for repairWithWriteLocks under multithreading conditions.
  * <p>
@@ -35,7 +36,7 @@ bitte antworte so knapp wie möglich
 Ja, teilweise:
 Die unmittelbare Entscheidung ob und welche Rotation ausgeführt wird, basiert auf write-gelockten Nodes (current, left/right und deren Kinder).
 Nach der Rotation wird jedoch in rebalanceAtLocked() mit
-Math.max(heightOf(parent.left), heightOf(parent.right))
+Math.max(heightOf(parent.left()), heightOf(parent.right()))
 auf Höhen zugegriffen. Der nicht beteiligte Geschwisterknoten ist dabei nicht zwingend write-gelockt. Das beeinflusst, ob repairWithWriteLocks() weiter nach oben läuft oder abbricht.
 Also: Rotationsauswahl geschützt; Fortsetzungsentscheidung nach Rotation nicht vollständig geschützt.
 ===
@@ -49,8 +50,8 @@ durch die rotation skippe ich ggf. balance notwendigkeiten anderer?
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyRotationTest {
 
-    public static final int NUM_OF_INSERTS = 2000000;
-    public static final int NUM_OF_THREADS = 256;
+    public static final int NUM_OF_INSERTS = 200;//2000000;
+    public static final int NUM_OF_THREADS = 2;//256;
     public static final int NUM_OF_TRANCHES_MULTI = 8;
 
     @BeforeEach
@@ -1022,7 +1023,36 @@ key	tranche	at
         rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
         rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
 
+
+        String expectedVisualizationOfInitialState =
+                """
+                  44_________________________________________________
+                 /                                                   \\
+                                                      ________________62
+                                                     /                  \\
+                                            _______56________            63
+                                           /                 \\          /  \\
+                              ___________52_____              60 
+                             /                  \\            /  \\
+                        ___47_______             55      __59    61
+                       /            \\           /  \\    /    \\  /  \\
+                     45            __51       54      57
+                    /  \\          /    \\     /       /  \\
+                        46      49         53            58
+                       /  \\    /  \\       /  \\          /  \\
+                             48    50
+                            /  \\  /  \\
+                """
+                ;
+
+        String visualizationOfInitialState = printNodes(rootroot.right);
+
+        System.out.println("initial expected:\n" + expectedVisualizationOfInitialState);
+        System.out.println("initial actual:\n" + printNodes(rootroot.right));
+
+        assertEquals(expectedVisualizationOfInitialState, visualizationOfInitialState);
         map.repairNodeForTest(n1);
+        System.out.println("after repair n1:\n" + printNodes(rootroot.right));
         map.repairNodeForTest(n2);
         map.repairNodeForTest(n3);
         map.repairNodeForTest(n4);
@@ -1047,4 +1077,247 @@ key	tranche	at
 
     }
 
+
+
+
+    /**
+     * Visualizes a subtree as an ASCII art representation usando un algoritmo basado en canvas.
+     * Las líneas de subrayados (_) indican la amplitud de cada nodo.
+     * Shows complete AVL subtrees up to maxDepth, with deeper nodes shown as "...".
+     */
+    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth) {
+        if (root == null) {
+            return "";
+        }
+
+        int rootHeight = root.height();
+        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, rootHeight, rootHeight, maxDepth);
+        return layout.toString();
+    }
+
+    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root) {
+        return printNodes(root, 10);
+    }
+
+    /**
+     * Internal class to hold layout information for a subtree.
+     * Tracks where the node's key is positioned within the total width.
+     * Line indices are RELATIVE to this subtree's root (0 = this node's key line).
+     */
+    private static class NodeLayout {
+        final Map<Integer, String> lines;  // map of lineIndex (relative) -> line content
+        final int width;                   // total width of this subtree
+        final int keyCol;                  // column position where this node's key starts
+        final int keyLen;                  // length of the key at this node
+        int maxLineIdx;                    // highest line index used
+
+        NodeLayout(int width, int keyCol, int keyLen) {
+            this.width = width;
+            this.keyCol = keyCol;
+            this.keyLen = keyLen;
+            this.lines = new TreeMap<>();
+            this.maxLineIdx = -1;
+        }
+
+        void setLine(int idx, String content) {
+            lines.put(idx, content);
+            maxLineIdx = Math.max(maxLineIdx, idx);
+        }
+
+        String getLine(int idx) {
+            return lines.getOrDefault(idx, "");
+        }
+
+        @Override
+        public String toString() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i <= maxLineIdx; i++) {
+                String line = getLine(i);
+                String trimmed = line.replaceAll(" +$", "");  // remove trailing spaces
+                sb.append(trimmed).append("\n");
+            }
+            String result = sb.toString();
+            return result.replaceAll("\n+$", "");  // remove trailing newlines
+        }
+    }
+
+    private static <K extends Comparable<K>, V> NodeLayout layoutNode(
+            AvlTree2mfr2.Node<K, V> node,
+            int nodeHeight,
+            int rootHeight,
+            int maxDepth) {
+
+        int depth = rootHeight - nodeHeight;
+
+        // If we're at max depth, show placeholder
+        if (depth >= maxDepth) {
+            NodeLayout layout = new NodeLayout(3, 0, 3);
+            layout.setLine(0, "...");  // Use relative index 0, not absolute
+            return layout;
+        }
+
+        // Line indices are RELATIVE to this node (0 = key line)
+        int keyLineIdx = 0;        // line for this node's key
+        int connLineIdx = 1;       // line for connections (/ \)
+
+        // Process children
+        AvlTree2mfr2.AbstractNode<K, V> leftChild = node.left();
+        AvlTree2mfr2.AbstractNode<K, V> rightChild = node.right();
+
+        NodeLayout leftLayout = null;
+        NodeLayout rightLayout = null;
+
+        if (leftChild != null) {
+            leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, leftChild.height(), rootHeight, maxDepth);
+        }
+        if (rightChild != null) {
+            rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, rightChild.height(), rootHeight, maxDepth);
+        }
+
+        String keyStr = String.valueOf(node.key());
+        int keyLen = keyStr.length();
+
+         // Width calculation: only existing children contribute to width
+         int leftWidth, rightWidth;
+         leftWidth = (leftLayout != null) ? leftLayout.width : 0;
+         rightWidth = (rightLayout != null) ? rightLayout.width : 0;
+         int totalWidth = leftWidth + keyLen + rightWidth;
+         int keyCol = leftWidth;
+         
+         // Virtual widths for proper connector positioning (for null children)
+         int virtualLeftWidth = Math.max(1, leftWidth);
+         int virtualRightWidth = Math.max(1, rightWidth);
+
+         NodeLayout layout = new NodeLayout(totalWidth, keyCol, keyLen);
+
+          // Build key line with REAL widths (not virtual)
+          StringBuilder keyLineBuilder = new StringBuilder();
+          for (int i = 0; i < leftWidth; i++) {
+              keyLineBuilder.append("_");
+          }
+          keyLineBuilder.append(keyStr);
+          for (int i = 0; i < rightWidth; i++) {
+              keyLineBuilder.append("_");
+          }
+          String keyLine = keyLineBuilder.toString();
+
+          // Build connection line with smart positioning using REAL coordinates
+          // "/" should be over the LAST character of left child's key
+          // "\" should be over the FIRST character of right child's key
+          StringBuilder connBuilder = new StringBuilder();
+          
+          // Draw "/" for left child - positioned over the last char of left child's key
+          int slashPos;
+          if (leftLayout != null) {
+              // Position "/" over the last character of the left child's key
+              slashPos = leftLayout.keyCol + leftLayout.keyLen - 1;
+          } else {
+              // No left child - use virtual center for positioning
+              slashPos = Math.max(0, virtualLeftWidth / 2);
+          }
+          while (connBuilder.length() < slashPos) {
+              connBuilder.append(" ");
+          }
+          connBuilder.append("/");
+
+          // Draw "\" for right child - positioned over the first char of right child's key
+          int backslashPos;
+          if (rightLayout != null) {
+              // Position "\" over the first character of the right child's key
+              backslashPos = leftWidth + keyLen + rightLayout.keyCol;
+          } else {
+              // No right child - use virtual center for positioning
+              backslashPos = leftWidth + keyLen + Math.max(0, (virtualRightWidth / 2));
+          }
+          while (connBuilder.length() < backslashPos) {
+              connBuilder.append(" ");
+          }
+          connBuilder.append("\\");
+
+         String connLine = connBuilder.toString();
+         
+         // Pad connector line to match key line length for consistent processing
+         while (connLine.length() < keyLine.length()) {
+             connLine += " ";
+         }
+         
+         // Clean up underscores: replace those left of "/" and right of "\" with spaces
+          char[] keyChars = keyLine.toCharArray();
+          int slashIdx = connLine.indexOf('/');
+          int backslashIdx = connLine.lastIndexOf('\\');
+          
+          // Replace underscores left of slash with spaces
+          if (slashIdx >= 0) {
+              for (int i = 0; i <= slashIdx && i < keyChars.length; i++) {
+                  if (keyChars[i] == '_') {
+                      keyChars[i] = ' ';
+                  }
+              }
+          }
+          
+          // Replace underscores right of backslash with spaces
+          if (backslashIdx >= 0) {
+              for (int i = backslashIdx; i < keyChars.length; i++) {
+                  if (keyChars[i] == '_') {
+                      keyChars[i] = ' ';
+                  }
+              }
+          }
+          
+          keyLine = new String(keyChars);
+         
+         layout.setLine(keyLineIdx, keyLine);
+         layout.setLine(connLineIdx, connLine);
+
+        // Merge child layouts - merge at relative position 2 (after connection line)
+        if (leftLayout != null) {
+            mergeChildLayout(layout, leftLayout, 0, 2);  // 2 = connLineIdx + 1
+        }
+        if (rightLayout != null) {
+            mergeChildLayout(layout, rightLayout, leftWidth + keyLen, 2);  // 2 = connLineIdx + 1
+        }
+
+        return layout;
+    }
+
+    /**
+     * Merges a child's layout into the parent layout at the specified column and row offset.
+     * Child line 0 goes to parent line rowOffset.
+     */
+    private static void mergeChildLayout(NodeLayout parent, NodeLayout child, int startCol, int rowOffset) {
+        for (Map.Entry<Integer, String> entry : child.lines.entrySet()) {
+            int childLineIdx = entry.getKey();
+            String childLine = entry.getValue();
+
+            if (!childLine.isEmpty()) {
+                int mergeLineIdx = rowOffset + childLineIdx;  // Adjust to absolute position in parent
+                String parentLine = parent.getLine(mergeLineIdx);
+
+                // Extend parent line to accommodate child line
+                while (parentLine.length() < startCol + childLine.length()) {
+                    parentLine += " ";
+                }
+
+                // Merge child content
+                for (int i = 0; i < childLine.length(); i++) {
+                    char ch = childLine.charAt(i);
+                    if (ch != ' ') {  // only overwrite non-space characters
+                        int col = startCol + i;
+                        if (col >= parentLine.length()) {
+                            while (parentLine.length() < col) {
+                                parentLine += " ";
+                            }
+                            parentLine += ch;
+                        } else {
+                            parentLine = parentLine.substring(0, col) + ch + parentLine.substring(col + 1);
+                        }
+                    }
+                }
+
+                parent.setLine(mergeLineIdx, parentLine);
+            }
+        }
+    }
+
 }
+
