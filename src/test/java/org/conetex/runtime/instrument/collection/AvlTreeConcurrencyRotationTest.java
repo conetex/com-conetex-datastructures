@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
 import static org.junit.jupiter.api.Assertions.*;
 
 
@@ -50,8 +51,8 @@ durch die rotation skippe ich ggf. balance notwendigkeiten anderer?
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyRotationTest {
 
-    public static final int NUM_OF_INSERTS = 200;//2000000;
-    public static final int NUM_OF_THREADS = 2;//256;
+    public static final int NUM_OF_INSERTS = 2000000;
+    public static final int NUM_OF_THREADS = 256;
     public static final int NUM_OF_TRANCHES_MULTI = 8;
 
     @BeforeEach
@@ -998,383 +999,155 @@ key	tranche	at
     @Test
     void smallExample() throws InterruptedException, NoSuchFieldException, IllegalAccessException {
 
-        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-        Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
-        rootField.setAccessible(true);
-        AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
-        rootroot.right                                        = new AvlTree2mfr2.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree2mfr2.Node<Integer, String> n99 = rootroot.right                                       ;
-        rootroot.right.right                                  = new AvlTree2mfr2.MapNode<>(rootroot.right                                , null, 62, "62", null, 7); AvlTree2mfr2.Node<Integer, String> n4  = rootroot.right.right                                 ;
-        rootroot.right.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 56, "56", null, 6); AvlTree2mfr2.Node<Integer, String> n15 = rootroot.right.right.left                            ;
-        rootroot.right.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 5); AvlTree2mfr2.Node<Integer, String> n16 = rootroot.right.right.left.left                       ;
-        rootroot.right.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 47, "47", null, 4); AvlTree2mfr2.Node<Integer, String> n10 = rootroot.right.right.left.left.left                  ;
-        rootroot.right.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 45, "45", null, 2); AvlTree2mfr2.Node<Integer, String> n7  = rootroot.right.right.left.left.left.left             ;
-        rootroot.right.right.left.left.left.left.right        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 1); AvlTree2mfr2.Node<Integer, String> n1  = rootroot.right.right.left.left.left.left.right       ;
-        rootroot.right.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 51, "51", null, 3); AvlTree2mfr2.Node<Integer, String> n11 = rootroot.right.right.left.left.left.right            ;
-        rootroot.right.right.left.left.left.right.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right     , null, 49, "49", null, 2); AvlTree2mfr2.Node<Integer, String> n8  = rootroot.right.right.left.left.left.right.left       ;
-        rootroot.right.right.left.left.left.right.left.left   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 48, "48", null, 1); AvlTree2mfr2.Node<Integer, String> n19 = rootroot.right.right.left.left.left.right.left.left  ;
-        rootroot.right.right.left.left.left.right.left.right  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 50, "50", null, 1); AvlTree2mfr2.Node<Integer, String> n6  = rootroot.right.right.left.left.left.right.left.right ;
-        rootroot.right.right.left.left.right                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 55, "55", null, 3); AvlTree2mfr2.Node<Integer, String> n12 = rootroot.right.right.left.left.right                 ;
-        rootroot.right.right.left.left.right.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right          , null, 54, "54", null, 2); AvlTree2mfr2.Node<Integer, String> n9  = rootroot.right.right.left.left.right.left            ;
-        rootroot.right.right.left.left.right.left.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right.left     , null, 53, "53", null, 1); AvlTree2mfr2.Node<Integer, String> n18 = rootroot.right.right.left.left.right.left.left       ;
-        rootroot.right.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 60, "60", null, 4); AvlTree2mfr2.Node<Integer, String> n5  = rootroot.right.right.left.right                      ;
-        rootroot.right.right.left.right.left                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 59, "59", null, 3); AvlTree2mfr2.Node<Integer, String> n13 = rootroot.right.right.left.right.left                 ;
-        rootroot.right.right.left.right.left.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left          , null, 57, "57", null, 2); AvlTree2mfr2.Node<Integer, String> n17 = rootroot.right.right.left.right.left.left            ;
-        rootroot.right.right.left.right.left.left.right       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left.left     , null, 58, "58", null, 1); AvlTree2mfr2.Node<Integer, String> n14 = rootroot.right.right.left.right.left.left.right      ;
-        rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
-        rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
+        // Get reference to DEBUG_ROTATE field and save original value
+        Field debugField = AvlTree2mfr2.Node.class.getDeclaredField("DEBUG_ROTATE");
+        debugField.setAccessible(true);
+        boolean originalDebug = debugField.getBoolean(null);
+        
+        try {
+            // Enable debug mode for this test
+            debugField.setBoolean(null, true);
 
-        String expectedCompactVisualizationOfInitialState =
-                """
-                44__________________________________
-                /                                   \\
-                                          __________62
-                                         /            \\
-                                  ______56______      63
-                                 /              \\     /\\
-                        ________52____          60
-                       /              \\        /  \\
-                    __47______        55    __59  61
-                   /          \\      / \\   /   \\  /\\
-                  45        __51    54    57
-                  / \\      /   \\   / \\    / \\
-                    46    49      53        58
-                    /\\   /  \\     /\\        /\\
-                        48  50
-                        /\\  /\\"""
-                ;
+            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+            Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
+            rootField.setAccessible(true);
+            AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
+            rootroot.right                                        = new AvlTree2mfr2.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree2mfr2.Node<Integer, String> n99 = rootroot.right                                       ;
+            rootroot.right.right                                  = new AvlTree2mfr2.MapNode<>(rootroot.right                                , null, 62, "62", null, 7); AvlTree2mfr2.Node<Integer, String> n4  = rootroot.right.right                                 ;
+            rootroot.right.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 56, "56", null, 6); AvlTree2mfr2.Node<Integer, String> n15 = rootroot.right.right.left                            ;
+            rootroot.right.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 5); AvlTree2mfr2.Node<Integer, String> n16 = rootroot.right.right.left.left                       ;
+            rootroot.right.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 47, "47", null, 4); AvlTree2mfr2.Node<Integer, String> n10 = rootroot.right.right.left.left.left                  ;
+            rootroot.right.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 45, "45", null, 2); AvlTree2mfr2.Node<Integer, String> n7  = rootroot.right.right.left.left.left.left             ;
+            rootroot.right.right.left.left.left.left.right        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 1); AvlTree2mfr2.Node<Integer, String> n1  = rootroot.right.right.left.left.left.left.right       ;
+            rootroot.right.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 51, "51", null, 3); AvlTree2mfr2.Node<Integer, String> n11 = rootroot.right.right.left.left.left.right            ;
+            rootroot.right.right.left.left.left.right.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right     , null, 49, "49", null, 2); AvlTree2mfr2.Node<Integer, String> n8  = rootroot.right.right.left.left.left.right.left       ;
+            rootroot.right.right.left.left.left.right.left.left   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 48, "48", null, 1); AvlTree2mfr2.Node<Integer, String> n19 = rootroot.right.right.left.left.left.right.left.left  ;
+            rootroot.right.right.left.left.left.right.left.right  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 50, "50", null, 1); AvlTree2mfr2.Node<Integer, String> n6  = rootroot.right.right.left.left.left.right.left.right ;
+            rootroot.right.right.left.left.right                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 55, "55", null, 3); AvlTree2mfr2.Node<Integer, String> n12 = rootroot.right.right.left.left.right                 ;
+            rootroot.right.right.left.left.right.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right          , null, 54, "54", null, 2); AvlTree2mfr2.Node<Integer, String> n9  = rootroot.right.right.left.left.right.left            ;
+            rootroot.right.right.left.left.right.left.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right.left     , null, 53, "53", null, 1); AvlTree2mfr2.Node<Integer, String> n18 = rootroot.right.right.left.left.right.left.left       ;
+            rootroot.right.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 60, "60", null, 4); AvlTree2mfr2.Node<Integer, String> n5  = rootroot.right.right.left.right                      ;
+            rootroot.right.right.left.right.left                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 59, "59", null, 3); AvlTree2mfr2.Node<Integer, String> n13 = rootroot.right.right.left.right.left                 ;
+            rootroot.right.right.left.right.left.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left          , null, 57, "57", null, 2); AvlTree2mfr2.Node<Integer, String> n17 = rootroot.right.right.left.right.left.left            ;
+            rootroot.right.right.left.right.left.left.right       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left.left     , null, 58, "58", null, 1); AvlTree2mfr2.Node<Integer, String> n14 = rootroot.right.right.left.right.left.left.right      ;
+            rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
+            rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
 
-        String expectedNormalVisualizationOfInitialState =
-                """
-                 44____________________________________________________
-                /                                                      \\
-                                                       ________________62_
-                                                      /                   \\
-                                           __________56__________         63
-                                          /                      \\       /  \\
-                            _____________52_______              _60_
-                           /                      \\            /    \\
-                      ____47__________           _55      ____59    61
-                     /                \\         /   \\    /      \\  /  \\
-                    45_           ____51      _54       57_
-                   /   \\         /      \\    /   \\     /   \\
-                       46      _49_         53             58
-                      /  \\    /    \\       /  \\           /  \\
-                             48    50
-                            /  \\  /  \\"""
-                ;
+            String expectedCompactVisualizationOfInitialState =
+                    """
+                    44__________________________________
+                    /                                   \\
+                                              __________62
+                                             /            \\
+                                      ______56______      63
+                                     /              \\     /\\
+                            ________52____          60
+                           /              \\        /  \\
+                        __47______        55    __59  61
+                       /          \\      / \\   /   \\  /\\
+                      45        __51    54    57
+                      / \\      /   \\   / \\    / \\
+                        46    49      53        58
+                        /\\   /  \\     /\\        /\\
+                            48  50
+                            /\\  /\\"""
+                    ;
 
-        String compactNullNodeRepresentation = "";
-        String compactHiddenSubtreeRepresentation = "A";
+            String expectedNormalVisualizationOfInitialState =
+                    """
+                     44____________________________________________________
+                    /                                                      \\
+                                                           ________________62_
+                                                          /                   \\
+                                               __________56__________         63
+                                              /                      \\       /  \\
+                                _____________52_______              _60_
+                               /                      \\            /    \\
+                          ____47__________           _55      ____59    61
+                         /                \\         /   \\    /      \\  /  \\
+                        45_           ____51      _54       57_
+                       /   \\         /      \\    /   \\     /   \\
+                           46      _49_         53             58
+                          /  \\    /    \\       /  \\           /  \\
+                                 48    50
+                                /  \\  /  \\"""
+                    ;
 
-        String normalNullNodeRepresentation = " ";
-        String normalHiddenSubtreeRepresentation = "...";
+            String compactNullNodeRepresentation = "";
+            String compactHiddenSubtreeRepresentation = "A";
 
-        String compactVisualizationOfInitialState = printNodes(rootroot.right, 9, compactNullNodeRepresentation, compactHiddenSubtreeRepresentation);
-        assertEquals(expectedCompactVisualizationOfInitialState, compactVisualizationOfInitialState);
+            String normalNullNodeRepresentation = " ";
+            String normalHiddenSubtreeRepresentation = "...";
 
-        String normalVisualizationOfInitialState = printNodes(rootroot.right, 9, normalNullNodeRepresentation, normalHiddenSubtreeRepresentation);
-        assertEquals(expectedNormalVisualizationOfInitialState, normalVisualizationOfInitialState);
+            String compactVisualizationOfInitialState = printNodes(rootroot.right, 9, compactNullNodeRepresentation, compactHiddenSubtreeRepresentation, n -> String.valueOf(n.key));
+            assertEquals(expectedCompactVisualizationOfInitialState, compactVisualizationOfInitialState);
 
-        String nullNodeRepresentationToUse = "";
-        String hiddenSubtreeRepresentationToUse = "...";
+            String normalVisualizationOfInitialState = printNodes(rootroot.right, 9, normalNullNodeRepresentation, normalHiddenSubtreeRepresentation, n -> String.valueOf(n.key));
+            assertEquals(expectedNormalVisualizationOfInitialState, normalVisualizationOfInitialState);
 
-        System.out.println("initial:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
+            String nullNodeRepresentationToUse = "";
+            String hiddenSubtreeRepresentationToUse = "A";
+            int maxDepth = 9;
 
-        map.repairNodeForTest(n1);
-        System.out.println("after repair n1:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
-        map.repairNodeForTest(n2);
-        System.out.println("after repair n2:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
-        map.repairNodeForTest(n3);
-        System.out.println("after repair n3:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
-        map.repairNodeForTest(n4);
-        System.out.println("after repair n4:\n" + printNodes(rootroot.right, 9, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse));
-        map.repairNodeForTest(n5);
-        map.repairNodeForTest(n6);
-        map.repairNodeForTest(n7);
-        map.repairNodeForTest(n8);
-        map.repairNodeForTest(n9);
+            System.out.println("=========================================== initial ");
+            System.out.println( printNodes(rootroot.right, maxDepth, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse, n -> String.valueOf(n.key) + "|" + n.height) );
+            System.out.println("=========================================== repair n1 " + n1.value());
+            map.repairNodeForTest(n1);
+            System.out.println("=========================================== repair n2 " + n2.value());
+            map.repairNodeForTest(n2);
+            System.out.println("=========================================== repair n3 " + n3.value());
+            map.repairNodeForTest(n3);
+            System.out.println("=========================================== repair n4 " + n4.value());
+            map.repairNodeForTest(n4);
+            System.out.println("=========================================== repair n5 " + n5.value());
+            map.repairNodeForTest(n5);
+            System.out.println("=========================================== repair n6 " + n6.value());
+            map.repairNodeForTest(n6);
+            System.out.println("=========================================== repair n7 " + n7.value());
+            map.repairNodeForTest(n7);
+            System.out.println("=========================================== repair n8 " + n8.value());
+            map.repairNodeForTest(n8);
+            System.out.println("=========================================== repair n9 " + n9.value());
+            map.repairNodeForTest(n9);
+            System.out.println("=========================================== repair n10 " + n10.value());
+            map.repairNodeForTest(n10);
+            System.out.println("=========================================== repair n11 " + n11.value());
+            map.repairNodeForTest(n11);
+            System.out.println("=========================================== repair n12 " + n12.value());
+            map.repairNodeForTest(n12);
+            System.out.println("=========================================== repair n13 " + n13.value());
+            map.repairNodeForTest(n13);
+            System.out.println("=========================================== repair n14 " + n14.value());
+            map.repairNodeForTest(n14);
+            System.out.println("=========================================== repair n15 " + n15.value());
+            map.repairNodeForTest(n15);
+            System.out.println("=========================================== repair n16 " + n16.value());
+            map.repairNodeForTest(n16);
+            System.out.println("=========================================== repair n17 " + n17.value());
+            map.repairNodeForTest(n17);
+            System.out.println("=========================================== repair n18 " + n18.value());
+            map.repairNodeForTest(n18);
+            System.out.println("=========================================== repair n19 " + n19.value());
+            map.repairNodeForTest(n19);
 
-        map.repairNodeForTest(n10);
-        map.repairNodeForTest(n11);
-        map.repairNodeForTest(n12);
-        map.repairNodeForTest(n13);
-        map.repairNodeForTest(n14);
-        map.repairNodeForTest(n15);
-        map.repairNodeForTest(n16);
-        map.repairNodeForTest(n17);
-        map.repairNodeForTest(n18);
-        map.repairNodeForTest(n19);
+            System.out.println("=========================================== end ");
+            System.out.println( printNodes(rootroot.right, maxDepth, nullNodeRepresentationToUse, hiddenSubtreeRepresentationToUse, n -> String.valueOf(n.key) + "|" + n.height) );
 
-        System.out.println("so whats now");
+            System.out.println("so whats now");
+
+        } finally {
+            // Restore original debug mode
+            debugField.setBoolean(null, originalDebug);
+        }
 
     }
 
 
 
 
-    /**
-     * Visualizes a subtree as an ASCII art representation usando un algoritmo basado en canvas.
-     * Las líneas de subrayados (_) indican la amplitud de cada nodo.
-     * Shows complete AVL subtrees up to maxDepth, with deeper nodes shown as "...".
-     */
-    private static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth, String leafRepresentation , String hiddenSubTreeRepresentation) {
-        if (root == null) {
-            return "";
-        }
-
-        int rootHeight = root.height();
-        NodeLayout leaf = new NodeLayout(leafRepresentation);
-        NodeLayout invisibleSubtree = new NodeLayout(hiddenSubTreeRepresentation);
-        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, 1, maxDepth, leaf, invisibleSubtree);
-        return layout.toString();
-    }
 
 
-
-    /**
-     * Internal class to hold layout information for a subtree.
-     * Tracks where the node's key is positioned within the total width.
-     * Line indices are RELATIVE to this subtree's root (0 = this node's key line).
-     */
-    private static class NodeLayout {
-        final Map<Integer, String> lines;  // map of lineIndex (relative) -> line content
-        final int width;                   // total width of this subtree
-        final int keyCol;                  // column position where this node's key starts
-        final int keyLen;                  // length of the key at this node
-        int maxLineIdx;                    // highest line index used
-
-        NodeLayout(int width, int keyCol, int keyLen) {
-            this.width = width;
-            this.keyCol = keyCol;
-            this.keyLen = keyLen;
-            this.lines = new TreeMap<>();
-            this.maxLineIdx = -1;
-        }
-
-        void setLine(int idx, String content) {
-            lines.put(idx, content);
-            maxLineIdx = Math.max(maxLineIdx, idx);
-        }
-
-        NodeLayout(String content) {
-            this.width = content.length();
-            this.keyCol = 0;
-            this.keyLen = content.length();
-            this.lines = new TreeMap<>();
-            lines.put(0, content);
-            maxLineIdx = 0;
-        }
-
-        String getLine(int idx) {
-            return lines.getOrDefault(idx, "");
-        }
-
-        @Override
-        public String toString() {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i <= maxLineIdx; i++) {
-                String line = getLine(i);
-                String trimmed = line.replaceAll(" +$", "");  // remove trailing spaces
-                sb.append(trimmed).append("\n");
-            }
-            String result = sb.toString();
-            return result.replaceAll("\n+$", "");  // remove trailing newlines
-        }
-    }
-
-    private static <K extends Comparable<K>, V> NodeLayout layoutNode(
-            AvlTree2mfr2.Node<K, V> node,
-            int currentDepth,
-            int maxDepth,
-            NodeLayout leaf,
-            NodeLayout invisibleSubTree
-
-            ) {
-
-
-        if (node == null) {
-            //NodeLayout layout = new NodeLayout(1, 0, 1);
-            //layout.setLine(0, " ");  // Use relative index 0, not absolute
-            //return new NodeLayout("");
-            return leaf;
-        }
-        int nodeHeight = node.height();
-        //int depth = rootHeight - nodeHeight;
-
-        // If we're at max depth, show placeholder
-        if (currentDepth >= maxDepth) {
-            NodeLayout layout = new NodeLayout(3, 0, 3);
-            layout.setLine(0, "...");  // Use relative index 0, not absolute
-            //return layout;
-            return invisibleSubTree;
-        }
-
-        // Line indices are RELATIVE to this node (0 = key line)
-        int keyLineIdx = 0;        // line for this node's key
-        int connLineIdx = 1;       // line for connections (/ \)
-
-        // Process children
-        AvlTree2mfr2.AbstractNode<K, V> leftChild = node.left();
-        AvlTree2mfr2.AbstractNode<K, V> rightChild = node.right();
-
-        NodeLayout leftLayout = null;
-        NodeLayout rightLayout = null;
-
-        //if (leftChild != null) {
-            leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, currentDepth + 1, maxDepth,
-                     leaf,
-                     invisibleSubTree);
-        //}
-        //if (rightChild != null) {
-            rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, currentDepth + 1, maxDepth,
-                     leaf,
-                     invisibleSubTree);
-        //}
-
-        String keyStr = String.valueOf(node.key());
-        int keyLen = keyStr.length();
-
-         // Width calculation: only existing children contribute to width
-         int leftWidth, rightWidth;
-         leftWidth = (leftLayout != null) ? leftLayout.width : 0;
-         rightWidth = (rightLayout != null) ? rightLayout.width : 0;
-         int totalWidth = leftWidth + keyLen + rightWidth;
-         int keyCol = leftWidth;
-         
-         // Virtual widths for proper connector positioning (for null children)
-         int virtualLeftWidth = Math.max(1, leftWidth);
-         int virtualRightWidth = Math.max(1, rightWidth);
-
-         NodeLayout layout = new NodeLayout(totalWidth, keyCol, keyLen);
-
-          // Build key line with REAL widths (not virtual)
-          StringBuilder keyLineBuilder = new StringBuilder();
-          for (int i = 0; i < leftWidth; i++) {
-              keyLineBuilder.append("_");
-          }
-          keyLineBuilder.append(keyStr);
-          for (int i = 0; i < rightWidth; i++) {
-              keyLineBuilder.append("_");
-          }
-          String keyLine = keyLineBuilder.toString();
-
-           // Build connection line with smart positioning using REAL coordinates
-           // "/" should be over last character of left child's key
-           // "\" should be over first character of right child's key
-           StringBuilder connBuilder = new StringBuilder();
-           
-           // Draw "/" for left child - positioned over the left child's key  
-           int slashPos;
-           if (leftLayout != null && leftLayout.keyLen > 0 ) {
-               // Position "/" over last char of the left child's key
-               slashPos = leftLayout.keyCol + leftLayout.keyLen - 1;
-           } else {
-               // No left child - position "/" over center of virtual child (virtual width = 1)
-               slashPos = leftLayout.keyCol + leftLayout.keyLen;
-           }
-           while (connBuilder.length() < slashPos) {
-               connBuilder.append(" ");
-           }
-           connBuilder.append("/");
-
-           // Draw "\" for right child - positioned over the right child's key
-           int backslashPos;
-           if (rightLayout != null && rightLayout.keyLen > 0 ) {
-               // Position "\" over position 0 of the right child's key
-               backslashPos = leftWidth + keyLen + rightLayout.keyCol;
-           } else {
-               // No right child - position "\" over center of virtual child (virtual width = 1)
-               backslashPos = leftWidth + keyLen + rightLayout.keyCol - 1;
-           }
-          while (connBuilder.length() < backslashPos) {
-              connBuilder.append(" ");
-          }
-          connBuilder.append("\\");
-
-         String connLine = connBuilder.toString();
-         
-         // Pad connector line to match key line length for consistent processing
-         while (connLine.length() < keyLine.length()) {
-             connLine += " ";
-         }
-         
-          // Clean up underscores: replace underscore DIRECTLY UNDER "/" and "\" with spaces
-           char[] keyChars = keyLine.toCharArray();
-           int slashIdx = connLine.indexOf('/');
-           int backslashIdx = connLine.lastIndexOf('\\');
-
-          // Replace underscores left of slash with spaces
-          if (slashIdx >= 0) {
-              for (int i = 0; i <= slashIdx && i < keyChars.length; i++) {
-                  if (keyChars[i] == '_') {
-                      keyChars[i] = ' ';
-                  }
-                   }
-               }
-
-          // Replace underscores right of backslash with spaces
-          if (backslashIdx >= 0) {
-              for (int i = backslashIdx; i < keyChars.length; i++) {
-                  if (keyChars[i] == '_') {
-                      keyChars[i] = ' ';
-                   }
-               }
-          }
-
-          keyLine = new String(keyChars);
-
-         layout.setLine(keyLineIdx, keyLine);
-         layout.setLine(connLineIdx, connLine);
-
-        // Merge child layouts - merge at relative position 2 (after connection line)
-        if (leftLayout != null) {
-            mergeChildLayout(layout, leftLayout, 0, 2);  // 2 = connLineIdx + 1
-        }
-        if (rightLayout != null) {
-            mergeChildLayout(layout, rightLayout, leftWidth + keyLen, 2);  // 2 = connLineIdx + 1
-        }
-
-        return layout;
-    }
-
-    /**
-     * Merges a child's layout into the parent layout at the specified column and row offset.
-     * Child line 0 goes to parent line rowOffset.
-     */
-    private static void mergeChildLayout(NodeLayout parent, NodeLayout child, int startCol, int rowOffset) {
-        for (Map.Entry<Integer, String> entry : child.lines.entrySet()) {
-            int childLineIdx = entry.getKey();
-            String childLine = entry.getValue();
-
-            if (!childLine.isEmpty()) {
-                int mergeLineIdx = rowOffset + childLineIdx;  // Adjust to absolute position in parent
-                String parentLine = parent.getLine(mergeLineIdx);
-
-                // Extend parent line to accommodate child line
-                while (parentLine.length() < startCol + childLine.length()) {
-                    parentLine += " ";
-                }
-
-                // Merge child content
-                for (int i = 0; i < childLine.length(); i++) {
-                    char ch = childLine.charAt(i);
-                    if (ch != ' ') {  // only overwrite non-space characters
-                        int col = startCol + i;
-                        if (col >= parentLine.length()) {
-                            while (parentLine.length() < col) {
-                                parentLine += " ";
-                            }
-                            parentLine += ch;
-                        } else {
-                            parentLine = parentLine.substring(0, col) + ch + parentLine.substring(col + 1);
-                        }
-                    }
-                }
-
-                parent.setLine(mergeLineIdx, parentLine);
-            }
-        }
-    }
 
 }
+
 

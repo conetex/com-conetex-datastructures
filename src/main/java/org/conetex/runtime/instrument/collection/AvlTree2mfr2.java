@@ -5,6 +5,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 
+import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
+import org.conetex.runtime.instrument.collection.AvlTreeVisualizer.KeyStringProvider;
+
 /*
 next:
 
@@ -68,7 +71,7 @@ public final class AvlTree2mfr2 {
 
     static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
-        private volatile int height = 1;
+        volatile int height = 1;
 
         volatile Node<K, V> left;
         volatile Node<K, V> right;
@@ -85,6 +88,9 @@ public final class AvlTree2mfr2 {
         private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
+
+        // Debug mode for rotate operations (controlled by AVLTREE_DEBUG env variable)
+        private static volatile boolean DEBUG_ROTATE = Boolean.parseBoolean(System.getenv("AVLTREE_DEBUG"));
 
         public int height() {
             return height;
@@ -1747,6 +1753,19 @@ System.err.println("this never should be");
 
 
 
+        /** Helper method to print tree state during rotations in debug mode */
+        private static <K extends Comparable<K>, V> void debugPrintRotation(String rotationType, Node<K, V> parent, Node<K, V> current, KeyStringProvider<K, V> keyStringProvider) {
+            if (!DEBUG_ROTATE) {
+                return;
+            }
+            Node<K,V> root = parent;
+            while(root.parent instanceof Node<K,V> p && p != p.parent){
+                root = p;
+            }
+            System.out.println("------------------- " + rotationType + " " + current.key);
+            System.out.println( printNodes(root, 9, "", "A", keyStringProvider) );
+        }
+
         /** rotateLeftNEW
          * Left rotation returns the new root r
          *
@@ -1783,6 +1802,9 @@ System.err.println("this never should be");
 
             current.recalculateHeightLocked();
             right.recalculateHeightLocked();
+
+            debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
+
             return right;
         }
 
@@ -1821,6 +1843,9 @@ System.err.println("this never should be");
 
             current.recalculateHeightLocked();
             left.recalculateHeightLocked();
+
+            debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
+
             return left;
         }
 
@@ -1868,6 +1893,9 @@ System.err.println("this never should be");
             left.recalculateHeightLocked();
             current.recalculateHeightLocked();
             leftRight.recalculateHeightLocked();
+
+            debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
+
             return leftRight;
         }
 
@@ -1914,6 +1942,9 @@ System.err.println("this never should be");
             current.recalculateHeightLocked();
             right.recalculateHeightLocked();
             rightLeft.recalculateHeightLocked();
+
+            debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
+
             return rightLeft;
         }
 

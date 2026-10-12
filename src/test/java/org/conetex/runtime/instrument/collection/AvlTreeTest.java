@@ -80,7 +80,7 @@ class AvlTreeTest {
         System.out.println(" - postOrder");
     }
 
-    //@Test
+    @Test
     void testLLRotation() throws Exception {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         // Insert 3,2,1 -> LL case -> right rotation
@@ -97,7 +97,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void testRRRotation() throws Exception {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         // Insert 1,2,3 -> RR case -> left rotation
@@ -112,7 +112,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void testLRRotation() throws Exception {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         // Insert 3,1,2 -> LR case
@@ -127,7 +127,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void testRLRotation() throws Exception {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         // Insert 1,3,2 -> RL case
@@ -142,7 +142,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void testDuplicateInsertReplaces() throws Exception {
         AvlTree2mfr2.Set<String> tree = new AvlTree2mfr2.Set<>();
         tree.insertIntoTree("b");
@@ -156,7 +156,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void rotationCasesRemainSortedAndBalanced() {
         int[][] cases = new int[][]{
                 {1, 2, 3}, // RR
@@ -189,7 +189,7 @@ class AvlTreeTest {
         }
     }
 
-    //@Test
+    @Test
     void testInsertNullThrows() {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         //assertThrows(NullPointerException.class, () -> tree.insertIntoTree(null));
@@ -360,7 +360,7 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
     }
 
-    //@Test
+    @Test
     void smokeTest() throws Exception {
         assertDoesNotThrow(AvlTreeTest::smokeTestImplementation);
     }
@@ -552,7 +552,7 @@ class AvlTreeTest {
         // validateAvlInvariants(newRoot);
     }
 
-    //@Test
+    @Test
     void deleteOnNodeWithTwoChildrenTriggersRebalanceInRightSubtree_RRCaseCandidate() throws NoSuchFieldException, IllegalAccessException {
         /*
          * Baum:

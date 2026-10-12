@@ -12,182 +12,278 @@ import java.util.*;
  */
 public class AvlTreeVisualizer {
 
-    /**
-     * Visualizes an AvlTree.Set as a boxed ASCII tree representation.
-     */
-    public static <K extends Comparable<K>> String visualize(AvlTree.Set<K> set) {
-        AvlTree.AbstractNode<K, K> root = set.getRoot();
-        if (root == null) {
-            return "(empty tree)";
-        }
-        return visualizeNode(root);
+    @FunctionalInterface
+    public interface KeyStringProvider<K extends Comparable<K>, V> {
+        String format(AvlTree2mfr2.Node<K, V> node);
     }
 
     /**
-     * Visualizes an AvlTree.Map as a boxed ASCII tree representation.
+     * Visualizes a subtree as an ASCII art representation usando un algoritmo basado en canvas.
+     * Las líneas de subrayados (_) indican la amplitud de cada nodo.
+     * Shows complete AVL subtrees up to maxDepth, with deeper nodes shown as "...".
      */
-    public static <K extends Comparable<K>, V> String visualizeMap(AvlTree.Map<K, V> map) {
-        AvlTree.AbstractNode<K, V> root = map.getRoot();
+    public static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth, String leafRepresentation , String hiddenSubTreeRepresentation, KeyStringProvider<K, V> keyStringProvider) {
         if (root == null) {
-            return "(empty tree)";
+            return "";
         }
-        return visualizeNode(root);
+
+        int rootHeight = root.height();
+        NodeLayout leaf = new NodeLayout(leafRepresentation);
+        NodeLayout invisibleSubtree = new NodeLayout(hiddenSubTreeRepresentation);
+        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, 1, maxDepth, leaf, invisibleSubtree, keyStringProvider);
+        return layout.toString();
     }
 
+
+
     /**
-     * Core visualization algorithm.
+     * Internal class to hold layout information for a subtree.
+     * Tracks where the node's key is positioned within the total width.
+     * Line indices are RELATIVE to this subtree's root (0 = this node's key line).
      */
-    private static <K extends Comparable<K>, V> String visualizeNode(AvlTree.AbstractNode<K, V> root) {
-        if (root == null) {
-            return "(empty tree)";
+    private static class NodeLayout {
+        final Map<Integer, String> lines;  // map of lineIndex (relative) -> line content
+        final int width;                   // total width of this subtree
+        final int keyCol;                  // column position where this node's key starts
+        final int keyLen;                  // length of the key at this node
+        int maxLineIdx;                    // highest line index used
+
+        NodeLayout(int width, int keyCol, int keyLen) {
+            this.width = width;
+            this.keyCol = keyCol;
+            this.keyLen = keyLen;
+            this.lines = new TreeMap<>();
+            this.maxLineIdx = -1;
         }
-        
-        // Step 1: Assign in-order x-coordinates
-        InOrderTraversal traversal = new InOrderTraversal();
-        traverseInOrder(root, traversal);
-        
-        // Step 2: Assign depths
-        Map<AvlTree.AbstractNode<K, V>, Integer> depths = new HashMap<>();
-        assignDepths(root, 0, depths);
-        
-        // Step 3: Create canvas
-        int width = (traversal.count + 1) * 4;  // spacing of 4 per node (2 digits + space)
-        int height = (getTreeHeight(root) + 1) * 2;
-        
-        String[][] canvas = new String[height][width];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                canvas[y][x] = " ";
+
+        void setLine(int idx, String content) {
+            lines.put(idx, content);
+            maxLineIdx = Math.max(maxLineIdx, idx);
+        }
+
+        NodeLayout(String content) {
+            this.width = content.length();
+            this.keyCol = 0;
+            this.keyLen = content.length();
+            this.lines = new TreeMap<>();
+            lines.put(0, content);
+            maxLineIdx = 0;
+        }
+
+        String getLine(int idx) {
+            return lines.getOrDefault(idx, "");
+        }
+
+        @Override
+        public String toString() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i <= maxLineIdx; i++) {
+                String line = getLine(i);
+                String trimmed = line.replaceAll(" +$", "");  // remove trailing spaces
+                sb.append(trimmed).append("\n");
+            }
+            String result = sb.toString();
+            return result.replaceAll("\n+$", "");  // remove trailing newlines
+        }
+    }
+
+    private static <K extends Comparable<K>, V> NodeLayout layoutNode(
+            AvlTree2mfr2.Node<K, V> node,
+            int currentDepth,
+            int maxDepth,
+            NodeLayout leaf,
+            NodeLayout invisibleSubTree,
+            KeyStringProvider<K, V> keyStringProvider
+
+    ) {
+
+
+        if (node == null) {
+            //NodeLayout layout = new NodeLayout(1, 0, 1);
+            //layout.setLine(0, " ");  // Use relative index 0, not absolute
+            //return new NodeLayout("");
+            return leaf;
+        }
+        int nodeHeight = node.height();
+        //int depth = rootHeight - nodeHeight;
+
+        // If we're at max depth, show placeholder
+        if (currentDepth >= maxDepth) {
+            NodeLayout layout = new NodeLayout(3, 0, 3);
+            layout.setLine(0, "...");  // Use relative index 0, not absolute
+            //return layout;
+            return invisibleSubTree;
+        }
+
+        // Line indices are RELATIVE to this node (0 = key line)
+        int keyLineIdx = 0;        // line for this node's key
+        int connLineIdx = 1;       // line for connections (/ \)
+
+        // Process children
+        AvlTree2mfr2.AbstractNode<K, V> leftChild = node.left();
+        AvlTree2mfr2.AbstractNode<K, V> rightChild = node.right();
+
+        NodeLayout leftLayout = null;
+        NodeLayout rightLayout = null;
+
+        //if (leftChild != null) {
+        leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, currentDepth + 1, maxDepth,
+                leaf,
+                invisibleSubTree,
+                keyStringProvider);
+        //}
+        //if (rightChild != null) {
+        rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, currentDepth + 1, maxDepth,
+                leaf,
+                invisibleSubTree,
+                keyStringProvider);
+        //}
+
+        String keyStr = keyStringProvider.format(node);
+        int keyLen = keyStr.length();
+
+        // Width calculation: only existing children contribute to width
+        int leftWidth, rightWidth;
+        leftWidth = (leftLayout != null) ? leftLayout.width : 0;
+        rightWidth = (rightLayout != null) ? rightLayout.width : 0;
+        int totalWidth = leftWidth + keyLen + rightWidth;
+        int keyCol = leftWidth;
+
+        // Virtual widths for proper connector positioning (for null children)
+        int virtualLeftWidth = Math.max(1, leftWidth);
+        int virtualRightWidth = Math.max(1, rightWidth);
+
+        NodeLayout layout = new NodeLayout(totalWidth, keyCol, keyLen);
+
+        // Build key line with REAL widths (not virtual)
+        StringBuilder keyLineBuilder = new StringBuilder();
+        for (int i = 0; i < leftWidth; i++) {
+            keyLineBuilder.append("_");
+        }
+        keyLineBuilder.append(keyStr);
+        for (int i = 0; i < rightWidth; i++) {
+            keyLineBuilder.append("_");
+        }
+        String keyLine = keyLineBuilder.toString();
+
+        // Build connection line with smart positioning using REAL coordinates
+        // "/" should be over last character of left child's key
+        // "\" should be over first character of right child's key
+        StringBuilder connBuilder = new StringBuilder();
+
+        // Draw "/" for left child - positioned over the left child's key
+        int slashPos;
+        if (leftLayout != null && leftLayout.keyLen > 0 ) {
+            // Position "/" over last char of the left child's key
+            slashPos = leftLayout.keyCol + leftLayout.keyLen - 1;
+        } else {
+            // No left child - position "/" over center of virtual child (virtual width = 1)
+            slashPos = leftLayout.keyCol + leftLayout.keyLen;
+        }
+        while (connBuilder.length() < slashPos) {
+            connBuilder.append(" ");
+        }
+        connBuilder.append("/");
+
+        // Draw "\" for right child - positioned over the right child's key
+        int backslashPos;
+        if (rightLayout != null && rightLayout.keyLen > 0 ) {
+            // Position "\" over position 0 of the right child's key
+            backslashPos = leftWidth + keyLen + rightLayout.keyCol;
+        } else {
+            // No right child - position "\" over center of virtual child (virtual width = 1)
+            backslashPos = leftWidth + keyLen + rightLayout.keyCol - 1;
+        }
+        while (connBuilder.length() < backslashPos) {
+            connBuilder.append(" ");
+        }
+        connBuilder.append("\\");
+
+        String connLine = connBuilder.toString();
+
+        // Pad connector line to match key line length for consistent processing
+        while (connLine.length() < keyLine.length()) {
+            connLine += " ";
+        }
+
+        // Clean up underscores: replace underscore DIRECTLY UNDER "/" and "\" with spaces
+        char[] keyChars = keyLine.toCharArray();
+        int slashIdx = connLine.indexOf('/');
+        int backslashIdx = connLine.lastIndexOf('\\');
+
+        // Replace underscores left of slash with spaces
+        if (slashIdx >= 0) {
+            for (int i = 0; i <= slashIdx && i < keyChars.length; i++) {
+                if (keyChars[i] == '_') {
+                    keyChars[i] = ' ';
+                }
             }
         }
-        
-        // Step 4: Place nodes and edges
-        placeNodes(root, canvas, traversal, depths);
-        
-        // Step 5: Convert to string
-        return gridToString(canvas);
-    }
 
-    /**
-     * In-order traversal to assign x-coordinates.
-     */
-    private static <K extends Comparable<K>, V> void traverseInOrder(
-        AvlTree.AbstractNode<K, V> node,
-        InOrderTraversal traversal
-    ) {
-        if (node == null) return;
-        
-        traverseInOrder(node.left(), traversal);
-        traversal.positions.put(node, traversal.count++);
-        traverseInOrder(node.right(), traversal);
-    }
-
-    /**
-     * Assign depth to each node.
-     */
-    private static <K extends Comparable<K>, V> void assignDepths(
-        AvlTree.AbstractNode<K, V> node,
-        int depth,
-        Map<AvlTree.AbstractNode<K, V>, Integer> depths
-    ) {
-        if (node == null) return;
-        
-        depths.put(node, depth);
-        assignDepths(node.left(), depth + 1, depths);
-        assignDepths(node.right(), depth + 1, depths);
-    }
-
-    /**
-     * Get the height of the tree.
-     */
-    private static <K extends Comparable<K>, V> int getTreeHeight(AvlTree.AbstractNode<K, V> node) {
-        if (node == null) return 0;
-        return 1 + Math.max(getTreeHeight(node.left()), getTreeHeight(node.right()));
-    }
-
-    /**
-     * Place nodes and edges on the canvas.
-     */
-    @SuppressWarnings("unchecked")
-    private static <K extends Comparable<K>, V> void placeNodes(
-        AvlTree.AbstractNode<K, V> node,
-        String[][] canvas,
-        InOrderTraversal traversal,
-        Map<AvlTree.AbstractNode<K, V>, Integer> depths
-    ) {
-        if (node == null) return;
-        
-        placeNodes(node.left(), canvas, traversal, depths);
-        
-        int xIndex = traversal.positions.get(node);
-        int depth = depths.get(node);
-        int x = xIndex * 4;
-        int y = depth * 2;
-        
-        // Place node label
-        String label = String.valueOf(node.key());
-        for (int i = 0; i < label.length() && x + i < canvas[y].length; i++) {
-            canvas[y][x + i] = String.valueOf(label.charAt(i));
+        // Replace underscores right of backslash with spaces
+        if (backslashIdx >= 0) {
+            for (int i = backslashIdx; i < keyChars.length; i++) {
+                if (keyChars[i] == '_') {
+                    keyChars[i] = ' ';
+                }
+            }
         }
-        
-        // Draw edges to children
-        AvlTree.AbstractNode<K, V> left = node.left();
-        AvlTree.AbstractNode<K, V> right = node.right();
-        
-        if (left != null) {
-            int leftXIndex = traversal.positions.get(left);
-            int leftX = leftXIndex * 4;
-            drawEdge(canvas, x + label.length() / 2, leftX + String.valueOf(left.key()).length() / 2, y, y + 1, '/');
+
+        keyLine = new String(keyChars);
+
+        layout.setLine(keyLineIdx, keyLine);
+        layout.setLine(connLineIdx, connLine);
+
+        // Merge child layouts - merge at relative position 2 (after connection line)
+        if (leftLayout != null) {
+            mergeChildLayout(layout, leftLayout, 0, 2);  // 2 = connLineIdx + 1
         }
-        
-        if (right != null) {
-            int rightXIndex = traversal.positions.get(right);
-            int rightX = rightXIndex * 4;
-            drawEdge(canvas, x + label.length() / 2, rightX + String.valueOf(right.key()).length() / 2, y, y + 1, '\\');
+        if (rightLayout != null) {
+            mergeChildLayout(layout, rightLayout, leftWidth + keyLen, 2);  // 2 = connLineIdx + 1
         }
-        
-        placeNodes(node.right(), canvas, traversal, depths);
+
+        return layout;
     }
 
     /**
-     * Draw an edge from parent to child.
+     * Merges a child's layout into the parent layout at the specified column and row offset.
+     * Child line 0 goes to parent line rowOffset.
      */
-    private static void drawEdge(String[][] canvas, int parentX, int childX, int fromY, int toY, char edgeChar) {
-        if (toY >= canvas.length) return;
-        
-        int minX = Math.min(parentX, childX);
-        int maxX = Math.max(parentX, childX);
-        
-        // Draw the diagonal edge
-        for (int x = minX; x <= maxX && x < canvas[toY].length; x++) {
-            if (canvas[toY][x].equals(" ")) {
-                canvas[toY][x] = edgeChar == '/' ? "/" : "\\";
+    private static void mergeChildLayout(NodeLayout parent, NodeLayout child, int startCol, int rowOffset) {
+        for (Map.Entry<Integer, String> entry : child.lines.entrySet()) {
+            int childLineIdx = entry.getKey();
+            String childLine = entry.getValue();
+
+            if (!childLine.isEmpty()) {
+                int mergeLineIdx = rowOffset + childLineIdx;  // Adjust to absolute position in parent
+                String parentLine = parent.getLine(mergeLineIdx);
+
+                // Extend parent line to accommodate child line
+                while (parentLine.length() < startCol + childLine.length()) {
+                    parentLine += " ";
+                }
+
+                // Merge child content
+                for (int i = 0; i < childLine.length(); i++) {
+                    char ch = childLine.charAt(i);
+                    if (ch != ' ') {  // only overwrite non-space characters
+                        int col = startCol + i;
+                        if (col >= parentLine.length()) {
+                            while (parentLine.length() < col) {
+                                parentLine += " ";
+                            }
+                            parentLine += ch;
+                        } else {
+                            parentLine = parentLine.substring(0, col) + ch + parentLine.substring(col + 1);
+                        }
+                    }
+                }
+
+                parent.setLine(mergeLineIdx, parentLine);
             }
         }
     }
 
-    /**
-     * Convert grid to string.
-     */
-    private static String gridToString(String[][] grid) {
-        StringBuilder sb = new StringBuilder();
-        for (String[] row : grid) {
-            StringBuilder line = new StringBuilder();
-            for (String cell : row) {
-                line.append(cell);
-            }
-            sb.append(line.toString().stripTrailing()).append("\n");
-        }
-        return sb.toString();
-    }
-
-    /**
-     * Helper class for in-order traversal.
-     */
-    private static class InOrderTraversal {
-        Map<Object, Integer> positions = new HashMap<>();
-        int count = 0;
-    }
 
 }
 
