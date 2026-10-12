@@ -116,7 +116,7 @@ public class AvlTreeValidator {
     /**
      * Rekursive Hilfsmethode, die streng über den generischen Typ K typisiert ist.
      */
-    static <K extends Comparable<K>, V> int checkNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max) {
+    public static <K extends Comparable<K>, V> int checkNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max) {
         if (node == null) {
             return 0;
         }

@@ -56,7 +56,7 @@ public final class AvlTree2mfr2 {
 
     public static class MapNode<K extends Comparable<K>, V> extends Node<K, V> {
 
-        MapNode(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int heigh) {
+        public MapNode(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int heigh) {
             super(parent, left, key, value, right, heigh);
         }
 
@@ -64,18 +64,18 @@ public final class AvlTree2mfr2 {
 
     public static class MapLeafNode<K extends Comparable<K>, V> extends Node<K, V> {
 
-        MapLeafNode(Node<K, V> parent, K key, V value) {
+        public MapLeafNode(Node<K, V> parent, K key, V value) {
             super(parent, null, key, value, null, 1);
         }
     }
 
-    static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
+    public static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
-        volatile int height = 1;
+        public volatile int height = 1;
 
-        volatile Node<K, V> left;
-        volatile Node<K, V> right;
-        volatile AbstractNode<K, V> parent;
+        public volatile Node<K, V> left;
+        public volatile Node<K, V> right;
+        public volatile AbstractNode<K, V> parent;
 
 
         private volatile int downRotationGeneration = Integer.MIN_VALUE;
@@ -90,19 +90,19 @@ public final class AvlTree2mfr2 {
         private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
 
         // Debug mode for rotate operations (controlled by AVLTREE_DEBUG env variable)
-        private static volatile boolean DEBUG_ROTATE = Boolean.parseBoolean(System.getenv("AVLTREE_DEBUG"));
+        public static volatile boolean DEBUG_ROTATE = Boolean.parseBoolean(System.getenv("AVLTREE_DEBUG"));
 
         public int height() {
             return height;
         }
 
         @Override
-        AbstractNode<K, V> right() {
+        public AbstractNode<K, V> right() {
             return this.right;
         }
 
         @Override
-        AbstractNode<K, V> left() {
+        public AbstractNode<K, V> left() {
             return this.left;
         }
 
@@ -975,35 +975,35 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
         }
 
         // Test utilities for building unbalanced trees
-        static void setSkipRepair(boolean skip) {
+        public static void setSkipRepair(boolean skip) {
             skipRepair = skip;
         }
 
-        static boolean getSkipRepair() {
+        public static boolean getSkipRepair() {
             return skipRepair;
         }
 
         // Test utilities for rotation counting
-        static void resetRotationCounters() {
+        public static void resetRotationCounters() {
             rotateLeftLockedCount.set(0);
             rotateRightLockedCount.set(0);
             rotateLeftRightLockedCount.set(0);
             rotateRightLeftLockedCount.set(0);
         }
 
-        static int getRotateLeftLockedCount() {
+        public static int getRotateLeftLockedCount() {
             return rotateLeftLockedCount.get();
         }
 
-        static int getRotateRightLockedCount() {
+        public static int getRotateRightLockedCount() {
             return rotateRightLockedCount.get();
         }
 
-        static int getRotateLeftRightLockedCount() {
+        public static int getRotateLeftRightLockedCount() {
             return rotateLeftRightLockedCount.get();
         }
 
-        static int getRotateRightLeftLockedCount() {
+        public static int getRotateRightLeftLockedCount() {
             return rotateRightLeftLockedCount.get();
         }
 
@@ -1716,7 +1716,7 @@ System.err.println("this never should be");
         }
 
         @Override
-        Node<K, V> find(K keyToFind) {
+        public Node<K, V> find(K keyToFind) {
             int cmp = keyToFind.compareTo(this.key);
             if (cmp < 0) {
                 // go left
@@ -1951,9 +1951,9 @@ System.err.println("this never should be");
 ////////////////////////////////////////////////////
     }
 
-    static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V> {
+    public static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V> {
 
-        final K key;
+        public final K key;
         volatile V value;
 
 
@@ -1969,7 +1969,7 @@ System.err.println("this never should be");
 
         }
 
-        int validateNode(K min, K max, boolean skipBalance) {
+        public int validateNode(K min, K max, boolean skipBalance) {
             try {
                 AbstractNode<K, V> node = this;
 
@@ -2052,7 +2052,7 @@ System.err.println("this never should be");
          * @param errorCounter AtomicInteger to increment on each error found
          * @return calculated height of this subtree
          */
-        int validateNodeCountingErrors(K min, K max, boolean skipBalance, AtomicInteger errorCounter) {
+        public int validateNodeCountingErrors(K min, K max, boolean skipBalance, AtomicInteger errorCounter) {
             try {
                 AbstractNode<K, V> left = this.left();
                 AbstractNode<K, V> right = this.right();
@@ -2090,11 +2090,11 @@ System.err.println("this never should be");
             }
         }
 
-        abstract int height();
+        public abstract int height();
 
-        abstract AbstractNode<K, V> right();
+        public abstract AbstractNode<K, V> right();
 
-        abstract AbstractNode<K, V> left();
+        public abstract AbstractNode<K, V> left();
 
         @Override
         public K key() {
@@ -2106,7 +2106,7 @@ System.err.println("this never should be");
             return this.value;
         }
 
-        abstract Node<K, V> find(K keyToFind);
+        public abstract Node<K, V> find(K keyToFind);
 
     }
 
@@ -2328,7 +2328,7 @@ System.err.println("this never should be");
         void assign(Node<K, V> newNode);
     }
 
-    static class RootRoot<K extends Comparable<K>, V> extends Node<K, V>{
+    public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V>{
 
         private RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
@@ -2345,11 +2345,11 @@ System.err.println("this never should be");
         }
     }
 
-    static abstract class AbstractTree<K extends Comparable<K>, V> {
+    public static abstract class AbstractTree<K extends Comparable<K>, V> {
 
         private final Object rotationLock = new Object();
         //private volatile AbstractNode<K, V> root;
-        private volatile RootRoot<K, V> rootroot;
+        public volatile RootRoot<K, V> rootroot;
 
 
         public AbstractTree() {
@@ -2360,14 +2360,14 @@ System.err.println("this never should be");
 
 
 
-        Node<K, V> getRoot() {
+        public Node<K, V> getRoot() {
             return this.rootroot.right;
         }
 
 
 
         // Utility functions for traversal
-        void preOrder(AbstractNode<K, V> node) {
+        public void preOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 System.out.print(node.key + " ");
                 preOrder(node.left());
@@ -2375,7 +2375,7 @@ System.err.println("this never should be");
             }
         }
 
-        void inOrder( AvlTree2mfr2.AbstractNode<K, V> node) {
+        public void inOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 inOrder(node.left());
                 System.out.print(node.key + " ");
@@ -2385,7 +2385,7 @@ System.err.println("this never should be");
 
 
 
-        void reverseOrder(AbstractNode<K, V> node) {
+        public void reverseOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 reverseOrder(node.right());
                 System.out.print(node.key + " ");
@@ -2393,7 +2393,7 @@ System.err.println("this never should be");
             }
         }
 
-        void postOrder(AbstractNode<K, V> node) {
+        public void postOrder(AbstractNode<K, V> node) {
             if (node != null) {
                 postOrder(node.left());
                 postOrder(node.right());
@@ -2617,7 +2617,7 @@ System.err.println("this never should be");
             inOrder("r", right, entries);
         }
 
-        static <K extends Comparable<K>, V> AvlTree2mfr2.AbstractNode<K, V> inOrder(AvlTree2mfr2.AbstractNode<K, V> node, K stopAtKey, Consumer<AvlTree2mfr2.AbstractNode<K, V>> consumer) {
+        public static <K extends Comparable<K>, V> AvlTree2mfr2.AbstractNode<K, V> inOrder(AvlTree2mfr2.AbstractNode<K, V> node, K stopAtKey, Consumer<AvlTree2mfr2.AbstractNode<K, V>> consumer) {
             if (node == null) {
                 return null;
             }
@@ -2632,7 +2632,7 @@ System.err.println("this never should be");
             return inOrder(node.right(), stopAtKey, consumer);
         }
 
-        int validateTree() {
+        public int validateTree() {
             return validateNode(this.rootroot.right, null, null);
         }
 
@@ -2686,7 +2686,7 @@ System.err.println("this never should be");
             }
         }
 
-        int size() {
+        public int size() {
             return snapshotEntries().size();
         }
 

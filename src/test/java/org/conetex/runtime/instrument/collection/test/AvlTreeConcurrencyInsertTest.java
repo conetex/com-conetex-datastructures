@@ -1,5 +1,6 @@
-package org.conetex.runtime.instrument.collection;
+package org.conetex.runtime.instrument.collection.test;
 
+import org.conetex.runtime.instrument.collection.*;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
@@ -344,7 +345,7 @@ public class AvlTreeConcurrencyInsertTest {
                 System.err.print("mfr missing " + key);
                 //List<AvlTree2mfr2.Node<Integer, String>> list = new LinkedList<>();
                 int finalKey = key;
-                AvlTree2mfr2.AbstractTree.inOrder(
+                map.inOrder(
                     map.getRoot(),
                     key,
                     (current)->{
