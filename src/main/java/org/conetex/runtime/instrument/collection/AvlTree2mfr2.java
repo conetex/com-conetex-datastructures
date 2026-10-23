@@ -2,7 +2,6 @@ package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 
 import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
@@ -106,188 +105,250 @@ public final class AvlTree2mfr2 {
         }
 
         private final AtomicInteger blockedByInsert = new AtomicInteger(0);
-        private final ReentrantReadWriteLock nodeLock = new ReentrantReadWriteLock();
+        private final Object nodeLock = new Object();
+        private Thread firstReader;
+        private int firstReaderHoldCount;
+        private java.util.IdentityHashMap<Thread, Integer> readerHolds;
+        private int activeReaders;
+        private int writeHoldCount;
+        private volatile int wantToWrite;
+        private volatile int wantUpGrade;
+        private volatile Thread writerThreader;
 
+        private int readHoldCountLocked(Thread thread) {
+            if (this.firstReader == thread) {
+                return this.firstReaderHoldCount;
+            }
+            if (this.readerHolds == null) {
+                return 0;
+            }
+            Integer count = this.readerHolds.get(thread);
+            return count == null ? 0 : count;
+        }
 
+        private void addReadHoldLocked(Thread thread) {
+            if (this.activeReaders == 0) {
+                this.firstReader = thread;
+                this.firstReaderHoldCount = 1;
+            }
+            else if (this.firstReader == thread) {
+                this.firstReaderHoldCount++;
+            }
+            else {
+                int count = this.readHoldCountLocked(thread);
+                if (this.readerHolds == null) {
+                    this.readerHolds = new java.util.IdentityHashMap<>();
+                }
+                this.readerHolds.put(thread, count + 1);
+            }
+            this.activeReaders++;
+        }
+
+        private void removeReadHoldLocked(Thread thread) {
+            int count = this.readHoldCountLocked(thread);
+            if (count < 1) {
+                throw new IllegalMonitorStateException("current thread does not hold a read lock");
+            }
+            if (this.firstReader == thread) {
+                if (--this.firstReaderHoldCount == 0) {
+                    this.firstReader = null;
+                }
+            }
+            else if (count == 1) {
+                this.readerHolds.remove(thread);
+                if (this.readerHolds.isEmpty()) {
+                    this.readerHolds = null;
+                }
+            }
+            else {
+                this.readerHolds.put(thread, count - 1);
+            }
+            this.activeReaders--;
+        }
+
+        private void waitForReadLock(boolean ignoreWriterRequests) {
+            Thread current = Thread.currentThread();
+            boolean interrupted = false;
+            synchronized (this.nodeLock) {
+                while ((this.writerThreader != null && this.writerThreader != current)
+                        || (!ignoreWriterRequests
+                            && this.writerThreader != current
+                            && this.readHoldCountLocked(current) == 0
+                            && (this.wantToWrite > 0 || this.wantUpGrade > 0))) {
+                    try {
+                        this.nodeLock.wait();
+                    }
+                    catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                this.addReadHoldLocked(current);
+            }
+            if (interrupted) {
+                current.interrupt();
+            }
+        }
+
+        private void waitForWriteLock(boolean upgrade) {
+            Thread current = Thread.currentThread();
+            boolean interrupted = false;
+            synchronized (this.nodeLock) {
+                if (upgrade) {
+                    this.wantUpGrade++;
+                    int count = this.readHoldCountLocked(current);
+                    if (count > 1) {
+                        System.err.println("ey mann du hast das mehrfach gelock!");
+                    }
+                    if (count < 1) {
+                        System.err.println("ey mann du hast das garnich gelock!");
+                        this.wantUpGrade--;
+                        this.nodeLock.notifyAll();
+                        throw new IllegalMonitorStateException("current thread does not hold a read lock");
+                    }
+                    this.removeReadHoldLocked(current);
+                    if (this.readHoldCountLocked(current) != 0) {
+                        System.err.println("ey mann du hast das nicht freigegeben!");
+                    }
+                }
+                else {
+                    this.wantToWrite++;
+                }
+
+                while ((this.writerThreader != null && this.writerThreader != current)
+                        || this.activeReaders > 0) {
+                    try {
+                        this.nodeLock.wait();
+                    }
+                    catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+
+                if (upgrade) {
+                    this.wantUpGrade--;
+                }
+                else {
+                    this.wantToWrite--;
+                }
+                this.writerThreader = current;
+                this.writeHoldCount++;
+            }
+            if (interrupted) {
+                current.interrupt();
+            }
+        }
 
         void lockReadX() {
-            this.nodeLock.readLock().lock();
+            this.waitForReadLock(false);
         }
 
         void unlockRead() {
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 1){
-                System.err.println("ey mann du hast das mehrfach gelock!");
-            }
-            if(c < 1){
-                System.err.println("ey mann du hast das garnich gelock!");
-            }
-            this.nodeLock.readLock().unlock();
+            this.unlockReadImpl();
         }
 
         void unlockRead2() {
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 1){
-                System.err.println("ey mann du hast das mehrfach gelock!");
+            this.unlockReadImpl();
+        }
+
+        private void unlockReadImpl() {
+            synchronized (this.nodeLock) {
+                int count = this.readHoldCountLocked(Thread.currentThread());
+                if (count > 1) {
+                    System.err.println("ey mann du hast das mehrfach gelock!");
+                }
+                if (count < 1) {
+                    System.err.println("ey mann du hast das garnich gelock!");
+                }
+                this.removeReadHoldLocked(Thread.currentThread());
+                this.nodeLock.notifyAll();
             }
-            if(c < 1){
-                System.err.println("ey mann du hast das garnich gelock!");
-            }
-            this.nodeLock.readLock().unlock();
         }
 
         private boolean isLockWrite() {
-            return this.nodeLock.writeLock().isHeldByCurrentThread();
+            return this.writerThreader == Thread.currentThread();
         }
 
         boolean tryLockRead2() {
-            if(   this.wantToWrite > 0 || //  ???
-                    this.wantUpGrade > 0
-            ){
-                return false;
-            }
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 0){
-                System.err.println("ey mann du hast das schon gelock!");
-            }
-            return this.nodeLock.readLock().tryLock();
+            return this.tryLockReadImpl();
         }
 
         boolean tryLockRead() {
-            if(   this.wantToWrite > 0 || //  ???
-                    this.wantUpGrade > 0
-            ){
-                return false;
-            }
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 0){
-                System.err.println("ey mann du hast das schon gelock!");
-            }
-            return this.nodeLock.readLock().tryLock();
+            return this.tryLockReadImpl();
         }
 
-        private volatile int wantToWrite = 0;
-        private volatile Thread writerThreader;
-        void lockWrite() {
-            synchronized (this) {
-                this.wantToWrite++; //  ??? TODO costs this really performance
-            }
-            int retryCount = 0;
-            /*
-            while(true){
-                synchronized (this) {
-                    if(this.wantUpGrade < 1 && this.wantDownGrade < 1){
-                        break;
-                    }
+        private boolean tryLockReadImpl() {
+            Thread current = Thread.currentThread();
+            synchronized (this.nodeLock) {
+                if (this.wantToWrite > 0 || this.wantUpGrade > 0) {
+                    return false;
                 }
-                Node.retryBackoff(++retryCount);
+                int count = this.readHoldCountLocked(current);
+                if (count > 0) {
+                    System.err.println("ey mann du hast das schon gelock!");
+                }
+                if (this.writerThreader != null && this.writerThreader != current) {
+                    return false;
+                }
+                this.addReadHoldLocked(current);
+                return true;
             }
-            */
-            this.nodeLock.writeLock().lock();
-            synchronized (this) {
-                this.wantToWrite--;
-                this.writerThreader = Thread.currentThread();
-            }
-            //System.out.println("wlock " + Thread.currentThread() + " " + this);
+        }
+
+        void lockWrite() {
+            this.waitForWriteLock(false);
         }
 
         void lockRepair() {
-            synchronized (this) {
-                this.wantToWrite++; //  ??? TODO costs this really performance
+            synchronized (this.nodeLock) {
+                this.wantToWrite++;
             }
-            int retryCount = 0;
-            this.nodeLock.readLock().lock();
-            synchronized (this) {
+            this.waitForReadLock(true);
+            synchronized (this.nodeLock) {
                 this.wantToWrite--;
+                this.nodeLock.notifyAll();
             }
-            //System.out.println("wlock " + Thread.currentThread() + " " + this);
         }
 
         void lockUpgrade2() {
-            synchronized (this) {
-                //this.wantToWrite++; //  ??? TODO costs this really performance
-                this.wantUpGrade++;
-            }
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 1){
-                System.err.println("ey mann du hast das mehrfach gelock!");
-            }
-            if(c < 1){
-                System.err.println("ey mann du hast das garnich gelock!");
-            }
-            this.nodeLock.readLock().unlock();
-            c = this.nodeLock.getReadHoldCount();
-            if(c != 0){
-                System.err.println("ey mann du hast das nicht freigegeben!");
-            }
-            this.nodeLock.writeLock().lock();
-            synchronized (this) {
-                this.wantUpGrade--;
-                //this.wantToWrite--;
-                this.writerThreader = Thread.currentThread();
-            }
-            //System.out.println("wlock " + Thread.currentThread() + " " + this);
+            this.waitForWriteLock(true);
         }
 
-
-        private volatile int wantUpGrade = 0;
         void lockUpgrade() {
-            synchronized (this) {
-                //this.wantToWrite++; //  ??? TODO costs this really performance
-                this.wantUpGrade++;
-            }
-            int c = this.nodeLock.getReadHoldCount();
-            if(c > 1){
-                System.err.println("ey mann du hast das mehrfach gelock!");
-            }
-            if(c < 1){
-                System.err.println("ey mann du hast das garnich gelock!");
-            }
-            this.nodeLock.readLock().unlock();
-            c = this.nodeLock.getReadHoldCount();
-            if(c != 0){
-                System.err.println("ey mann du hast das nicht freigegeben!");
-            }
-            this.nodeLock.writeLock().lock();
-            synchronized (this) {
-                this.wantUpGrade--;
-                //this.wantToWrite--;
-                this.writerThreader = Thread.currentThread();
-            }
-            //System.out.println("wlock " + Thread.currentThread() + " " + this);
+            this.waitForWriteLock(true);
         }
 
-        private volatile int wantDownGrade = 0;
         void lockDowngrade() {
-            //synchronized (this) {
-                //this.wantDownGrade++;
-            //}
-            this.nodeLock.writeLock().unlock();
-            this.nodeLock.readLock().lock();
-            //synchronized (this) {
-                //this.wantDownGrade--;
-            //}
+            this.unlockWrite();
+            this.lockReadX();
         }
 
         void lockDowngrade2() {
-            //synchronized (this) {
-            //this.wantDownGrade++;
-            //}
-            this.nodeLock.writeLock().unlock();
-            this.nodeLock.readLock().lock();
-            //synchronized (this) {
-            //this.wantDownGrade--;
-            //}
+            this.unlockWrite();
+            this.lockReadX();
         }
 
-
         boolean tryLockWrite() {
-            return this.nodeLock.writeLock().tryLock();
+            Thread current = Thread.currentThread();
+            synchronized (this.nodeLock) {
+                if ((this.writerThreader != null && this.writerThreader != current) || this.activeReaders > 0) {
+                    return false;
+                }
+                this.writerThreader = current;
+                this.writeHoldCount++;
+                return true;
+            }
         }
 
         void unlockWrite() {
-            this.nodeLock.writeLock().unlock();
-            this.writerThreader = null;
+            synchronized (this.nodeLock) {
+                if (this.writerThreader != Thread.currentThread()) {
+                    throw new IllegalMonitorStateException("current thread does not hold the write lock");
+                }
+                if (--this.writeHoldCount == 0) {
+                    this.writerThreader = null;
+                    this.nodeLock.notifyAll();
+                }
+            }
             //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
 
