@@ -114,6 +114,8 @@ public final class AvlTree2mfr2 {
         private volatile int wantToWrite;
         private volatile int wantUpGrade;
         private volatile Thread writerThreader;
+        /** Even while stable, odd while an outermost write lock is held. */
+        private volatile long structureVersion;
 
         private int readHoldCountLocked(Thread thread) {
             if (this.firstReader == thread) {
@@ -230,8 +232,12 @@ public final class AvlTree2mfr2 {
                 else {
                     this.wantToWrite--;
                 }
+                boolean outermostWriteLock = this.writerThreader == null;
                 this.writerThreader = current;
                 this.writeHoldCount++;
+                if (outermostWriteLock) {
+                    this.structureVersion++;
+                }
             }
             if (interrupted) {
                 current.interrupt();
@@ -316,8 +322,12 @@ public final class AvlTree2mfr2 {
                 if ((this.writerThreader != null && this.writerThreader != current) || this.activeReaders > 0) {
                     return false;
                 }
+                boolean outermostWriteLock = this.writerThreader == null;
                 this.writerThreader = current;
                 this.writeHoldCount++;
+                if (outermostWriteLock) {
+                    this.structureVersion++;
+                }
                 return true;
             }
         }
@@ -328,6 +338,7 @@ public final class AvlTree2mfr2 {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
                 if (--this.writeHoldCount == 0) {
+                    this.structureVersion++;
                     this.writerThreader = null;
                     this.nodeLock.notifyAll();
                 }
@@ -2502,6 +2513,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
     public static abstract class AbstractTree<K extends Comparable<K>, V> {
 
         private final Object rotationLock = new Object();
+        private static volatile boolean useOptimisticInsert = true;
         //private volatile AbstractNode<K, V> root;
         public volatile RootRoot<K, V> rootroot;
 
@@ -2516,6 +2528,14 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
         public Node<K, V> getRoot() {
             return this.rootroot.right;
+        }
+
+        public static void setUseOptimisticInsert(boolean useOptimisticInsert) {
+            AbstractTree.useOptimisticInsert = useOptimisticInsert;
+        }
+
+        public static boolean isUseOptimisticInsert() {
+            return useOptimisticInsert;
         }
 
 
@@ -2565,14 +2585,154 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
 
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            //insertWithWriteLocksLoop(keyToInsert, valueFactory, valueUpdate);
             try {
-                insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+                if (useOptimisticInsert) {
+                    insertOptimistically(keyToInsert, valueFactory, valueUpdate);
+                }
+                else {
+                    insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+                }
             }
             catch(Exception e) {
                 System.err.println("hey!");
             }
             return 0;
+        }
+
+        private static boolean isExpectedChild(Node<?, ?> parent, Node<?, ?> child, boolean expectedLeft) {
+            return child.parent == parent && (expectedLeft ? parent.left == child : parent.right == child);
+        }
+
+        private static long structureVersionOf(Node<?, ?> node) {
+            return node.structureVersion;
+        }
+
+        /**
+         * Traverses without read locks. A stable even structureVersion validates every
+         * snapshot; the write lock and a second validation protect each mutation.
+         */
+        private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int retryCount = 0;
+
+            retryInsertAtRoot:
+            while (true) {
+                long rootVersion = structureVersionOf(this.rootroot);
+                if ((rootVersion & 1L) != 0L) {
+                    Node.retryBackoff(++retryCount);
+                    continue;
+                }
+
+                Node<K, V> current = this.rootroot.right;
+                if (structureVersionOf(this.rootroot) != rootVersion) {
+                    Node.retryBackoff(++retryCount);
+                    continue;
+                }
+
+                if (current == null) {
+                    this.rootroot.lockWrite();
+                    try {
+                        if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
+                            Node.retryBackoff(++retryCount);
+                            continue;
+                        }
+                        this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        this.rootroot.recalculateHeightLocked();
+                        return;
+                    }
+                    finally {
+                        this.rootroot.unlockWrite();
+                    }
+                }
+
+                Node<K, V> expectedParent = this.rootroot;
+                long expectedParentVersion = rootVersion;
+                boolean expectedLeft = false;
+                while (true) {
+                    long currentVersion = current.structureVersion;
+                    if ((currentVersion & 1L) != 0L) {
+                        Node.retryBackoff(++retryCount);
+                        continue retryInsertAtRoot;
+                    }
+
+                    if (structureVersionOf(expectedParent) != expectedParentVersion
+                            || !isExpectedChild(expectedParent, current, expectedLeft)) {
+                        Node.retryBackoff(++retryCount);
+                        continue retryInsertAtRoot;
+                    }
+
+                    int cmp = keyToInsert.compareTo(current.key);
+                    Node<K, V> child = cmp < 0 ? current.left : cmp > 0 ? current.right : null;
+
+                    if (current.structureVersion != currentVersion
+                            || structureVersionOf(expectedParent) != expectedParentVersion) {
+                        Node.retryBackoff(++retryCount);
+                        continue retryInsertAtRoot;
+                    }
+
+                    if (cmp == 0) {
+                        current.lockWrite();
+                        try {
+                            if (current.structureVersion != currentVersion + 1L
+                                    || structureVersionOf(expectedParent) != expectedParentVersion
+                                    || !isExpectedChild(expectedParent, current, expectedLeft)) {
+                                Node.retryBackoff(++retryCount);
+                                continue retryInsertAtRoot;
+                            }
+                            current.value = valueUpdate.update(current.value);
+                            return;
+                        }
+                        finally {
+                            current.unlockWrite();
+                        }
+                    }
+
+                    if (child != null) {
+                        expectedParent = current;
+                        expectedParentVersion = currentVersion;
+                        expectedLeft = cmp < 0;
+                        current = child;
+                        continue;
+                    }
+
+                    current.lockWrite();
+                    try {
+                        if (current.structureVersion != currentVersion + 1L
+                                || structureVersionOf(expectedParent) != expectedParentVersion
+                                || !isExpectedChild(expectedParent, current, expectedLeft)) {
+                            Node.retryBackoff(++retryCount);
+                            continue retryInsertAtRoot;
+                        }
+
+                        Node<K, V> actualChild = cmp < 0 ? current.left : current.right;
+                        if (actualChild != null) {
+                            Node.retryBackoff(++retryCount);
+                            continue retryInsertAtRoot;
+                        }
+
+                        boolean insertedAsOnlyChild = cmp < 0 ? current.right == null : current.left == null;
+                        Node<K, V> inserted = Node.create(current, keyToInsert, valueFactory);
+                        if (cmp < 0) {
+                            current.left = inserted;
+                        }
+                        else {
+                            current.right = inserted;
+                        }
+
+                        if (insertedAsOnlyChild) {
+                            current.rebalanceRepairWithWriteLocks(inserted);
+                        }
+                        else {
+                            current.recalculateHeightLocked();
+                        }
+                        return;
+                    }
+                    finally {
+                        if (current.isLockWrite()) {
+                            current.unlockWrite();
+                        }
+                    }
+                }
+            }
         }
 
         // hand over hand recursive
