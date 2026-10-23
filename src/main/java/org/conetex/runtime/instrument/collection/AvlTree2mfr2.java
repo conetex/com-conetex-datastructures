@@ -246,10 +246,6 @@ public final class AvlTree2mfr2 {
             this.unlockReadImpl();
         }
 
-        void unlockRead2() {
-            this.unlockReadImpl();
-        }
-
         private void unlockReadImpl() {
             synchronized (this.nodeLock) {
                 int count = this.readHoldCountLocked(Thread.currentThread());
@@ -266,10 +262,6 @@ public final class AvlTree2mfr2 {
 
         private boolean isLockWrite() {
             return this.writerThreader == Thread.currentThread();
-        }
-
-        boolean tryLockRead2() {
-            return this.tryLockReadImpl();
         }
 
         boolean tryLockRead() {
@@ -309,20 +301,11 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        void lockUpgrade2() {
-            this.waitForWriteLock(true);
-        }
-
         void lockUpgrade() {
             this.waitForWriteLock(true);
         }
 
         void lockDowngrade() {
-            this.unlockWrite();
-            this.lockReadX();
-        }
-
-        void lockDowngrade2() {
             this.unlockWrite();
             this.lockReadX();
         }
@@ -946,9 +929,9 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
         private boolean insertWithWriteLocksRecursiveNew(Node<K, V> grandParent, Node<K, V> parent, int downRotateGen, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
 
-            parent.unlockRead2();
+            parent.unlockRead();
 
-            while (!this.tryLockRead2()) {
+            while (!this.tryLockRead()) {
                 Node.retryBackoff(++retryCount);
             }
 
@@ -981,7 +964,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                         this.parent != parent
 //                                || (grandParent != null && parent.parent != grandParent)
                 ) {
-                    this.unlockRead2();
+                    this.unlockRead();
                     return false;
                 }
 
@@ -989,7 +972,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                 if (
                         this.downRotationGeneration != downRotateGen
                 ) {
-                    this.unlockRead2();
+                    this.unlockRead();
                     return false;
                 }
 
@@ -1001,7 +984,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
                     if (left == null) {
 
-                        this.lockUpgrade2();
+                        this.lockUpgrade();
                         if (
                                 this.parent != parent
                                         || (grandParent != null && parent.parent != grandParent)
@@ -1025,13 +1008,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                                 return true;
                             }
                         }
-                        this.lockDowngrade2();
+                        this.lockDowngrade();
                         if (
                                 this.parent != parent
                                         || (grandParent != null && parent.parent != grandParent)
 // ???!                                 || left != this.left
                         ) {
-                            this.unlockRead2();
+                            this.unlockRead();
                             return false;
                         }
 
@@ -1046,7 +1029,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                             //System.out.println(Thread.currentThread() + " - 3 did not unlock read " + this);
                             return false;
                         }
-                        while (!this.tryLockRead2()) {
+                        while (!this.tryLockRead()) {
                             Node.retryBackoff(++retryCount);
                         }
                         continue tryToInsertIntoCurrent;
@@ -1060,7 +1043,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
                     if (right == null) {
 
-                        this.lockUpgrade2();
+                        this.lockUpgrade();
                         if (this.parent != parent
                                 || (grandParent != null && parent.parent != grandParent)
 // ???                               || right != this.right
@@ -1083,13 +1066,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                                 return true;
                             }
                         }
-                        this.lockDowngrade2();
+                        this.lockDowngrade();
                         if (
                                 this.parent != parent
                                         || (grandParent != null && parent.parent != grandParent)
 // ???!                                 || right != this.right
                         ) {
-                            this.unlockRead2();
+                            this.unlockRead();
                             return false;
                         }
 
@@ -1104,7 +1087,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                             //System.out.println(Thread.currentThread() + " - 2 did not unlock read " + this);
                             return false;
                         }
-                        while (!this.tryLockRead2()) {
+                        while (!this.tryLockRead()) {
                             Node.retryBackoff(++retryCount);
                         }
                         continue tryToInsertIntoCurrent;
@@ -1118,13 +1101,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                                 || (grandParent != null && parent.parent != grandParent)
                 ) {
                     //System.out.println(Thread.currentThread() + " - 1 did not unlock read " + this);
-                    this.unlockRead2();
+                    this.unlockRead();
                     return false;
                 }
 
                 // cmp == 0
                 this.value = valueUpdate.update(this.value);
-                this.unlockRead2();
+                this.unlockRead();
                 return true;
             }
         }
@@ -2597,13 +2580,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             int retryCount = 0;
             retryInsertAtRoot: while (true) {
 
-                while (!this.rootroot.tryLockRead2()) {
+                while (!this.rootroot.tryLockRead()) {
                     Node.retryBackoff(++retryCount);
                 }
 
                 Node<K, V> root = this.rootroot.right;
                 if (this.rootroot.right == null) {
-                    this.rootroot.unlockRead2();
+                    this.rootroot.unlockRead();
                     this.rootroot.lockWrite();
                     if (this.rootroot.right == null) {
                         this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
