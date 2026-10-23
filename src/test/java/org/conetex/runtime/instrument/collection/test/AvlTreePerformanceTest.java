@@ -149,8 +149,15 @@ public class AvlTreePerformanceTest {
                 } finally { latch.countDown(); }
             });
         }
-        latch.await();
-        ex.shutdown();
+        boolean tasksCompleted = latch.await(10, TimeUnit.MINUTES);
+        boolean executorTerminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                ex, tasksCompleted ? 30 : 0, TimeUnit.SECONDS);
+        if (!tasksCompleted) {
+            throw new AssertionError("Benchmark workers timed out");
+        }
+        if (!executorTerminated) {
+            throw new AssertionError("Benchmark workers remain active after cancellation");
+        }
         return System.currentTimeMillis() - start;
     }
 }

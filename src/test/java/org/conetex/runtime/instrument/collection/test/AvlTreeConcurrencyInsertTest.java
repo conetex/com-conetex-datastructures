@@ -74,8 +74,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         // Threads abwarten (Quiescence)
-        executor.shutdown();
-        boolean finished = executor.awaitTermination(360, TimeUnit.SECONDS);
+        boolean finished = ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS);
         System.out.println("concurrentMapSizeInvariants insert done");
         assertTrue(finished, "Der Map-Concurrency-Test lief in ein Timeout!");
 
@@ -216,8 +215,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 insert test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "AvlTree3 insert test timed out; workers remain active after cancellation");
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         System.out.println("concurrentMapInsertKeepsAllKeys insert done");
@@ -271,8 +270,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 trap test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "AvlTree3 trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertNeverUpdatesUniqueKeys insert done");
 
@@ -328,8 +327,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 slow-factory trap test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "AvlTree3 slow-factory trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
 
@@ -409,8 +408,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 slow-factory trap test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "AvlTree3 slow-factory trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
 
@@ -426,7 +425,7 @@ public class AvlTreeConcurrencyInsertTest {
                 System.err.print("mfr missing " + key);
                 for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     if(current.key().equals(key)){
-                        System.err.print("... aber da - schau " + current.key() + " ");
+                        System.err.print("... aber da - schau 1 " + current.key() + " " + ((AvlTree2mfr2.Node)current).height() + " ");
                         break;
                     }
                 }
@@ -548,8 +547,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "AvlTree3 alternating-wait test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "AvlTree3 alternating-wait test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertAlternatingWaitPerf insert done");
 
@@ -565,7 +564,7 @@ public class AvlTreeConcurrencyInsertTest {
                 System.err.print("alternating missing " + key);
                 for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     if(current.key().equals(key)){
-                        System.err.print("... aber da - schau " + current.key() + " ");
+                        System.err.print("... aber da - schau 2 " + current.key() + " " + ((AvlTree2mfr2.Node)current).height() + " ");
                         break;
                     }
                 }
@@ -654,8 +653,8 @@ public class AvlTreeConcurrencyInsertTest {
             });
         }
 
-        executor.shutdown();
-        assertTrue(executor.awaitTermination(360, TimeUnit.SECONDS), "concurrentMapInsertSharedQueuePerf test timed out");
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
+                "concurrentMapInsertSharedQueuePerf test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertSharedQueuePerf insert done");
 
@@ -670,7 +669,7 @@ public class AvlTreeConcurrencyInsertTest {
                 System.err.print("sharedQueue missing " + key);
                 for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     if(current.key().equals(key)){
-                        System.err.print("... aber da - schau " + current.key() + " ");
+                        System.err.print("... aber da - schau 3 " + current.key() + " "  + ((AvlTree2mfr2.Node)current).height() + " ");
                         break;
                     }
                 }
@@ -696,6 +695,14 @@ public class AvlTreeConcurrencyInsertTest {
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
+
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(8, 32000, 0L, 0L);
@@ -713,6 +720,75 @@ public class AvlTreeConcurrencyInsertTest {
         concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
         concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(32, 32000, 0L, 0L);
+    }
+
+    @Test
+    void a1_concurrentMapInsertSharedQueueHighParallelFastMulti3() throws InterruptedException {
+        // Viele Threads, schnelle Inserts, maximale Parallelität im gleichen Teilbaum
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 64000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 32000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 16000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(64, 8000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 64000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 32000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 16000, 0L, 0L);
+
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+        concurrentMapInsertSharedQueuePerf(128, 8000, 0L, 0L);
+
+
     }
 
     @Test

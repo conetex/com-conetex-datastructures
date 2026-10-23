@@ -159,10 +159,10 @@ public class AvlTreeValidator {
 
         // 1. Sortierung prüfen (Knoten müssen strikt zwischen min und max liegen)
         if (min != null && key.compareTo(min) <= 0) {
-            //System.err.println("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
+            System.err.println("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
         }
         if (max != null && key.compareTo(max) >= 0) {
-            //System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
+            System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
         }
 
         AvlTree2mfr2.Node<K, V> nodeL = node.left() instanceof AvlTree2mfr2.Node<K, V> ? (AvlTree2mfr2.Node<K, V>)node.left() : null;

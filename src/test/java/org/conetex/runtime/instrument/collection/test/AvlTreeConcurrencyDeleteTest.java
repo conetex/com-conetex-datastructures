@@ -110,12 +110,14 @@ public class AvlTreeConcurrencyDeleteTest {
 
         // Warten, bis alle Threads fertig sind (Timeout zur Sicherheit gegen Deadlocks)
         boolean completed = latch.await(480, java.util.concurrent.TimeUnit.SECONDS);
-        executor.shutdown();
+        boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                executor, completed ? 30 : 0, java.util.concurrent.TimeUnit.SECONDS);
 
         System.out.println("concurrentStress insert done");
 
         // 1. Crash-Check: Lief alles durch?
         assertTrue(completed, "Der Test lief in einen Deadlock (Timeout überschritten)!");
+        assertTrue(terminated, "Worker laufen nach Abbruch weiterhin; der Baum wird nicht geprüft");
         if (!exceptions.isEmpty()) {
             exceptions.get(0).printStackTrace();
             fail("Es sind Exceptions in den Worker-Threads aufgetreten (z.B. NPEs oder ConcurrentModification). Siehe Konsole.");
