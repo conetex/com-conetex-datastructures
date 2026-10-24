@@ -114,8 +114,9 @@ public final class AvlTree2mfr2 {
         private volatile int wantToWrite;
         private volatile int wantUpGrade;
         private volatile Thread writerThreader;
-        /** Even while stable, odd while an outermost write lock is held. */
+        /** Odd while a structurally relevant writer is active; value-only writers keep it even. */
         private volatile long structureVersion;
+        private boolean writeLockMarksStructure;
 
         private int readHoldCountLocked(Thread thread) {
             if (this.firstReader == thread) {
@@ -192,6 +193,10 @@ public final class AvlTree2mfr2 {
         }
 
         private void waitForWriteLock(boolean upgrade) {
+            this.waitForWriteLock(upgrade, true);
+        }
+
+        private void waitForWriteLock(boolean upgrade, boolean markStructure) {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
             synchronized (this.nodeLock) {
@@ -236,6 +241,13 @@ public final class AvlTree2mfr2 {
                 this.writerThreader = current;
                 this.writeHoldCount++;
                 if (outermostWriteLock) {
+                    this.writeLockMarksStructure = markStructure;
+                    if (markStructure) {
+                        this.structureVersion++;
+                    }
+                }
+                else if (markStructure && !this.writeLockMarksStructure) {
+                    this.writeLockMarksStructure = true;
                     this.structureVersion++;
                 }
             }
@@ -296,6 +308,10 @@ public final class AvlTree2mfr2 {
             this.waitForWriteLock(false);
         }
 
+        private void lockValueWrite() {
+            this.waitForWriteLock(false, false);
+        }
+
         void lockRepair() {
             synchronized (this.nodeLock) {
                 this.wantToWrite++;
@@ -326,6 +342,11 @@ public final class AvlTree2mfr2 {
                 this.writerThreader = current;
                 this.writeHoldCount++;
                 if (outermostWriteLock) {
+                    this.writeLockMarksStructure = true;
+                    this.structureVersion++;
+                }
+                else if (!this.writeLockMarksStructure) {
+                    this.writeLockMarksStructure = true;
                     this.structureVersion++;
                 }
                 return true;
@@ -338,7 +359,10 @@ public final class AvlTree2mfr2 {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
                 if (--this.writeHoldCount == 0) {
-                    this.structureVersion++;
+                    if (this.writeLockMarksStructure) {
+                        this.structureVersion++;
+                        this.writeLockMarksStructure = false;
+                    }
                     this.writerThreader = null;
                     this.nodeLock.notifyAll();
                 }
@@ -2607,6 +2631,22 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             return node.structureVersion;
         }
 
+        private static void retryRootBusy(int retryCount) {
+            Node.retryBackoff(retryCount);
+        }
+
+        private static void retryNodeBusy(int retryCount) {
+            Node.retryBackoff(retryCount);
+        }
+
+        private static void retryEdgeChanged(int retryCount) {
+            Node.retryBackoff(retryCount);
+        }
+
+        private static void retryAfterWriteValidation(int retryCount) {
+            Node.retryBackoff(retryCount);
+        }
+
         /**
          * Traverses without read locks. A stable even structureVersion validates every
          * snapshot; the write lock and a second validation protect each mutation.
@@ -2618,13 +2658,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             while (true) {
                 long rootVersion = structureVersionOf(this.rootroot);
                 if ((rootVersion & 1L) != 0L) {
-                    Node.retryBackoff(++retryCount);
+                    retryRootBusy(++retryCount);
                     continue;
                 }
 
                 Node<K, V> current = this.rootroot.right;
                 if (structureVersionOf(this.rootroot) != rootVersion) {
-                    Node.retryBackoff(++retryCount);
+                    retryEdgeChanged(++retryCount);
                     continue;
                 }
 
@@ -2632,7 +2672,7 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     this.rootroot.lockWrite();
                     try {
                         if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
-                            Node.retryBackoff(++retryCount);
+                            retryAfterWriteValidation(++retryCount);
                             continue;
                         }
                         this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
@@ -2650,13 +2690,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                 while (true) {
                     long currentVersion = current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
-                        Node.retryBackoff(++retryCount);
+                        retryNodeBusy(++retryCount);
                         continue retryInsertAtRoot;
                     }
 
                     if (structureVersionOf(expectedParent) != expectedParentVersion
                             || !isExpectedChild(expectedParent, current, expectedLeft)) {
-                        Node.retryBackoff(++retryCount);
+                        retryEdgeChanged(++retryCount);
                         continue retryInsertAtRoot;
                     }
 
@@ -2665,17 +2705,17 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
                     if (current.structureVersion != currentVersion
                             || structureVersionOf(expectedParent) != expectedParentVersion) {
-                        Node.retryBackoff(++retryCount);
+                        retryEdgeChanged(++retryCount);
                         continue retryInsertAtRoot;
                     }
 
                     if (cmp == 0) {
-                        current.lockWrite();
+                        current.lockValueWrite();
                         try {
-                            if (current.structureVersion != currentVersion + 1L
+                            if (current.structureVersion != currentVersion
                                     || structureVersionOf(expectedParent) != expectedParentVersion
                                     || !isExpectedChild(expectedParent, current, expectedLeft)) {
-                                Node.retryBackoff(++retryCount);
+                                retryAfterWriteValidation(++retryCount);
                                 continue retryInsertAtRoot;
                             }
                             current.value = valueUpdate.update(current.value);
@@ -2699,13 +2739,13 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                         if (current.structureVersion != currentVersion + 1L
                                 || structureVersionOf(expectedParent) != expectedParentVersion
                                 || !isExpectedChild(expectedParent, current, expectedLeft)) {
-                            Node.retryBackoff(++retryCount);
+                            retryAfterWriteValidation(++retryCount);
                             continue retryInsertAtRoot;
                         }
 
                         Node<K, V> actualChild = cmp < 0 ? current.left : current.right;
                         if (actualChild != null) {
-                            Node.retryBackoff(++retryCount);
+                            retryAfterWriteValidation(++retryCount);
                             continue retryInsertAtRoot;
                         }
 
