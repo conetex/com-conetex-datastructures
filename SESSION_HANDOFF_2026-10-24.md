@@ -283,7 +283,7 @@ Die neue value-only Optimierung sollte vor allem Update-Szenarien weiter verbess
 
 Empfohlene Reihenfolge beim Fortsetzen:
 
-1. Aktuellen uncommitteten Stand erneut benchmarken:
+1. Aktuellen Stand erneut benchmarken:
    - Create und Update getrennt betrachten
    - VisualVM-Kategorien vergleichen
 2. Prüfen, ob `retryNodeBusy`/`retryRootBusy` im Update-Szenario deutlich sinken.
@@ -322,5 +322,6 @@ Erwartung nach `lockValueWrite()`:
 
 Für eine neue Session kann folgender Prompt verwendet werden:
 
-> Lies bitte `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe danach den aktuellen Git-Diff von `AvlTree2mfr2.java`. Wir setzen die Arbeit am optimistischen Concurrent-AVL genau ab Abschnitt 11 fort. Der aktuelle uncommittete Stand enthält Retry-Diagnostik und einen value-only Write-Lock; der breite Versuch, Rebalance-Writer nicht mehr zu versionieren, war inkorrekt und wurde zurückgenommen. Verwende zur Validierung zunächst ausschließlich `AvlTreeConcurrencyInsertTest`.
+> Lies bitte `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe danach den aktuellen Git-Diff von `AvlTree2mfr2.java`. Bevor wir die Arbeit am optimistischen Concurrent-AVL  ab Abschnitt 11 fortsetzen, versuche bitte zu klären, ob in insertOptimistically tatsächlic immer "continue retryInsertAtRoot" gemacht werden muss. das kostet sehr viel performance. Der aktuelle Stand enthält Retry-Diagnostik und einen value-only Write-Lock; der breite Versuch, Rebalance-Writer nicht mehr zu versionieren, war inkorrekt und wurde zurückgenommen. Verwende zur Validierung zunächst ausschließlich `AvlTreeConcurrencyInsertTest`.
+> 
 
