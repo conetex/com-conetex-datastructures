@@ -1276,11 +1276,11 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                             }
 
                             //nextToBalance =
-                            //parent.lockedMarkStructureOn();
-                            //current.lockedMarkStructureOn();
+                            parent.lockedMarkStructureOn();
+                            current.lockedMarkStructureOn();
                             rebalanceAtLocked(parent, current, currentIsLeft, "i");
-                            //current.lockedMarkStructureOff();
-                            //parent.lockedMarkStructureOff();
+                            current.lockedMarkStructureOff();
+                            parent.lockedMarkStructureOff();
 
                             actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
                             actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
