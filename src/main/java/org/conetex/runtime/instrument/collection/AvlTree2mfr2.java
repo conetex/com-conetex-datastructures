@@ -1243,82 +1243,80 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
                     int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
 
-                    if(! parent.isLockWrite()){
-                        parent.lockValueWrite();
-                    }
-                    try {
-                        if (current.parent != parent || !isDirectChild(parent, current)) {
-                            continue loopRetryBalanceCurrent;
+                    synchronized(parent) {
+                        if (!parent.isLockWrite()) {
+                            parent.lockValueWrite();
                         }
-                        current.lockValueWrite();
-
                         try {
-
                             if (current.parent != parent || !isDirectChild(parent, current)) {
-                                System.err.println("this can not happen since parent is locked - but looks like it can");
                                 continue loopRetryBalanceCurrent;
                             }
+                            synchronized (current) {
+                                current.lockValueWrite();
+                                try {
 
-                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                            if (            actualCurrentHeight < 3 ||
-                                    (
-                                            actualCurrentHeight == current.height
-                                                    && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
-                                    )
-                            ) {
-                                if (actualCurrentHeight != current.height) {
-                                    current.recalculateHeightLocked();
-                                }
-                                nextToBalance = parent;
-                                // we do not need to repair current... go for parent
-                                break loopRetryBalanceCurrent;
-                            }
+                                    if (current.parent != parent || !isDirectChild(parent, current)) {
+                                        System.err.println("this can not happen since parent is locked - but looks like it can");
+                                        continue loopRetryBalanceCurrent;
+                                    }
 
-                            //nextToBalance =
-                            parent.lockedMarkStructureOn();
-                            current.lockedMarkStructureOn();
-                            rebalanceAtLocked(parent, current, currentIsLeft, "i");
-                            current.lockedMarkStructureOff();
-                            parent.lockedMarkStructureOff();
-
-                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                            if( actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1 ){
-                                // current is not ok
-                                nextToBalance = current;
-                            }
-                            else{
-                                Node<K, V> currentParent = (Node<K, V>)current.parent;
-                                int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
-                                int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
-                                if( actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1 ){
-                                    // currentParent is not ok
-                                    nextToBalance = currentParent;
-                                }
-                                else{
-                                    int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
-                                    int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
-                                    if( actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1 ){
-                                        // parent is not ok
+                                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                                    if (actualCurrentHeight < 3 ||
+                                            (
+                                                    actualCurrentHeight == current.height
+                                                            && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                                            )
+                                    ) {
+                                        if (actualCurrentHeight != current.height) {
+                                            current.recalculateHeightLocked();
+                                        }
                                         nextToBalance = parent;
+                                        // we do not need to repair current... go for parent
+                                        break loopRetryBalanceCurrent;
                                     }
-                                    else{
-                                        // everything is ok
-                                        nextToBalance = null;
+
+                                    //nextToBalance =
+                                    parent.lockedMarkStructureOn();
+                                    current.lockedMarkStructureOn();
+                                    rebalanceAtLocked(parent, current, currentIsLeft, "i");
+                                    current.lockedMarkStructureOff();
+                                    parent.lockedMarkStructureOff();
+
+                                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                                    if (actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+                                        // current is not ok
+                                        nextToBalance = current;
+                                    } else {
+                                        Node<K, V> currentParent = (Node<K, V>) current.parent;
+                                        int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
+                                        int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
+                                        if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
+                                            // currentParent is not ok
+                                            nextToBalance = currentParent;
+                                        } else {
+                                            int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                            int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
+                                            if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
+                                                // parent is not ok
+                                                nextToBalance = parent;
+                                            } else {
+                                                // everything is ok
+                                                nextToBalance = null;
+                                            }
+                                        }
                                     }
+
+                                    break loopRetryBalanceCurrent;
+
+                                } finally {
+                                    current.unlockWrite();
                                 }
                             }
-
-                            break loopRetryBalanceCurrent;
-
+                        } finally {
+                            parent.unlockWrite();
                         }
-                        finally {
-                            current.unlockWrite();
-                        }
-                    }
-                    finally {
-                        parent.unlockWrite();
                     }
                 }
 
@@ -1373,7 +1371,6 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                             continue loopRetryBalanceCurrent;
                         }
                         current.lockWrite();
-
                         try {
 
                             if (current.parent != parent || !isDirectChild(parent, current)) {
@@ -2863,8 +2860,9 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     }
 
                     if (cmp == 0) {
-                        current.lockValueWrite();
-                        try {
+                        //synchronized (current) {
+                            current.lockValueWrite();
+                            try {
                             /*
                             if (current.structureVersion != currentVersion
                                     || structureVersionOf(expectedParent) != expectedParentVersion
@@ -2873,12 +2871,12 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                                 continue retryInsertAtRoot;
                             }
                             */
-                            current.value = valueUpdate.update(current.value);
-                            return;
-                        }
-                        finally {
-                            current.unlockWrite();
-                        }
+                                current.value = valueUpdate.update(current.value);
+                                return;
+                            } finally {
+                                current.unlockWrite();
+                            }
+                        //}
                     }
 
                     if (child != null) {
@@ -2889,52 +2887,53 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                         continue;
                     }
 
-                    current.lockWrite();
-                    try {
-                        child = current;
-                        if (current.structureVersion != currentVersion + 1L) {
-                            retryAfterWriteValidation(++retryCount);
-                            continue;// retryInsertAtRoot;
-                        }
-                        if (structureVersionOf(expectedParent) != expectedParentVersion
-                                || !isExpectedChild(expectedParent, current, expectedLeft)) {
-                            retryAfterWriteValidation(++retryCount);
-                            child = expectedParent;
-                            expectedParent = (Node<K, V>)child.parent;
-                            expectedParentVersion = expectedParent.structureVersion;
-                            if(expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>){continue retryInsertAtRoot;}
-                            continue;// retryInsertAtRoot;
-                        }
+                    //synchronized (current) {
+                        current.lockWrite();
+                        try {
+                            child = current;
+                            if (current.structureVersion != currentVersion + 1L) {
+                                retryAfterWriteValidation(++retryCount);
+                                continue;// retryInsertAtRoot;
+                            }
+                            if (structureVersionOf(expectedParent) != expectedParentVersion
+                                    || !isExpectedChild(expectedParent, current, expectedLeft)) {
+                                retryAfterWriteValidation(++retryCount);
+                                child = expectedParent;
+                                expectedParent = (Node<K, V>) child.parent;
+                                expectedParentVersion = expectedParent.structureVersion;
+                                if (expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>) {
+                                    continue retryInsertAtRoot;
+                                }
+                                continue;// retryInsertAtRoot;
+                            }
 
-                        Node<K, V> actualChild = cmp < 0 ? current.left : current.right;
-                        if (actualChild != null) {
-                            retryAfterWriteValidation(++retryCount);
-                            continue;// retryInsertAtRoot;
-                        }
+                            Node<K, V> actualChild = cmp < 0 ? current.left : current.right;
+                            if (actualChild != null) {
+                                retryAfterWriteValidation(++retryCount);
+                                continue;// retryInsertAtRoot;
+                            }
 
-                        boolean insertedAsOnlyChild = cmp < 0 ? current.right == null : current.left == null;
-                        Node<K, V> inserted = Node.create(current, keyToInsert, valueFactory);
-                        if (cmp < 0) {
-                            current.left = inserted;
-                        }
-                        else {
-                            current.right = inserted;
-                        }
+                            boolean insertedAsOnlyChild = cmp < 0 ? current.right == null : current.left == null;
+                            Node<K, V> inserted = Node.create(current, keyToInsert, valueFactory);
+                            if (cmp < 0) {
+                                current.left = inserted;
+                            } else {
+                                current.right = inserted;
+                            }
 
-                        if (insertedAsOnlyChild) {
-                            current.rebalanceRepairWithWriteLocks(inserted);
+                            if (insertedAsOnlyChild) {
+                                current.rebalanceRepairWithWriteLocks(inserted);
+                            } else {
+                                current.recalculateHeightLocked();
+                            }
+                            return;
+                        } finally {
+                            if (current.isLockWrite()) {
+                                current.unlockWrite();
+                            }
+                            current = child;
                         }
-                        else {
-                            current.recalculateHeightLocked();
-                        }
-                        return;
-                    }
-                    finally {
-                        if (current.isLockWrite()) {
-                            current.unlockWrite();
-                        }
-                        current = child;
-                    }
+                    //}
 
                 }
             }
