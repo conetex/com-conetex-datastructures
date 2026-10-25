@@ -2826,14 +2826,25 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                 long expectedParentVersion = rootVersion;
                 boolean expectedLeft = false;
                 while (true) {
+                    /*
+                        current = expectedParent;
+                        expectedParent = (Node<K, V>)current.parent;
+                        expectedParentVersion = expectedParent.structureVersion;
+                        if(expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>){continue retryInsertAtRoot;}
+                    */
+
                     long currentVersion = current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
                         retryNodeBusy(++retryCount);
+                        continue;// retryInsertAtRoot;
+                    }
+
+                    if (structureVersionOf(expectedParent) != expectedParentVersion) {
+                        retryEdgeChanged(++retryCount);
                         continue retryInsertAtRoot;
                     }
 
-                    if (structureVersionOf(expectedParent) != expectedParentVersion
-                            || !isExpectedChild(expectedParent, current, expectedLeft)) {
+                    if (!isExpectedChild(expectedParent, current, expectedLeft)) {
                         retryEdgeChanged(++retryCount);
                         continue retryInsertAtRoot;
                     }
@@ -2841,8 +2852,12 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     int cmp = keyToInsert.compareTo(current.key);
                     Node<K, V> child = cmp < 0 ? current.left : cmp > 0 ? current.right : null;
 
-                    if (current.structureVersion != currentVersion
-                            || structureVersionOf(expectedParent) != expectedParentVersion) {
+                    if (current.structureVersion != currentVersion) {
+                        retryEdgeChanged(++retryCount);
+                        continue;// retryInsertAtRoot;
+                    }
+
+                    if (structureVersionOf(expectedParent) != expectedParentVersion) {
                         retryEdgeChanged(++retryCount);
                         continue retryInsertAtRoot;
                     }
@@ -2850,12 +2865,14 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     if (cmp == 0) {
                         current.lockValueWrite();
                         try {
+                            /*
                             if (current.structureVersion != currentVersion
                                     || structureVersionOf(expectedParent) != expectedParentVersion
                                     || !isExpectedChild(expectedParent, current, expectedLeft)) {
                                 retryAfterWriteValidation(++retryCount);
                                 continue retryInsertAtRoot;
                             }
+                            */
                             current.value = valueUpdate.update(current.value);
                             return;
                         }
@@ -2874,17 +2891,25 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
                     current.lockWrite();
                     try {
-                        if (current.structureVersion != currentVersion + 1L
-                                || structureVersionOf(expectedParent) != expectedParentVersion
+                        child = current;
+                        if (current.structureVersion != currentVersion + 1L) {
+                            retryAfterWriteValidation(++retryCount);
+                            continue;// retryInsertAtRoot;
+                        }
+                        if (structureVersionOf(expectedParent) != expectedParentVersion
                                 || !isExpectedChild(expectedParent, current, expectedLeft)) {
                             retryAfterWriteValidation(++retryCount);
-                            continue retryInsertAtRoot;
+                            child = expectedParent;
+                            expectedParent = (Node<K, V>)child.parent;
+                            expectedParentVersion = expectedParent.structureVersion;
+                            if(expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>){continue retryInsertAtRoot;}
+                            continue;// retryInsertAtRoot;
                         }
 
                         Node<K, V> actualChild = cmp < 0 ? current.left : current.right;
                         if (actualChild != null) {
                             retryAfterWriteValidation(++retryCount);
-                            continue retryInsertAtRoot;
+                            continue;// retryInsertAtRoot;
                         }
 
                         boolean insertedAsOnlyChild = cmp < 0 ? current.right == null : current.left == null;
@@ -2908,7 +2933,9 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                         if (current.isLockWrite()) {
                             current.unlockWrite();
                         }
+                        current = child;
                     }
+
                 }
             }
         }

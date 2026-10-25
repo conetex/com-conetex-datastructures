@@ -322,6 +322,6 @@ Erwartung nach `lockValueWrite()`:
 
 Für eine neue Session kann folgender Prompt verwendet werden:
 
-> Lies bitte `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe danach den aktuellen Git-Diff von `AvlTree2mfr2.java`. Bevor wir die Arbeit am optimistischen Concurrent-AVL  ab Abschnitt 11 fortsetzen, versuche bitte zu klären, ob in insertOptimistically tatsächlic immer "continue retryInsertAtRoot" gemacht werden muss. das kostet sehr viel performance. Der aktuelle Stand enthält Retry-Diagnostik und einen value-only Write-Lock; der breite Versuch, Rebalance-Writer nicht mehr zu versionieren, war inkorrekt und wurde zurückgenommen. Verwende zur Validierung zunächst ausschließlich `AvlTreeConcurrencyInsertTest`.
+> Lies bitte `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe danach den aktuellen Git-Diff von `AvlTree2mfr2.java`. Bevor wir die Arbeit am optimistischen Concurrent-AVL  ab Abschnitt 11 fortsetzen, versuche bitte zu klären, ob in insertOptimistically tatsächlich immer "continue retryInsertAtRoot" gemacht werden muss. das kostet sehr viel performance. Der aktuelle Stand enthält Retry-Diagnostik und einen value-only Write-Lock; der breite Versuch, Rebalance-Writer nicht mehr zu versionieren, war inkorrekt und wurde zurückgenommen. Verwende zur Validierung zunächst ausschließlich `AvlTreeConcurrencyInsertTest`.
 > 
 
