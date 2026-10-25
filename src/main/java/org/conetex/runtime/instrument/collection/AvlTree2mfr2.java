@@ -312,6 +312,17 @@ public final class AvlTree2mfr2 {
             this.waitForWriteLock(false, false);
         }
 
+        private void lockedMarkStructureOn() {
+            this.writeLockMarksStructure = true;
+            this.structureVersion++;
+        }
+
+        private void lockedMarkStructureOff() {
+            this.structureVersion++;
+            this.writeLockMarksStructure = false;
+        }
+
+
         void lockRepair() {
             synchronized (this.nodeLock) {
                 this.wantToWrite++;
@@ -1192,6 +1203,11 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
         }
 
         private <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
+            if (current.parent instanceof Node<K, V> parent) { // hier nur mal so
+                if(parent.isLockWrite()){
+                    parent.unlockWrite();
+                }
+            }
             if (skipRepair) {
                 if (current.parent instanceof Node<K, V> parent) {
                     if(parent.isLockWrite()){
@@ -1204,6 +1220,128 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
         }
 
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
+            int guard = 0;
+            int currentIsLeft = 0;
+            while (current != null && !current.isOverRoot()) {
+                if (guard > 100_000) {
+                    System.err.println("AVL repair did not converge for key " + current.key);
+                }
+                if (++guard > 1_000_000) {
+                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
+                }
+                Node<K, V> nextToBalance;
+                int retryCount = 0;
+                loopRetryBalanceCurrent:
+                while (true) {
+
+                    if (!(current.parent instanceof Node<K, V> parent)) {
+                        System.err.println("this does not happen");
+                        nextToBalance = null;
+                        break loopRetryBalanceCurrent;
+                    }
+
+                    int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                    int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+
+                    if(! parent.isLockWrite()){
+                        parent.lockValueWrite();
+                    }
+                    try {
+                        if (current.parent != parent || !isDirectChild(parent, current)) {
+                            continue loopRetryBalanceCurrent;
+                        }
+                        current.lockValueWrite();
+
+                        try {
+
+                            if (current.parent != parent || !isDirectChild(parent, current)) {
+                                System.err.println("this can not happen since parent is locked - but looks like it can");
+                                continue loopRetryBalanceCurrent;
+                            }
+
+                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                            if (            actualCurrentHeight < 3 ||
+                                    (
+                                            actualCurrentHeight == current.height
+                                                    && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                                    )
+                            ) {
+                                if (actualCurrentHeight != current.height) {
+                                    current.recalculateHeightLocked();
+                                }
+                                nextToBalance = parent;
+                                // we do not need to repair current... go for parent
+                                break loopRetryBalanceCurrent;
+                            }
+
+                            //nextToBalance =
+                            parent.lockedMarkStructureOn();
+                            current.lockedMarkStructureOn();
+                            rebalanceAtLocked(parent, current, currentIsLeft, "i");
+                            current.lockedMarkStructureOff();
+                            parent.lockedMarkStructureOff();
+
+                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                            if( actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1 ){
+                                // current is not ok
+                                nextToBalance = current;
+                            }
+                            else{
+                                Node<K, V> currentParent = (Node<K, V>)current.parent;
+                                int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
+                                int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
+                                if( actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1 ){
+                                    // currentParent is not ok
+                                    nextToBalance = currentParent;
+                                }
+                                else{
+                                    int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                    int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
+                                    if( actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1 ){
+                                        // parent is not ok
+                                        nextToBalance = parent;
+                                    }
+                                    else{
+                                        // everything is ok
+                                        nextToBalance = null;
+                                    }
+                                }
+                            }
+
+                            break loopRetryBalanceCurrent;
+
+                        }
+                        finally {
+                            current.unlockWrite();
+                        }
+                    }
+                    finally {
+                        parent.unlockWrite();
+                    }
+                }
+
+                if(nextToBalance != null) {
+                    if (current == nextToBalance.left) {
+                        currentIsLeft = -1;//0;//
+                    } else if (current == nextToBalance.right) {
+                        currentIsLeft = 1;//0;//
+                    }
+                    else{
+                        if(nextToBalance == current){ // nextToBalance != parent2
+                            currentIsLeft = 0;//nextToBalance = current ... we now take over other threads todos ;-)
+                        }
+
+                    }
+                }
+
+                current = nextToBalance;
+
+            }
+        }
+
+        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImplOrg(Node<K, V> current) {
             int guard = 0;
             int currentIsLeft = 0;
             while (current != null && !current.isOverRoot()) {

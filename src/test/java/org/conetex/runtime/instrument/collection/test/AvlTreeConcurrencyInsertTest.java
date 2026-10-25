@@ -669,7 +669,7 @@ public class AvlTreeConcurrencyInsertTest {
                 System.err.print("sharedQueue missing " + key);
                 for (AvlTree2mfr2.Entry<Integer, String> current : map) {
                     if(current.key().equals(key)){
-                        System.err.print("... aber da - schau 3 " + current.key() + " "  + ((AvlTree2mfr2.Node)current).height() + " ");
+                        System.err.print("... aber da - schau 3 " + current.key() + " " + " ");
                         break;
                     }
                 }
