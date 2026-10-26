@@ -318,10 +318,211 @@ Erwartung nach `lockValueWrite()`:
 - Update: deutlich weniger Root-/Node-Busy-Retries
 - Create: ungefähr unverändert
 
-## 13. Wiederaufnahme-Prompt
+## 13. Status des früheren Wiederaufnahme-Prompts
 
-Für eine neue Session kann folgender Prompt verwendet werden:
+Die in der früheren Fassung dieses Abschnitts gestellte Frage, ob jeder veraltete
+Snapshot einen Neustart an der Root benötigt, wurde am 26. Oktober 2026 bearbeitet.
+Die daraus entstandene lokale Recovery ist in den folgenden Abschnitten beschrieben.
 
-> Lies bitte `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe danach den aktuellen Git-Diff von `AvlTree2mfr2.java`. Bevor wir die Arbeit am optimistischen Concurrent-AVL  ab Abschnitt 11 fortsetzen, versuche bitte zu klären, ob in insertOptimistically tatsächlich immer "continue retryInsertAtRoot" gemacht werden muss. das kostet sehr viel performance. Der aktuelle Stand enthält Retry-Diagnostik und einen value-only Write-Lock; der breite Versuch, Rebalance-Writer nicht mehr zu versionieren, war inkorrekt und wurde zurückgenommen. Verwende zur Validierung zunächst ausschließlich `AvlTreeConcurrencyInsertTest`.
-> 
+## 14. Implementierte lokale Insert-Recovery
 
+Geänderte Produktionsdatei:
+
+```text
+src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java
+```
+
+Relevante Bereiche im derzeitigen Arbeitsstand:
+
+- `OptimisticInsertPosition`: ungefähr Zeilen 2769-2786
+- `tryRecoveryPosition(...)`: ungefähr Zeilen 2788-2819
+- `findRecoveryPosition(...)`: ungefähr Zeilen 2821-2838
+- `insertOptimistically(...)`: ungefähr Zeilen 2860-3117
+- `downRotationGeneration`: Feld ungefähr Zeile 82
+- Inkremente in den vier Rotationspfaden: ungefähr Zeilen 2123, 2164, 2206/2213 und 2258/2262
+
+Die Zeilennummern können sich durch spätere Edits verschieben; die Symbolnamen sind maßgeblich.
+
+### 14.1 Gespeicherter Pfad
+
+`insertOptimistically(...)` hält während des Abstiegs Snapshots für höchstens vier lokale
+Recovery-Kandidaten:
+
+1. `current`
+2. `expectedParent`
+3. `expectedGrandParent`
+4. `expectedGreatGrandParent`
+
+Für jeden gespeicherten Knoten wird die beim validierten Abstieg beobachtete
+`downRotationGeneration` mitgeführt. `OptimisticInsertPosition` repräsentiert dagegen
+nicht die ganze Kette, sondern nur einen bereits neu validierten Startpunkt mit seinem
+aktuellen Parent, der Parent-Version, beiden relevanten Generationen und der exakten
+Links-/Rechts-Kante.
+
+### 14.2 Validierung eines Recovery-Kandidaten
+
+`tryRecoveryPosition(...)` akzeptiert einen Kandidaten nur, wenn:
+
+- er weder `null` noch `RootRoot` ist,
+- seine `structureVersion` gerade ist,
+- seine `downRotationGeneration` noch dem alten Pfad-Snapshot entspricht,
+- sein aktueller Parent verfügbar ist und eine gerade `structureVersion` besitzt,
+- `candidate.parent == parent` gilt,
+- exakt `parent.left == candidate` oder `parent.right == candidate` gilt,
+- Candidate-Version, Candidate-Generation und Parent-Version nach dem Lesen der Kante
+  unverändert geblieben sind.
+
+Damit wird ein frischer, seqlock-artig validierter Parent-/Edge-Snapshot erzeugt.
+Eine geänderte `structureVersion` gegenüber dem alten Snapshot disqualifiziert den
+Kandidaten nicht grundsätzlich: Ein abgeschlossener Rebalance-Schreibvorgang ist lokal
+unschädlich, solange der Knoten seit dem alten Pfadbeweis nicht nach unten rotiert wurde
+und seine aktuelle Parent-Kante neu stabil validiert werden kann.
+
+### 14.3 Bedeutung von `downRotationGeneration`
+
+Ein Knoten, der nach unten rotiert, kann nicht ohne Weiteres als Startpunkt für denselben
+Such-Key wiederverwendet werden: Sein neuer Teilbaum muss nicht mehr den gesamten früheren
+Suchbereich enthalten. Deshalb wird seine Generation bei jeder solchen Rotation erhöht.
+
+Ein unveränderter Generation-Wert bedeutet hier nicht, dass überhaupt keine Rotation
+stattgefunden hat. Ein Knoten darf nach oben gewandert oder intern verändert worden sein.
+Er darf trotzdem als Recovery-Anker dienen, wenn seine aktuelle Parent-Kante und die
+Versionen erneut stabil gelesen wurden. Entscheidend unsicher ist das seit dem Snapshot
+erfolgte Wandern nach unten.
+
+### 14.4 Verhalten der Retry-Pfade
+
+- Ändert sich nur `current.structureVersion`, bleibt aber seine gespeicherte
+  `downRotationGeneration` gleich, darf derselbe Knoten lokal erneut gelesen werden.
+- Hat sich auch die Generation geändert, wird `current` verworfen und bei seinen
+  gespeicherten Vorfahren nach einem gültigen Anker gesucht.
+- Bei geänderter Parent-Version oder verlorener exakter Parent-/Child-Kante werden
+  `current`, Parent, Grandparent und Great-Grandparent der Reihe nach geprüft.
+- Nach einer fehlgeschlagenen Write-Lock-Validierung wird dieselbe Generationregel
+  ebenfalls angewendet.
+- Während `current` selbst write-gelockt und deshalb ungerade ist, beginnt die Recovery
+  bei den gespeicherten Vorfahren.
+- Nur wenn kein Kandidat validiert werden kann, folgt weiterhin
+  `continue retryInsertAtRoot`.
+
+Root-Retry wurde somit nicht entfernt, sondern vom Standardverhalten zum sicheren
+Fallback gemacht.
+
+## 15. Korrektheitsgrenze der Vier-Ebenen-Recovery
+
+Die Zahl vier ist ausschließlich ein begrenzter Fast Path und keine globale Aussage,
+dass beliebige konkurrierende AVL-Rotationen immer nur vier Ebenen betreffen. Mehrere
+nacheinander oder überlappend ausgeführte Rotationen können alle gespeicherten Kandidaten
+ungültig machen. In diesem Fall wird nicht trotzdem lokal fortgesetzt, sondern an der
+Root neu begonnen.
+
+Die Argumentation setzt weiterhin voraus:
+
+- Es gibt während dieses Pfads keine konkurrierende Löschung beziehungsweise kein
+  Retire/Reclaim von Nodes.
+- Alle Rotationen, bei denen ein Knoten nach unten wandert, erhöhen zuverlässig dessen
+  `downRotationGeneration`.
+- Parent-, Left- und Right-Updates bleiben innerhalb der vorhandenen strukturellen
+  Versionierungs-/Lock-Phasen.
+- Der Root-Sentinel bleibt der ultimative vertrauenswürdige Wiedereinstieg.
+
+Bei Einführung konkurrierender Deletes wäre zusätzlich mindestens ein Removed-/Retired-
+Zustand und ein geeignetes Lebenszeitprotokoll erforderlich.
+
+## 16. Validierung der lokalen Recovery
+
+Erfolgreich ausgeführt wurden:
+
+- Maven-Compile
+- `b_concurrentMapInsertKeepsAllKeys`
+- `bb_concurrentMapInsertNeverUpdatesUniqueKeys`
+- `concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates`
+- `a0_concurrentMapInsertSharedQueueHighParallelFast2` mehrfach, einschließlich fünf
+  finaler Hochlastläufe
+- die vollständige erlaubte Klasse `AvlTreeConcurrencyInsertTest`
+
+Finaler Surefire-Bericht:
+
+```text
+Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 375.0 s
+```
+
+Die vollständige Klasse überschritt zunächst das 300-Sekunden-Limit des aufrufenden
+Terminals, lief im Surefire-Prozess aber weiter und wurde anschließend mit obigem
+Ergebnis abgeschlossen.
+
+Bewusst nicht ausgeführt wurden die sehr langen separaten Rotationstestklassen.
+`git diff --check` ist für `AvlTree2mfr2.java` sauber. Die Handoff-Datei selbst hatte
+vor dieser Aktualisierung bereits einzelne Whitespace-Stellen aus dem alten Prompt;
+diese wurden beim Ersetzen des Abschnitts entfernt.
+
+## 17. Noch nicht gemessene Eigenschaften
+
+Die Tests bestätigen den aktuellen Stand innerhalb der Insert-Testabdeckung, aber noch
+nicht den erwarteten Performancegewinn. Insbesondere wurde nach Einbau der lokalen
+Recovery noch nicht separat gemessen:
+
+- Anzahl erfolgreicher lokaler Recoveries gegenüber Root-Fallbacks
+- CPU-Zeit in `retryRootBusy`, `retryNodeBusy`, `retryEdgeChanged` und
+  `retryAfterWriteValidation`
+- Heavy-create Durchsatz gegenüber Commit `d165293`
+- Auswirkungen der zusätzlichen vier Generation-Snapshots und der nur im Fehlerpfad
+  erzeugten `OptimisticInsertPosition`-Objekte
+
+`retryEdgeChanged` und `retryAfterWriteValidation` waren vor diesem Umbau selten. Es ist
+daher möglich, dass die lokale Recovery korrekt ist, aber im bisherigen Benchmark nur
+einen begrenzten Gesamteffekt hat. Das muss gemessen und darf nicht angenommen werden.
+
+## 18. Aktueller Git-/Workspace-Stand
+
+Zum Zeitpunkt dieses Handoffs:
+
+```text
+HEAD: d165293 (noReadLocks, origin/noReadLocks) do sync not wait
+
+ M SESSION_HANDOFF_2026-10-24.md
+ M src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java
+?? src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java.cleanup-backup
+```
+
+Die lokale Recovery ist noch nicht committed. Die Backup-Datei wurde nicht verändert.
+Vor einem Restore oder Checkout unbedingt den Diff von `AvlTree2mfr2.java` sichern.
+
+Der Produktionsdiff gegenüber `HEAD` umfasste bei der letzten Prüfung ungefähr:
+
+```text
+209 Zeilen Diff: 193 Einfügungen, 16 Löschungen
+```
+
+## 19. Empfohlene nächste Schritte
+
+1. Aktuellen Stand committen oder zunächst als separaten Patch sichern.
+2. Vor weiterer Algorithmusänderung Recovery-Diagnostik ergänzen, zum Beispiel getrennt:
+   - Recovery auf `current`
+   - Recovery auf Parent/Grandparent/Great-Grandparent
+   - Recovery gescheitert, Root-Fallback
+3. Heavy-create und Heavy-update getrennt ohne Debugger benchmarken.
+4. Dieselben Szenarien in VisualVM vergleichen; besonders Root-/Node-Busy und
+   `Thread.yield` beobachten.
+5. Bei unveränderter oder schlechterer Performance prüfen, ob Objektallokation im seltenen
+   Recovery-Pfad relevant ist; nicht vor der Messung mikrooptimieren.
+6. Weitere vom Benutzer ausgeführte BST-/AVL-Invarianten- und Langzeittests abwarten.
+7. Separate Rotationstestklassen weiterhin nur bewusst starten, da sie sehr lange laufen.
+8. Legacy-Read-Lock-Fallback, `IdentityHashMap` und Root-Fallback noch nicht entfernen.
+
+## 20. Neuer Wiederaufnahme-Prompt
+
+Für eine neue Session:
+
+> Lies `SESSION_HANDOFF_2026-10-24.md` vollständig und prüfe anschließend Git-Status und
+> Diff von `AvlTree2mfr2.java`. Der uncommittete Stand implementiert in
+> `insertOptimistically` eine generation-aware lokale Recovery über current, parent,
+> grandparent und great-grandparent. Ein Kandidat darf nur wiederverwendet werden, wenn
+> seine gespeicherte `downRotationGeneration` unverändert ist und seine aktuelle
+> Parent-/Child-Kante mit stabilen geraden `structureVersion`-Snapshots validiert wurde;
+> andernfalls bleibt Root-Retry der Fallback. `AvlTreeConcurrencyInsertTest` ist vollständig
+> mit 23/23 Tests durchgelaufen. Als Nächstes bitte keine weitere Algorithmusänderung
+> vornehmen, sondern zunächst Recovery-Erfolg versus Root-Fallback instrumentieren und
+> danach Heavy-create/Heavy-update benchmarken. Verwende für die anfängliche Validierung
+> weiterhin ausschließlich `AvlTreeConcurrencyInsertTest`; starte die langen
+> Rotationstestklassen nur nach ausdrücklicher Absprache.

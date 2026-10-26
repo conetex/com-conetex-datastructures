@@ -2766,6 +2766,77 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
             return node.structureVersion;
         }
 
+        private static final class OptimisticInsertPosition<K extends Comparable<K>, V> {
+            private final Node<K, V> current;
+            private final Node<K, V> parent;
+            private final long parentVersion;
+            private final int currentDownRotationGeneration;
+            private final int parentDownRotationGeneration;
+            private final boolean currentIsLeft;
+
+            private OptimisticInsertPosition(Node<K, V> current, Node<K, V> parent, long parentVersion,
+                    int currentDownRotationGeneration, int parentDownRotationGeneration, boolean currentIsLeft) {
+                this.current = current;
+                this.parent = parent;
+                this.parentVersion = parentVersion;
+                this.currentDownRotationGeneration = currentDownRotationGeneration;
+                this.parentDownRotationGeneration = parentDownRotationGeneration;
+                this.currentIsLeft = currentIsLeft;
+            }
+        }
+
+        private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> tryRecoveryPosition(
+                Node<K, V> candidate, int expectedDownRotationGeneration) {
+            if (candidate == null || candidate instanceof AvlTree2mfr2.RootRoot<?, ?>) {
+                return null;
+            }
+
+            long candidateVersion = candidate.structureVersion;
+            if ((candidateVersion & 1L) != 0L
+                    || candidate.downRotationGeneration != expectedDownRotationGeneration
+                    || !(candidate.parent instanceof Node<?, ?>)) {
+                return null;
+            }
+
+            Node<K, V> parent = (Node<K, V>) candidate.parent;
+            long parentVersion = parent.structureVersion;
+            if ((parentVersion & 1L) != 0L) {
+                return null;
+            }
+
+            int parentDownRotationGeneration = parent.downRotationGeneration;
+            boolean currentIsLeft = parent.left == candidate;
+            if ((!currentIsLeft && parent.right != candidate)
+                    || candidate.parent != parent
+                    || candidate.structureVersion != candidateVersion
+                    || candidate.downRotationGeneration != expectedDownRotationGeneration
+                    || parent.structureVersion != parentVersion) {
+                return null;
+            }
+
+            return new OptimisticInsertPosition<>(candidate, parent, parentVersion,
+                    expectedDownRotationGeneration, parentDownRotationGeneration, currentIsLeft);
+        }
+
+        private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> findRecoveryPosition(
+                Node<K, V> candidate1, int candidate1DownRotationGeneration,
+                Node<K, V> candidate2, int candidate2DownRotationGeneration,
+                Node<K, V> candidate3, int candidate3DownRotationGeneration,
+                Node<K, V> candidate4, int candidate4DownRotationGeneration) {
+            OptimisticInsertPosition<K, V> position =
+                    tryRecoveryPosition(candidate1, candidate1DownRotationGeneration);
+            if (position == null) {
+                position = tryRecoveryPosition(candidate2, candidate2DownRotationGeneration);
+            }
+            if (position == null) {
+                position = tryRecoveryPosition(candidate3, candidate3DownRotationGeneration);
+            }
+            if (position == null) {
+                position = tryRecoveryPosition(candidate4, candidate4DownRotationGeneration);
+            }
+            return position;
+        }
+
         private static void retryRootBusy(int retryCount) {
             Node.retryBackoff(retryCount);
         }
@@ -2798,6 +2869,8 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                 }
 
                 Node<K, V> current = this.rootroot.right;
+                int expectedCurrentDownRotationGeneration =
+                        current == null ? 0 : current.downRotationGeneration;
                 if (structureVersionOf(this.rootroot) != rootVersion) {
                     retryEdgeChanged(++retryCount);
                     continue;
@@ -2821,42 +2894,111 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
                 Node<K, V> expectedParent = this.rootroot;
                 long expectedParentVersion = rootVersion;
+                int expectedParentDownRotationGeneration = 0;
                 boolean expectedLeft = false;
+                Node<K, V> expectedGrandParent = null;
+                int expectedGrandParentDownRotationGeneration = 0;
+                Node<K, V> expectedGreatGrandParent = null;
+                int expectedGreatGrandParentDownRotationGeneration = 0;
                 while (true) {
-                    /*
-                        current = expectedParent;
-                        expectedParent = (Node<K, V>)current.parent;
-                        expectedParentVersion = expectedParent.structureVersion;
-                        if(expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>){continue retryInsertAtRoot;}
-                    */
-
                     long currentVersion = current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
                         retryNodeBusy(++retryCount);
                         continue;// retryInsertAtRoot;
                     }
 
+                    int currentDownRotationGeneration = current.downRotationGeneration;
+
                     if (structureVersionOf(expectedParent) != expectedParentVersion) {
                         retryEdgeChanged(++retryCount);
-                        continue retryInsertAtRoot;
+                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                current, expectedCurrentDownRotationGeneration,
+                                expectedParent, expectedParentDownRotationGeneration,
+                                expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration);
+                        if (position == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        current = position.current;
+                        expectedParent = position.parent;
+                        expectedParentVersion = position.parentVersion;
+                        expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                        expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                        expectedLeft = position.currentIsLeft;
+                        expectedGrandParent = null;
+                        expectedGreatGrandParent = null;
+                        continue;
                     }
 
                     if (!isExpectedChild(expectedParent, current, expectedLeft)) {
                         retryEdgeChanged(++retryCount);
-                        continue retryInsertAtRoot;
+                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                current, expectedCurrentDownRotationGeneration,
+                                expectedParent, expectedParentDownRotationGeneration,
+                                expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration);
+                        if (position == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        current = position.current;
+                        expectedParent = position.parent;
+                        expectedParentVersion = position.parentVersion;
+                        expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                        expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                        expectedLeft = position.currentIsLeft;
+                        expectedGrandParent = null;
+                        expectedGreatGrandParent = null;
+                        continue;
                     }
 
                     int cmp = keyToInsert.compareTo(current.key);
                     Node<K, V> child = cmp < 0 ? current.left : cmp > 0 ? current.right : null;
+                    int childDownRotationGeneration =
+                            child == null ? 0 : child.downRotationGeneration;
 
                     if (current.structureVersion != currentVersion) {
                         retryEdgeChanged(++retryCount);
-                        continue;// retryInsertAtRoot;
+                        if (current.downRotationGeneration == expectedCurrentDownRotationGeneration) {
+                            continue;
+                        }
+                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                expectedParent, expectedParentDownRotationGeneration,
+                                expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration,
+                                null, 0);
+                        if (position == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        current = position.current;
+                        expectedParent = position.parent;
+                        expectedParentVersion = position.parentVersion;
+                        expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                        expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                        expectedLeft = position.currentIsLeft;
+                        expectedGrandParent = null;
+                        expectedGreatGrandParent = null;
+                        continue;
                     }
 
                     if (structureVersionOf(expectedParent) != expectedParentVersion) {
                         retryEdgeChanged(++retryCount);
-                        continue retryInsertAtRoot;
+                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                current, expectedCurrentDownRotationGeneration,
+                                expectedParent, expectedParentDownRotationGeneration,
+                                expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration);
+                        if (position == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        current = position.current;
+                        expectedParent = position.parent;
+                        expectedParentVersion = position.parentVersion;
+                        expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                        expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                        expectedLeft = position.currentIsLeft;
+                        expectedGrandParent = null;
+                        expectedGreatGrandParent = null;
+                        continue;
                     }
 
                     if (cmp == 0) {
@@ -2880,10 +3022,16 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                     }
 
                     if (child != null) {
+                        expectedGreatGrandParent = expectedGrandParent;
+                        expectedGreatGrandParentDownRotationGeneration = expectedGrandParentDownRotationGeneration;
+                        expectedGrandParent = expectedParent;
+                        expectedGrandParentDownRotationGeneration = expectedParentDownRotationGeneration;
                         expectedParent = current;
                         expectedParentVersion = currentVersion;
+                        expectedParentDownRotationGeneration = currentDownRotationGeneration;
                         expectedLeft = cmp < 0;
                         current = child;
+                        expectedCurrentDownRotationGeneration = childDownRotationGeneration;
                         continue;
                     }
 
@@ -2893,17 +3041,46 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
                             child = current;
                             if (current.structureVersion != currentVersion + 1L) {
                                 retryAfterWriteValidation(++retryCount);
-                                continue;// retryInsertAtRoot;
+                                if (current.downRotationGeneration == expectedCurrentDownRotationGeneration) {
+                                    continue;
+                                }
+                                OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                        expectedParent, expectedParentDownRotationGeneration,
+                                        expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                        expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (position == null) {
+                                    continue retryInsertAtRoot;
+                                }
+                                child = position.current;
+                                expectedParent = position.parent;
+                                expectedParentVersion = position.parentVersion;
+                                expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                                expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                                expectedLeft = position.currentIsLeft;
+                                expectedGrandParent = null;
+                                expectedGreatGrandParent = null;
+                                continue;
                             }
                             if (structureVersionOf(expectedParent) != expectedParentVersion
                                     || !isExpectedChild(expectedParent, current, expectedLeft)) {
                                 retryAfterWriteValidation(++retryCount);
-                                child = expectedParent;
-                                expectedParent = (Node<K, V>) child.parent;
-                                expectedParentVersion = expectedParent.structureVersion;
-                                if (expectedParent instanceof AvlTree2mfr2.RootRoot<K, V>) {
+                                OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                                        expectedParent, expectedParentDownRotationGeneration,
+                                        expectedGrandParent, expectedGrandParentDownRotationGeneration,
+                                        expectedGreatGrandParent, expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (position == null) {
                                     continue retryInsertAtRoot;
                                 }
+                                child = position.current;
+                                expectedParent = position.parent;
+                                expectedParentVersion = position.parentVersion;
+                                expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                                expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                                expectedLeft = position.currentIsLeft;
+                                expectedGrandParent = null;
+                                expectedGreatGrandParent = null;
                                 continue;// retryInsertAtRoot;
                             }
 
