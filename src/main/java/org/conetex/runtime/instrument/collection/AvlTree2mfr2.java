@@ -2157,11 +2157,11 @@ public final class AvlTree2mfr2 {
                     }
 
                     int cmp = keyToInsert.compareTo(state.current.key);
-                    Node<K, V> child = cmp < 0 ? state.current.left : cmp > 0 ? state.current.right : null;
+                    Node<K, V> selectedChild = cmp < 0 ? state.current.left : cmp > 0 ? state.current.right : null;
                     int childDownRotationGeneration =
-                            child == null ? 0 : child.downRotationGeneration;
+                            selectedChild == null ? 0 : selectedChild.downRotationGeneration;
 
-                    // cmp and child came from an optimistic snapshot of state.current;
+                    // cmp and selectedChild came from an optimistic snapshot of state.current;
                     // this version recheck closes the race before acting on that snapshot.
                     if (state.current.structureVersion != currentVersion) {
                         retryEdgeChanged(++retryCount);
@@ -2206,9 +2206,9 @@ public final class AvlTree2mfr2 {
                         }
                     }
 
-                    if (child != null) {
+                    if (selectedChild != null) {
                         state.descendToChild(
-                                child,
+                                selectedChild,
                                 currentVersion,
                                 currentDownRotationGeneration,
                                 cmp < 0,
@@ -2218,8 +2218,8 @@ public final class AvlTree2mfr2 {
 
                     //synchronized (current) {
                         state.current.lockWrite();
+                        Node<K, V> traversalHandoff = state.current;
                         try {
-                            child = state.current;
                             if (state.current.structureVersion != currentVersion + 1L) {
                                 retryAfterWriteValidation(++retryCount);
                                 if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
@@ -2234,8 +2234,8 @@ public final class AvlTree2mfr2 {
                                     continue retryInsertAtRoot;
                                 }
                                 // In both recovery branches below, state.current is still the write-locked node.
-                                // child carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
-                                child = position.current;
+                                // traversalHandoff carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
+                                traversalHandoff = position.current;
                                 state.applyRecoveredPositionMetadata(position);
                                 continue;
                             }
@@ -2250,7 +2250,7 @@ public final class AvlTree2mfr2 {
                                 if (position == null) {
                                     continue retryInsertAtRoot;
                                 }
-                                child = position.current;
+                                traversalHandoff = position.current;
                                 state.applyRecoveredPositionMetadata(position);
                                 continue;
                             }
@@ -2276,12 +2276,12 @@ public final class AvlTree2mfr2 {
                             }
                             return;
                         // Ownership contract: unlock the originally locked state.current, then hand traversal
-                        // over via child (either that original node or a recovered node).
+                        // over via traversalHandoff (either that original node or a recovered node).
                         } finally {
                             if (state.current.isLockWrite()) {
                                 state.current.unlockWrite();
                             }
-                            state.current = child;
+                            state.current = traversalHandoff;
                         }
                     //}
 
@@ -2698,6 +2698,3 @@ public final class AvlTree2mfr2 {
 
 
 }
-
-
-
