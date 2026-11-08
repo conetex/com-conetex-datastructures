@@ -931,47 +931,10 @@ public final class AvlTree2mfr2 {
         }
 
         /*
-        * HH muss nicht gemacht werden.
-        *   wenn das wegbleibt wirkt sich das vielleicht sehr positiv auf performance aus?
-        *
-mit:
-prefill: 0 0 0   => CSLM: 10737ms | AVL: 92868ms | SyncTree: 12365ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 7303ms | AVL: 68471ms | SyncTree: 11068ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 11981ms | AVL: 42496ms | SyncTree: 6209ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 2120ms | AVL: 12613ms | SyncTree: 5541ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 1506ms | AVL: 11538ms | SyncTree: 6584ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 8358ms | AVL: 8116ms | SyncTree: 2513ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-
-prefill: 0 0 0   => CSLM: 4124ms | AVL: 85097ms | SyncTree: 12222ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 3454ms | AVL: 62713ms | SyncTree: 13277ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 14387ms | AVL: 50652ms | SyncTree: 5597ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 2599ms | AVL: 11949ms | SyncTree: 8270ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 1618ms | AVL: 12901ms | SyncTree: 9560ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 7439ms | AVL: 9995ms | SyncTree: 4930ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-
-*
-*
-*
-ohne
-prefill: 0 0 0   => CSLM: 4273ms | AVL: 41628ms | SyncTree: 11464ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 4329ms | AVL: 39702ms | SyncTree: 12796ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 11957ms | AVL: 50369ms | SyncTree: 6026ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 3156ms | AVL: 6249ms | SyncTree: 6527ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 1587ms | AVL: 6650ms | SyncTree: 8019ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 9607ms | AVL: 8755ms | SyncTree: 4004ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-
-prefill: 0 0 0   => CSLM: 9190ms | AVL: 34931ms | SyncTree: 9369ms |   sizes: 3684811 3684811 3684811      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 3394ms | AVL: 38588ms | SyncTree: 9871ms |   sizes: 3684945 3684945 3684945      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 11108ms | AVL: 42322ms | SyncTree: 6587ms |   sizes: 3684282 3684282 3684282      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | Low Collision heavy create: 90% create (ops2rangeFactor 6) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 3309ms | AVL: 7026ms | SyncTree: 7174ms |   sizes: 399979 399979 399979      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Heavy Parallel (64 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 1670ms | AVL: 6604ms | SyncTree: 7830ms |   sizes: 399980 399980 399980      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | Normal Parallel (24 Threads) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 399983 399983 399983      [SZENARIO] Heavy Insert (0% Read, 100% Create/Update, 0% Delete of 4000000 operations) | No Parallel (1 Thread) | High Collision heavy update: 10% create (ops2rangeFactor 0.1) | prepopulation (0%)
-
-        *
-        *
-        * der this.parent != parent check muss bleiben, sonst machen wir einfügefehler
-        * der parent.parent != grandParent check muss bleiben (nur der erste kann wegbleiben?), sonst machen wir (sehr wenig) balancefehler
-        * */
+         * Historical experimental observations, not a formal correctness proof:
+         * the check this.parent != parent was observed to be necessary to avoid insertion errors.
+         * the grandparent relationship check was observed to be necessary to avoid rare balance errors.
+         */
         private boolean insertWithWriteLocksRecursiveNew(Node<K, V> grandParent, Node<K, V> parent, int downRotateGen, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
 
@@ -2493,159 +2456,6 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
     }
 
 
-/*
-    private static <K extends Comparable<K>, V> void rebalancePath(Path<K, V> path) {
-        for (PathEntry<K, V> current = path.head; current != null; current = current.next) {
-            rebalanceAt(current.node);
-        }
-    }
-
-    private static <K extends Comparable<K>, V> void rebalanceAt(Node<K, V> node) {
-        node.lockNode();
-        try {
-            node.recalculateHeightLocked();
-            int balance = node.balanceLocked();
-
-            if (balance > 1) {
-                Node<K, V> left = node.left;
-                if (left == null) {
-                    return;
-                }
-                left.lockNode();
-                try {
-                    if (node.left != left) {
-                        return;
-                    }
-                    left.recalculateHeightLocked();
-                    if (left.balanceLocked() < 0) {
-                        Node<K, V> leftRight = left.right;
-                        if (leftRight != null) {
-                            leftRight.lockNode();
-                            try {
-                                if (left.right == leftRight) {
-                                    rotateLeftLocked(left, leftRight);
-                                }
-                            }
-                            finally {
-                                leftRight.unlockNode();
-                            }
-                        }
-                    }
-                    if (node.left == left) {
-                        rotateRightLocked(node, left);
-                    }
-                }
-                finally {
-                    left.unlockNode();
-                }
-                return;
-            }
-
-            if (balance < -1) {
-                Node<K, V> right = node.right;
-                if (right == null) {
-                    return;
-                }
-                right.lockNode();
-                try {
-                    if (node.right != right) {
-                        return;
-                    }
-                    right.recalculateHeightLocked();
-                    if (right.balanceLocked() > 0) {
-                        Node<K, V> rightLeft = right.left;
-                        if (rightLeft != null) {
-                            rightLeft.lockNode();
-                            try {
-                                if (right.left == rightLeft) {
-                                    rotateRightLocked(right, rightLeft);
-                                }
-                            }
-                            finally {
-                                rightLeft.unlockNode();
-                            }
-                        }
-                    }
-                    if (node.right == right) {
-                        rotateLeftLocked(node, right);
-                    }
-                }
-                finally {
-                    right.unlockNode();
-                }
-            }
-        }
-        finally {
-            node.unlockNode();
-        }
-    }
-*/
-
-
-    /**
-     * Left rotation without replacing the subtree root object.
-     *
-     * <pre>
-     *        x                 y-content in x
-     *       / \                /           \
-     *      A   y     ==>      x-content     C
-     *         / \            /         \
-     *        B   C          A           B
-     * </pre>
-
-     private static <K extends Comparable<K>, V> void xrotateLeftLocked(Node<K, V> upper, Node<K, V> lowerRight) {
-     if (upper.right != lowerRight) {
-     return;
-     }
-
-     K oldUpperKey = upper.key;
-     V oldUpperValue = upper.value;
-     Node<K, V> oldUpperLeft = upper.left;
-     Node<K, V> lowerLeft = lowerRight.left;
-     Node<K, V> lowerRightRight = lowerRight.right;
-
-     upper.key = lowerRight.key;
-     upper.value = lowerRight.value;
-     upper.left = lowerRight;
-     upper.right = lowerRightRight;
-
-     lowerRight.key = oldUpperKey;
-     lowerRight.value = oldUpperValue;
-     lowerRight.left = oldUpperLeft;
-     lowerRight.right = lowerLeft;
-
-     lowerRight.recalculateHeightLocked();
-     upper.recalculateHeightLocked();
-     }*/
-
-    /**
-     * Right rotation without replacing the subtree root object.
-     * <p>
-     * private static <K extends Comparable<K>, V> void rotateRightLocked(Node<K, V> upper, Node<K, V> lowerLeft) {
-     * if (upper.left != lowerLeft) {
-     * return;
-     * }
-     * <p>
-     * K oldUpperKey = upper.key;
-     * V oldUpperValue = upper.value;
-     * Node<K, V> lowerLeftLeft = lowerLeft.left;
-     * Node<K, V> lowerRight = lowerLeft.right;
-     * Node<K, V> oldUpperRight = upper.right;
-     * <p>
-     * upper.key = lowerLeft.key;
-     * upper.value = lowerLeft.value;
-     * upper.left = lowerLeftLeft;
-     * upper.right = lowerLeft;
-     * <p>
-     * lowerLeft.key = oldUpperKey;
-     * lowerLeft.value = oldUpperValue;
-     * lowerLeft.left = lowerRight;
-     * lowerLeft.right = oldUpperRight;
-     * <p>
-     * lowerLeft.recalculateHeightLocked();
-     * upper.recalculateHeightLocked();
-     * }
-     */
 
     @FunctionalInterface
     interface Assigment<K extends Comparable<K>, V> {
@@ -2671,7 +2481,6 @@ prefill: 0 0 0   => CSLM: 8365ms | AVL: 11014ms | SyncTree: 3070ms |   sizes: 39
 
     public static abstract class AbstractTree<K extends Comparable<K>, V> {
 
-        private final Object rotationLock = new Object();
         private static volatile boolean useOptimisticInsert = true;
         //private volatile AbstractNode<K, V> root;
         public volatile RootRoot<K, V> rootroot;
