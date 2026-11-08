@@ -109,17 +109,35 @@ public final class AvlTree2mfr2 {
         }
 
         private final AtomicInteger blockedByInsert = new AtomicInteger(0);
+        /*
+         * Node-local custom reentrant read/write protocol:
+         * - per-thread read ownership tracking
+         * - reentrant write ownership
+         * - value-only and structural write modes
+         * - read-to-write upgrade and write-to-read downgrade
+         * - structureVersion parity for optimistic traversal validation
+         */
         private final Object nodeLock = new Object();
         private Thread firstReader;
         private int firstReaderHoldCount;
         private java.util.IdentityHashMap<Thread, Integer> readerHolds;
+        /** Counts total read holds (including reentrant holds), not distinct reader threads. */
         private int activeReaders;
+        /** Counts reentrant write holds; does not distinguish value-only from structural holds. */
         private int writeHoldCount;
+        /** Waiting non-upgrade write requests; fresh readers defer while this is positive per read-acquire predicate. */
         private volatile int wantToWrite;
+        /** Waiting read-to-write upgrade requests. */
         private volatile int wantUpGrade;
+        /** Current write-lock owner thread, if any. */
         private volatile Thread writerThreader;
-        /** Odd while a structurally relevant writer is active; value-only writers keep it even. */
+        /**
+         * Optimistic snapshots expect an even value. Structural mutation periods are represented by odd values:
+         * structural entry/exit changes parity, while value-only writes leave this unchanged unless structural
+         * marking is explicitly enabled.
+         */
         private volatile long structureVersion;
+        /** True when current write ownership is structurally marked and thus participates in structureVersion parity transitions. */
         private boolean writeLockMarksStructure;
 
         private int readHoldCountLocked(Thread thread) {
@@ -173,6 +191,7 @@ public final class AvlTree2mfr2 {
             this.activeReaders--;
         }
 
+        // Both wait loops use while-recheck on wakeup; interrupts do not abort acquisition and interrupt status is restored afterwards.
         private void waitForReadLock(boolean ignoreWriterRequests) {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
@@ -260,6 +279,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /** Acquires a read hold for the current thread, honoring writer/upgrade waiters per waitForReadLock(false). */
         void lockReadX() {
             this.waitForReadLock(false);
         }
@@ -308,19 +328,23 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /** Acquires write ownership in structural mode. */
         void lockWrite() {
             this.waitForWriteLock(false);
         }
 
+        /** Acquires write ownership in value-only mode (no initial structural marking). */
         private void lockValueWrite() {
             this.waitForWriteLock(false, false);
         }
 
+        /** Caller must already own write lock; does not lock/verify ownership; enables structural marking and changes structureVersion parity. */
         private void lockedMarkStructureOn() {
             this.writeLockMarksStructure = true;
             this.structureVersion++;
         }
 
+        /** Caller must already own write lock; does not lock/verify ownership; disables structural marking and changes structureVersion parity. */
         private void lockedMarkStructureOff() {
             this.structureVersion++;
             this.writeLockMarksStructure = false;
@@ -338,10 +362,15 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /**
+         * Upgrades by consuming one read hold before waiting for write ownership.
+         * Callers are expected not to keep additional read holds that would block the upgrade wait.
+         */
         void lockUpgrade() {
             this.waitForWriteLock(true);
         }
 
+        /** Releases write ownership first, then acquires a read hold; this downgrade transition is not atomic. */
         void lockDowngrade() {
             this.unlockWrite();
             this.lockReadX();
@@ -368,6 +397,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /** Releases one write hold; final release clears ownership and ends structural-marked period if active. */
         void unlockWrite() {
             synchronized (this.nodeLock) {
                 if (this.writerThreader != Thread.currentThread()) {
