@@ -2322,88 +2322,8 @@ public final class AvlTree2mfr2 {
 
         }
 
+
         // hand over hand
-        private void insertWithWriteLocksLoop(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            int retryCount = 0;
-            Node<K, V> repairStart;
-            retryInsertAtRoot: while (true) {
-                Node<K, V> current = this.rootroot;
-                if (!current.tryLockWrite()) {
-                    Node.retryBackoff(++retryCount);
-                    continue retryInsertAtRoot;
-                }
-                try {
-                    Node<K, V> root = this.rootroot.right;
-                    if (root == null) {
-                        this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
-                        this.rootroot.recalculateHeightLocked();
-                        return;
-                    }
-
-                    if (!root.tryLockWrite()) {
-                        Node.retryBackoff(++retryCount);
-                        continue retryInsertAtRoot;
-                    }
-                    current.unlockWrite();
-                    current = root;
-
-                    while (true) {
-                        int cmp = keyToInsert.compareTo(current.key);
-                        if (cmp == 0) {
-                            current.value = valueUpdate.update(current.value);
-                            return;
-                        }
-
-                        if (cmp < 0) {
-                            Node<K, V> left = current.left;
-                            if (left == null) {
-                                current.left = Node.create(current, keyToInsert, valueFactory);
-                                if(current.right == null){
-                                    repairStart = current.left;
-                                    break retryInsertAtRoot;
-                                }
-                                else{
-                                    current.recalculateHeightLocked();
-                                    return;
-                                }
-                            }
-                            if (!left.tryLockWrite()) {
-                                Node.retryBackoff(++retryCount);
-                                continue ;
-                            }
-                            current.unlockWrite();
-                            current = left;
-                        }
-                        else {
-                            Node<K, V> right = current.right;
-                            if (right == null) {
-                                current.right = Node.create(current, keyToInsert, valueFactory);
-                                if(current.left == null){
-                                    repairStart = current.right;
-                                    break retryInsertAtRoot;
-                                }
-                                else{
-                                    current.recalculateHeightLocked();
-                                    return;
-                                }
-                            }
-                            if (!right.tryLockWrite()) {
-                                Node.retryBackoff(++retryCount);
-                                continue ;
-                            }
-                            current.unlockWrite();
-                            current = right;
-                        }
-                    }
-                }
-                finally {
-                    current.unlockWrite();
-                }
-            }
-            if (repairStart != null) {
-                ((Node<K, V>)repairStart.parent).rebalanceRepairWithWriteLocks(repairStart);
-            }
-        }
 
         public int deleteRecursiveNEW(K keyToDelete) {
             this.rootroot.deleteRecursiveNEW((theSuccessor) -> {
