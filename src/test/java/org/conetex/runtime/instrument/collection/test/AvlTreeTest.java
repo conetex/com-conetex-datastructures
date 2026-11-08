@@ -191,6 +191,50 @@ class AvlTreeTest {
     }
 
     @Test
+    void runtimeExceptionFromValueFactoryIsPropagated() {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        Integer key = Integer.valueOf(42);
+        RuntimeException factoryFailure = new RuntimeException("factory failure message");
+
+        assertNull(map.findInTree(key), "key should be absent before callback insert");
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, () ->
+                map.insertIntoTree(key, () -> {
+                    throw factoryFailure;
+                }, existingValue -> {
+                    fail("ValueUpdate should not be used when the key is absent");
+                    return null;
+                })
+        );
+
+        assertSame(factoryFailure, thrown);
+        assertNull(map.findInTree(key), "tree should remain without the key after factory failure");
+    }
+
+    @Test
+    void runtimeExceptionFromValueUpdateIsPropagated() {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        Integer key = Integer.valueOf(42);
+        map.insertIntoTree(key, "initial-value");
+
+        RuntimeException updateFailure = new RuntimeException("update failure message");
+
+        assertEquals("initial-value", map.findInTree(key), "key should exist before update failure");
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, () ->
+                map.insertIntoTree(key, () -> {
+                    fail("ValueFactory should not be used when the key already exists");
+                    return null;
+                }, existingValue -> {
+                    throw updateFailure;
+                })
+        );
+
+        assertSame(updateFailure, thrown);
+        assertEquals("initial-value", map.findInTree(key), "previous value should remain after update failure");
+    }
+
+    @Test
     void testInsertNullThrows() {
         AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
         //assertThrows(NullPointerException.class, () -> tree.insertIntoTree(null));
