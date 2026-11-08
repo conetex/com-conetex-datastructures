@@ -122,15 +122,15 @@ public final class AvlTree2mfr2 {
         private int firstReaderHoldCount;
         private java.util.IdentityHashMap<Thread, Integer> readerHolds;
         /** Counts total read holds (including reentrant holds), not distinct reader threads. */
-        private int activeReaders;
+        private int activeReadHolds;
         /** Counts reentrant write holds; does not distinguish value-only from structural holds. */
         private int writeHoldCount;
         /** Waiting non-upgrade write requests; fresh readers defer while this is positive per read-acquire predicate. */
-        private volatile int wantToWrite;
+        private volatile int waitingWriters;
         /** Waiting read-to-write upgrade requests. */
-        private volatile int wantUpGrade;
+        private volatile int waitingUpgraders;
         /** Current write-lock owner thread, if any. */
-        private volatile Thread writerThreader;
+        private volatile Thread writeOwnerThread;
         /**
          * Optimistic snapshots expect an even value. Structural mutation periods are represented by odd values:
          * structural entry/exit changes parity, while value-only writes leave this unchanged unless structural
@@ -152,7 +152,7 @@ public final class AvlTree2mfr2 {
         }
 
         private void addReadHoldLocked(Thread thread) {
-            if (this.activeReaders == 0) {
+            if (this.activeReadHolds == 0) {
                 this.firstReader = thread;
                 this.firstReaderHoldCount = 1;
             }
@@ -166,7 +166,7 @@ public final class AvlTree2mfr2 {
                 }
                 this.readerHolds.put(thread, count + 1);
             }
-            this.activeReaders++;
+            this.activeReadHolds++;
         }
 
         private void removeReadHoldLocked(Thread thread) {
@@ -188,7 +188,7 @@ public final class AvlTree2mfr2 {
             else {
                 this.readerHolds.put(thread, count - 1);
             }
-            this.activeReaders--;
+            this.activeReadHolds--;
         }
 
         // Both wait loops use while-recheck on wakeup; interrupts do not abort acquisition and interrupt status is restored afterwards.
@@ -196,11 +196,11 @@ public final class AvlTree2mfr2 {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
             synchronized (this.nodeLock) {
-                while ((this.writerThreader != null && this.writerThreader != current)
+                while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
                         || (!ignoreWriterRequests
-                            && this.writerThreader != current
+                            && this.writeOwnerThread != current
                             && this.readHoldCountLocked(current) == 0
-                            && (this.wantToWrite > 0 || this.wantUpGrade > 0))) {
+                            && (this.waitingWriters > 0 || this.waitingUpgraders > 0))) {
                     try {
                         this.nodeLock.wait();
                     }
@@ -224,14 +224,14 @@ public final class AvlTree2mfr2 {
             boolean interrupted = false;
             synchronized (this.nodeLock) {
                 if (upgrade) {
-                    this.wantUpGrade++;
+                    this.waitingUpgraders++;
                     int count = this.readHoldCountLocked(current);
                     if (count > 1) {
                         System.err.println("ey mann du hast das mehrfach gelock!");
                     }
                     if (count < 1) {
                         System.err.println("ey mann du hast das garnich gelock!");
-                        this.wantUpGrade--;
+                        this.waitingUpgraders--;
                         this.nodeLock.notifyAll();
                         throw new IllegalMonitorStateException("current thread does not hold a read lock");
                     }
@@ -241,11 +241,11 @@ public final class AvlTree2mfr2 {
                     }
                 }
                 else {
-                    this.wantToWrite++;
+                    this.waitingWriters++;
                 }
 
-                while ((this.writerThreader != null && this.writerThreader != current)
-                        || this.activeReaders > 0) {
+                while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
+                        || this.activeReadHolds > 0) {
                     try {
                         this.nodeLock.wait();
                     }
@@ -255,13 +255,13 @@ public final class AvlTree2mfr2 {
                 }
 
                 if (upgrade) {
-                    this.wantUpGrade--;
+                    this.waitingUpgraders--;
                 }
                 else {
-                    this.wantToWrite--;
+                    this.waitingWriters--;
                 }
-                boolean outermostWriteLock = this.writerThreader == null;
-                this.writerThreader = current;
+                boolean outermostWriteLock = this.writeOwnerThread == null;
+                this.writeOwnerThread = current;
                 this.writeHoldCount++;
                 if (outermostWriteLock) {
                     this.writeLockMarksStructure = markStructure;
@@ -303,7 +303,7 @@ public final class AvlTree2mfr2 {
         }
 
         private boolean isLockWrite() {
-            return this.writerThreader == Thread.currentThread();
+            return this.writeOwnerThread == Thread.currentThread();
         }
 
         boolean tryLockRead() {
@@ -313,14 +313,14 @@ public final class AvlTree2mfr2 {
         private boolean tryLockReadImpl() {
             Thread current = Thread.currentThread();
             synchronized (this.nodeLock) {
-                if (this.wantToWrite > 0 || this.wantUpGrade > 0) {
+                if (this.waitingWriters > 0 || this.waitingUpgraders > 0) {
                     return false;
                 }
                 int count = this.readHoldCountLocked(current);
                 if (count > 0) {
                     System.err.println("ey mann du hast das schon gelock!");
                 }
-                if (this.writerThreader != null && this.writerThreader != current) {
+                if (this.writeOwnerThread != null && this.writeOwnerThread != current) {
                     return false;
                 }
                 this.addReadHoldLocked(current);
@@ -353,11 +353,11 @@ public final class AvlTree2mfr2 {
 
         void lockRepair() {
             synchronized (this.nodeLock) {
-                this.wantToWrite++;
+                this.waitingWriters++;
             }
             this.waitForReadLock(true);
             synchronized (this.nodeLock) {
-                this.wantToWrite--;
+                this.waitingWriters--;
                 this.nodeLock.notifyAll();
             }
         }
@@ -379,11 +379,11 @@ public final class AvlTree2mfr2 {
         boolean tryLockWrite() {
             Thread current = Thread.currentThread();
             synchronized (this.nodeLock) {
-                if ((this.writerThreader != null && this.writerThreader != current) || this.activeReaders > 0) {
+                if ((this.writeOwnerThread != null && this.writeOwnerThread != current) || this.activeReadHolds > 0) {
                     return false;
                 }
-                boolean outermostWriteLock = this.writerThreader == null;
-                this.writerThreader = current;
+                boolean outermostWriteLock = this.writeOwnerThread == null;
+                this.writeOwnerThread = current;
                 this.writeHoldCount++;
                 if (outermostWriteLock) {
                     this.writeLockMarksStructure = true;
@@ -400,7 +400,7 @@ public final class AvlTree2mfr2 {
         /** Releases one write hold; final release clears ownership and ends structural-marked period if active. */
         void unlockWrite() {
             synchronized (this.nodeLock) {
-                if (this.writerThreader != Thread.currentThread()) {
+                if (this.writeOwnerThread != Thread.currentThread()) {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
                 if (--this.writeHoldCount == 0) {
@@ -408,7 +408,7 @@ public final class AvlTree2mfr2 {
                         this.structureVersion++;
                         this.writeLockMarksStructure = false;
                     }
-                    this.writerThreader = null;
+                    this.writeOwnerThread = null;
                     this.nodeLock.notifyAll();
                 }
             }
