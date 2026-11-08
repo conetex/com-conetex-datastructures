@@ -1994,6 +1994,8 @@ public final class AvlTree2mfr2 {
                 expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
                 expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
                 expectedLeft = position.currentIsLeft;
+                // Recovery re-anchors traversal at parent/current, so older ancestor candidates are no longer valid.
+                // Their generation values stay unchanged because they are ignored while the candidate reference is null.
                 expectedGrandParent = null;
                 expectedGreatGrandParent = null;
             }
@@ -2119,7 +2121,7 @@ public final class AvlTree2mfr2 {
                     long currentVersion = state.current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
                         retryNodeBusy(++retryCount);
-                        continue;// retryInsertAtRoot;
+                        continue;
                     }
 
                     int currentDownRotationGeneration = state.current.downRotationGeneration;
@@ -2159,6 +2161,8 @@ public final class AvlTree2mfr2 {
                     int childDownRotationGeneration =
                             child == null ? 0 : child.downRotationGeneration;
 
+                    // cmp and child came from an optimistic snapshot of state.current;
+                    // this version recheck closes the race before acting on that snapshot.
                     if (state.current.structureVersion != currentVersion) {
                         retryEdgeChanged(++retryCount);
                         if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
@@ -2193,23 +2197,13 @@ public final class AvlTree2mfr2 {
                     }
 
                     if (cmp == 0) {
-                        //synchronized (current) {
-                            state.current.lockValueWrite();
-                            try {
-                            /*
-                            if (current.structureVersion != currentVersion
-                                    || structureVersionOf(expectedParent) != expectedParentVersion
-                                    || !isExpectedChild(expectedParent, current, expectedLeft)) {
-                                retryAfterWriteValidation(++retryCount);
-                                continue retryInsertAtRoot;
-                            }
-                            */
-                                state.current.value = valueUpdate.update(state.current.value);
-                                return;
-                            } finally {
-                                state.current.unlockWrite();
-                            }
-                        //}
+                        state.current.lockValueWrite();
+                        try {
+                            state.current.value = valueUpdate.update(state.current.value);
+                            return;
+                        } finally {
+                            state.current.unlockWrite();
+                        }
                     }
 
                     if (child != null) {
@@ -2239,6 +2233,8 @@ public final class AvlTree2mfr2 {
                                 if (position == null) {
                                     continue retryInsertAtRoot;
                                 }
+                                // In both recovery branches below, state.current is still the write-locked node.
+                                // child carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
                                 child = position.current;
                                 state.applyRecoveredPositionMetadata(position);
                                 continue;
@@ -2256,13 +2252,13 @@ public final class AvlTree2mfr2 {
                                 }
                                 child = position.current;
                                 state.applyRecoveredPositionMetadata(position);
-                                continue;// retryInsertAtRoot;
+                                continue;
                             }
 
                             Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
                             if (actualChild != null) {
                                 retryAfterWriteValidation(++retryCount);
-                                continue;// retryInsertAtRoot;
+                                continue;
                             }
 
                             boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
@@ -2279,6 +2275,8 @@ public final class AvlTree2mfr2 {
                                 state.current.recalculateHeightLocked();
                             }
                             return;
+                        // Ownership contract: unlock the originally locked state.current, then hand traversal
+                        // over via child (either that original node or a recovered node).
                         } finally {
                             if (state.current.isLockWrite()) {
                                 state.current.unlockWrite();
