@@ -673,7 +673,6 @@ public final class AvlTree2mfr2 {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
                 Node<K, V> nextToBalance;
-                int retryCount = 0;
                 loopRetryBalanceCurrent:
                 while (true) {
 
@@ -940,7 +939,7 @@ public final class AvlTree2mfr2 {
             current.recalculateHeightLocked();
             int balance = heightOf(left) - heightOf(right);
             if (leftRightWasRepaired <= 0 && heightOf(left) > 1 && left != null && balance > 1) {
-                LocalRebalanceStatus re = rebalanceLeftHeavyLocked(parent, current, left);
+                rebalanceLeftHeavyLocked(parent, current, left);
                 if (currentWasLeft) {
                     if (current == parent.left) {
                         System.err.println("Hey did we not rotate? this can not be");
@@ -952,7 +951,7 @@ public final class AvlTree2mfr2 {
                 }
             }
             else if (leftRightWasRepaired >= 0 && heightOf(right) > 1 && right != null && balance < -1) {
-                LocalRebalanceStatus re = rebalanceRightHeavyLocked(parent, current, right);
+                rebalanceRightHeavyLocked(parent, current, right);
                 if (currentWasLeft) {
                     if (current == parent.left) {
                         System.err.println("Hey did we not rotate? this can not be");
