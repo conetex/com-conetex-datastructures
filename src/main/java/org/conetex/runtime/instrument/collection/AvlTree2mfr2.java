@@ -280,7 +280,7 @@ public final class AvlTree2mfr2 {
         }
 
         /** Acquires a read hold for the current thread, honoring writer/upgrade waiters per waitForReadLock(false). */
-        void lockReadX() {
+        void lockRead() {
             this.waitForReadLock(false);
         }
 
@@ -373,7 +373,7 @@ public final class AvlTree2mfr2 {
         /** Releases write ownership first, then acquires a read hold; this downgrade transition is not atomic. */
         void lockDowngrade() {
             this.unlockWrite();
-            this.lockReadX();
+            this.lockRead();
         }
 
         boolean tryLockWrite() {
