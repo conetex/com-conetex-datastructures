@@ -645,6 +645,13 @@ public final class AvlTree2mfr2 {
             BALANCED_HEIGHT_NOT_CHANGED
         }
 
+        /**
+         * Repair entry wrapper.
+         * May release a write lock currently held on {@code current.parent} before delegating
+         * (and on the skip-repair fast-return path).
+         * The delegated implementation manages its own repair-loop locks.
+         * Callers must not assume a previously held parent lock is still held after return.
+         */
         private <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
             if (current.parent instanceof Node<K, V> parent) { // hier nur mal so
                 if(parent.isLockWrite()){
@@ -662,6 +669,14 @@ public final class AvlTree2mfr2 {
             rebalanceRepairWithWriteLocksImpl(current);
         }
 
+        /**
+         * Iterative repair implementation.
+         * Each iteration derives {@code parent} from the live {@code current.parent} reference,
+         * then locks {@code parent} and {@code current} locally for that iteration.
+         * Those iteration locks are released before retrying or advancing.
+         * Child/grandchild locks needed for local rebalance are managed by called methods.
+         * This method intentionally returns without retaining an iteration lock.
+         */
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
             int guard = 0;
             int currentIsLeft = 0;
@@ -829,6 +844,13 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /**
+         * Local snapshot rebalance entry.
+         * Preconditions: {@code parent} and {@code current} are already write-locked by the caller.
+         * Acquires direct-child locks for non-null {@code left}/{@code right}, delegates balance
+         * decisions to the five-argument overload, and releases only child locks acquired here.
+         * Ownership of {@code parent}/{@code current} locks remains with the caller.
+         */
         private static <K extends Comparable<K>, V> void rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, int leftRightWasRepaired, String info) {
 
                 Node<K, V> left = current.left;
@@ -925,6 +947,14 @@ public final class AvlTree2mfr2 {
             }
         }
 
+        /**
+         * Local rebalance decision with pre-locked neighborhood.
+         * Expected locked inputs: {@code parent}, {@code current}, and each non-null supplied
+         * direct child ({@code left}, {@code right}).
+         * Chooses and invokes local rebalance action without acquiring or releasing
+         * {@code parent}/{@code current}/{@code left}/{@code right} locks.
+         * Descendant locks required by heavy rebalance helpers are handled in those helpers.
+         */
         private static <K extends Comparable<K>, V> void rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, int leftRightWasRepaired, Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
             if (current == parent.left) {
@@ -992,6 +1022,14 @@ public final class AvlTree2mfr2 {
             return parent.left == child || parent.right == child;
         }
 
+        /**
+         * Left-heavy local rebalance.
+         * Expected locked inputs: {@code parent}, {@code current}, and heavy-side child {@code left}.
+         * Acquires and releases additional descendant locks ({@code left.left}/{@code left.right}
+         * and, for double rotation, {@code left.right.left}/{@code left.right.right}) needed to
+         * select and perform single or double rotation.
+         * Rotation calls do not release these locks; caller retains parent/current/left ownership.
+         */
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
 
             Node<K, V> leftLeft = left.left;
@@ -1156,6 +1194,14 @@ public final class AvlTree2mfr2 {
 
         }
 
+        /**
+         * Right-heavy local rebalance.
+         * Expected locked inputs: {@code parent}, {@code current}, and heavy-side child {@code right}.
+         * Acquires and releases additional descendant locks ({@code right.left}/{@code right.right}
+         * and, for double rotation, {@code right.left.left}/{@code right.left.right}) needed to
+         * select and perform single or double rotation.
+         * Rotation calls do not release these locks; caller retains parent/current/right ownership.
+         */
         private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             Node<K, V> rightLeft = right.left;
             Node<K, V> rightRight = right.right;
@@ -1319,6 +1365,13 @@ public final class AvlTree2mfr2 {
 
 
 
+        /**
+         * Replaces one direct child reference under caller-controlled rotation locking.
+         * {@code parent} must be write-locked; {@code oldChild} and {@code newChild} are expected
+         * to participate in the caller-controlled locked rotation set.
+         * Replaces exactly the matching direct child reference and updates {@code newChild.parent}.
+         * Performs no lock acquisition or release.
+         */
         private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
             if (! parent.isLockWrite()) {
                 System.err.println("not locked");
@@ -1423,6 +1476,11 @@ public final class AvlTree2mfr2 {
          *        / \         /  \
          *      rl   y       x    rl
          * </pre>
+         *
+         * Lock contract: {@code parent}, {@code current}, and {@code right} must be write-locked.
+         * Optional transfer subtree {@code right.left} must be write-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
 
         <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
@@ -1465,6 +1523,11 @@ public final class AvlTree2mfr2 {
          *       / \                    /  \
          *      x   lr                lr    y
          * </pre>
+         *
+         * Lock contract: {@code parent}, {@code current}, and {@code left} must be write-locked.
+         * Optional transfer subtree {@code left.right} must be write-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
             rotateRightLockedCount.incrementAndGet();
@@ -1496,6 +1559,14 @@ public final class AvlTree2mfr2 {
             return left;
         }
 
+        /**
+         * Lock contract: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
+         * must be write-locked.
+         * Optional middle transfer subtrees {@code leftRight.left} and {@code leftRight.right}
+         * must be write-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
+         */
         <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
             rotateLeftRightLockedCount.incrementAndGet();
             if (! leftRight.isLockWrite()) {
@@ -1546,6 +1617,14 @@ public final class AvlTree2mfr2 {
             return leftRight;
         }
 
+        /**
+         * Lock contract: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
+         * must be write-locked.
+         * Optional middle transfer subtrees {@code rightLeft.left} and {@code rightLeft.right}
+         * must be write-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
+         */
         <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
             rotateRightLeftLockedCount.incrementAndGet();
             if (! rightLeft.isLockWrite()) {
