@@ -1986,6 +1986,17 @@ public final class AvlTree2mfr2 {
                 current = child;
                 expectedCurrentDownRotationGeneration = childDownRotationGeneration;
             }
+
+            private void applyRecoveredPositionMetadata(
+                    OptimisticInsertPosition<K, V> position) {
+                expectedParent = position.parent;
+                expectedParentVersion = position.parentVersion;
+                expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
+                expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
+                expectedLeft = position.currentIsLeft;
+                expectedGrandParent = null;
+                expectedGreatGrandParent = null;
+            }
         }
 
         private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> tryRecoveryPosition(
@@ -2124,13 +2135,7 @@ public final class AvlTree2mfr2 {
                             continue retryInsertAtRoot;
                         }
                         state.current = position.current;
-                        state.expectedParent = position.parent;
-                        state.expectedParentVersion = position.parentVersion;
-                        state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                        state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                        state.expectedLeft = position.currentIsLeft;
-                        state.expectedGrandParent = null;
-                        state.expectedGreatGrandParent = null;
+                        state.applyRecoveredPositionMetadata(position);
                         continue;
                     }
 
@@ -2145,13 +2150,7 @@ public final class AvlTree2mfr2 {
                             continue retryInsertAtRoot;
                         }
                         state.current = position.current;
-                        state.expectedParent = position.parent;
-                        state.expectedParentVersion = position.parentVersion;
-                        state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                        state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                        state.expectedLeft = position.currentIsLeft;
-                        state.expectedGrandParent = null;
-                        state.expectedGreatGrandParent = null;
+                        state.applyRecoveredPositionMetadata(position);
                         continue;
                     }
 
@@ -2174,13 +2173,7 @@ public final class AvlTree2mfr2 {
                             continue retryInsertAtRoot;
                         }
                         state.current = position.current;
-                        state.expectedParent = position.parent;
-                        state.expectedParentVersion = position.parentVersion;
-                        state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                        state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                        state.expectedLeft = position.currentIsLeft;
-                        state.expectedGrandParent = null;
-                        state.expectedGreatGrandParent = null;
+                        state.applyRecoveredPositionMetadata(position);
                         continue;
                     }
 
@@ -2195,13 +2188,7 @@ public final class AvlTree2mfr2 {
                             continue retryInsertAtRoot;
                         }
                         state.current = position.current;
-                        state.expectedParent = position.parent;
-                        state.expectedParentVersion = position.parentVersion;
-                        state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                        state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                        state.expectedLeft = position.currentIsLeft;
-                        state.expectedGrandParent = null;
-                        state.expectedGreatGrandParent = null;
+                        state.applyRecoveredPositionMetadata(position);
                         continue;
                     }
 
