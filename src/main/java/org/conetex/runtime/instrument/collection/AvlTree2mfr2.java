@@ -2240,13 +2240,7 @@ public final class AvlTree2mfr2 {
                                     continue retryInsertAtRoot;
                                 }
                                 child = position.current;
-                                state.expectedParent = position.parent;
-                                state.expectedParentVersion = position.parentVersion;
-                                state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                                state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                                state.expectedLeft = position.currentIsLeft;
-                                state.expectedGrandParent = null;
-                                state.expectedGreatGrandParent = null;
+                                state.applyRecoveredPositionMetadata(position);
                                 continue;
                             }
                             if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
@@ -2261,13 +2255,7 @@ public final class AvlTree2mfr2 {
                                     continue retryInsertAtRoot;
                                 }
                                 child = position.current;
-                                state.expectedParent = position.parent;
-                                state.expectedParentVersion = position.parentVersion;
-                                state.expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                                state.expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                                state.expectedLeft = position.currentIsLeft;
-                                state.expectedGrandParent = null;
-                                state.expectedGreatGrandParent = null;
+                                state.applyRecoveredPositionMetadata(position);
                                 continue;// retryInsertAtRoot;
                             }
 
