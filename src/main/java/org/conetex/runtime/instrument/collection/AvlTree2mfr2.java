@@ -1968,6 +1968,24 @@ public final class AvlTree2mfr2 {
             private int expectedGrandParentDownRotationGeneration;
             private Node<K, V> expectedGreatGrandParent;
             private int expectedGreatGrandParentDownRotationGeneration;
+
+            private void descendToChild(
+                    Node<K, V> child,
+                    long currentVersion,
+                    int currentDownRotationGeneration,
+                    boolean childIsLeft,
+                    int childDownRotationGeneration) {
+                expectedGreatGrandParent = expectedGrandParent;
+                expectedGreatGrandParentDownRotationGeneration = expectedGrandParentDownRotationGeneration;
+                expectedGrandParent = expectedParent;
+                expectedGrandParentDownRotationGeneration = expectedParentDownRotationGeneration;
+                expectedParent = current;
+                expectedParentVersion = currentVersion;
+                expectedParentDownRotationGeneration = currentDownRotationGeneration;
+                expectedLeft = childIsLeft;
+                current = child;
+                expectedCurrentDownRotationGeneration = childDownRotationGeneration;
+            }
         }
 
         private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> tryRecoveryPosition(
@@ -2208,16 +2226,12 @@ public final class AvlTree2mfr2 {
                     }
 
                     if (child != null) {
-                        state.expectedGreatGrandParent = state.expectedGrandParent;
-                        state.expectedGreatGrandParentDownRotationGeneration = state.expectedGrandParentDownRotationGeneration;
-                        state.expectedGrandParent = state.expectedParent;
-                        state.expectedGrandParentDownRotationGeneration = state.expectedParentDownRotationGeneration;
-                        state.expectedParent = state.current;
-                        state.expectedParentVersion = currentVersion;
-                        state.expectedParentDownRotationGeneration = currentDownRotationGeneration;
-                        state.expectedLeft = cmp < 0;
-                        state.current = child;
-                        state.expectedCurrentDownRotationGeneration = childDownRotationGeneration;
+                        state.descendToChild(
+                                child,
+                                currentVersion,
+                                currentDownRotationGeneration,
+                                cmp < 0,
+                                childDownRotationGeneration);
                         continue;
                     }
 
@@ -2711,7 +2725,6 @@ public final class AvlTree2mfr2 {
 
 
 }
-
 
 
 
