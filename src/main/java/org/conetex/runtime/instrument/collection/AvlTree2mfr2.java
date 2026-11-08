@@ -417,7 +417,7 @@ public final class AvlTree2mfr2 {
          * the check this.parent != parent was observed to be necessary to avoid insertion errors.
          * the grandparent relationship check was observed to be necessary to avoid rare balance errors.
          */
-        private boolean insertWithWriteLocksRecursiveNew(Node<K, V> grandParent, Node<K, V> parent, int downRotateGen, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        private boolean insertRecursivelyWithWriteLocks(Node<K, V> grandParent, Node<K, V> parent, int expectedDownRotationGeneration, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
 
             parent.unlockRead();
@@ -461,7 +461,7 @@ public final class AvlTree2mfr2 {
 
 
                 if (
-                        this.downRotationGeneration != downRotateGen
+                        this.downRotationGeneration != expectedDownRotationGeneration
                 ) {
                     this.unlockRead();
                     return false;
@@ -511,7 +511,7 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( left.insertWithWriteLocksRecursiveNew(parent, this, leftRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( left.insertRecursivelyWithWriteLocks(parent, this, leftRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
@@ -568,7 +568,7 @@ public final class AvlTree2mfr2 {
                     }
 
 
-                    if ( right.insertWithWriteLocksRecursiveNew(parent, this, rightRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
+                    if ( right.insertRecursivelyWithWriteLocks(parent, this, rightRotateGen, keyToInsert, valueFactory, valueUpdate) ) {
                         return true;
                     }
                     else{
@@ -2313,7 +2313,7 @@ public final class AvlTree2mfr2 {
                     //this.rootroot.unlockRead();
                     int rootRotationGen = root.downRotationGeneration;
 
-                    if( root.insertWithWriteLocksRecursiveNew(null, this.rootroot, rootRotationGen, keyToInsert, valueFactory, valueUpdate) ){
+                    if( root.insertRecursivelyWithWriteLocks(null, this.rootroot, rootRotationGen, keyToInsert, valueFactory, valueUpdate) ){
                         break;
                     }
                 }
