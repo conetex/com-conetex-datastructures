@@ -2028,16 +2028,11 @@ public final class AvlTree2mfr2 {
 
 
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            try {
-                if (useOptimisticInsert) {
-                    insertOptimistically(keyToInsert, valueFactory, valueUpdate);
-                }
-                else {
-                    insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
-                }
+            if (useOptimisticInsert) {
+                insertOptimistically(keyToInsert, valueFactory, valueUpdate);
             }
-            catch(Exception e) {
-                System.err.println("hey!");
+            else {
+                insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
             }
             return 0;
         }
