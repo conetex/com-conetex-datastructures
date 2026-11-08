@@ -83,6 +83,10 @@ public final class AvlTree2mfr2 {
 
         // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
         private static volatile boolean skipRepair = false;
+        // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
+        private static final int REPAIR_FROM_LEFT = -1;
+        private static final int REPAIR_DIRECTION_NONE = 0;
+        private static final int REPAIR_FROM_RIGHT = 1;
 
         // Test mode: counters for rotation tracking
         private static final AtomicInteger rotateLeftLockedCount = new AtomicInteger(0);
@@ -679,7 +683,7 @@ public final class AvlTree2mfr2 {
          */
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
             int guard = 0;
-            int currentIsLeft = 0;
+            int incomingRepairDirection = REPAIR_DIRECTION_NONE;
             while (current != null && !current.isOverRoot()) {
                 if (guard > 100_000) {
                     System.err.println("AVL repair did not converge for key " + current.key);
@@ -736,7 +740,7 @@ public final class AvlTree2mfr2 {
                                     //nextToBalance =
                                     parent.lockedMarkStructureOn();
                                     current.lockedMarkStructureOn();
-                                    rebalanceAtLocked(parent, current, currentIsLeft, "i");
+                                    lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
                                     current.lockedMarkStructureOff();
                                     parent.lockedMarkStructureOff();
 
@@ -779,13 +783,13 @@ public final class AvlTree2mfr2 {
 
                 if(nextToBalance != null) {
                     if (current == nextToBalance.left) {
-                        currentIsLeft = -1;//0;//
+                        incomingRepairDirection = REPAIR_FROM_LEFT;//0;//
                     } else if (current == nextToBalance.right) {
-                        currentIsLeft = 1;//0;//
+                        incomingRepairDirection = REPAIR_FROM_RIGHT;//0;//
                     }
                     else{
                         if(nextToBalance == current){ // nextToBalance != parent2
-                            currentIsLeft = 0;//nextToBalance = current ... we now take over other threads todos ;-)
+                            incomingRepairDirection = REPAIR_DIRECTION_NONE;//nextToBalance = current ... we now take over other threads todos ;-)
                         }
 
                     }
@@ -851,7 +855,7 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> void rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, int leftRightWasRepaired, String info) {
+        private static <K extends Comparable<K>, V> void lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
 
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
@@ -886,7 +890,7 @@ public final class AvlTree2mfr2 {
 
                 try {
 
-                    rebalanceAtLocked(parent, current, leftRightWasRepaired, left, right);
+                    rebalanceWithLockedChildren(parent, current, incomingRepairDirection, left, right);
 
                 }
                 finally {
@@ -955,7 +959,7 @@ public final class AvlTree2mfr2 {
          * {@code parent}/{@code current}/{@code left}/{@code right} locks.
          * Descendant locks required by heavy rebalance helpers are handled in those helpers.
          */
-        private static <K extends Comparable<K>, V> void rebalanceAtLocked(Node<K, V> parent, Node<K, V> current, int leftRightWasRepaired, Node<K, V> left, Node<K, V> right) {
+        private static <K extends Comparable<K>, V> void rebalanceWithLockedChildren(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
             if (current == parent.left) {
                 currentWasLeft = true;
@@ -968,7 +972,7 @@ public final class AvlTree2mfr2 {
             }
             current.recalculateHeightLocked();
             int balance = heightOf(left) - heightOf(right);
-            if (leftRightWasRepaired <= 0 && heightOf(left) > 1 && left != null && balance > 1) {
+            if (incomingRepairDirection <= REPAIR_DIRECTION_NONE && heightOf(left) > 1 && left != null && balance > 1) {
                 rebalanceLeftHeavyLocked(parent, current, left);
                 if (currentWasLeft) {
                     if (current == parent.left) {
@@ -980,7 +984,7 @@ public final class AvlTree2mfr2 {
                     }
                 }
             }
-            else if (leftRightWasRepaired >= 0 && heightOf(right) > 1 && right != null && balance < -1) {
+            else if (incomingRepairDirection >= REPAIR_DIRECTION_NONE && heightOf(right) > 1 && right != null && balance < -1) {
                 rebalanceRightHeavyLocked(parent, current, right);
                 if (currentWasLeft) {
                     if (current == parent.left) {
