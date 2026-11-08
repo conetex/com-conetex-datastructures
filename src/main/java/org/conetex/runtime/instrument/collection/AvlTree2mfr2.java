@@ -471,7 +471,6 @@ public final class AvlTree2mfr2 {
                         }
                         left = this.left;
                         if (left == null) {
-                            boolean insertedAsSibling = this.right != null;
                             left = Node.create(this, keyToInsert, valueFactory);
                             this.left = left;
                             if (this.right == null) {
@@ -525,7 +524,6 @@ public final class AvlTree2mfr2 {
                         }
                         right = this.right;
                         if (right == null) {
-                            boolean insertedAsSibling = this.left != null;
                             right = Node.create(this, keyToInsert, valueFactory);
                             this.right = right;
                             if (this.left == null) {
@@ -637,7 +635,6 @@ public final class AvlTree2mfr2 {
                         }
                         left = this.left;
                         if (left == null) {
-                            boolean insertedAsSibling = this.right != null;
                             left = Node.create(this, keyToInsert, valueFactory);
                             this.left = left;
                             if (this.right == null) {
@@ -692,7 +689,6 @@ public final class AvlTree2mfr2 {
                         }
                         right = this.right;
                         if (right == null) {
-                            boolean insertedAsSibling = this.left != null;
                             right = Node.create(this, keyToInsert, valueFactory);
                             this.right = right;
                             if (this.left == null) {
@@ -815,7 +811,6 @@ public final class AvlTree2mfr2 {
                         }
                         left = this.left;
                         if (left == null) {
-                            boolean insertedAsSibling = this.right != null;
                             left = Node.create(this, keyToInsert, valueFactory);
                             this.left = left;
                             if (this.right == null) {
@@ -873,7 +868,6 @@ public final class AvlTree2mfr2 {
                         }
                         right = this.right;
                         if (right == null) {
-                            boolean insertedAsSibling = this.left != null;
                             right = Node.create(this, keyToInsert, valueFactory);
                             this.right = right;
                             if (this.left == null) {
@@ -1004,7 +998,6 @@ public final class AvlTree2mfr2 {
                         }
                         left = this.left;
                         if (left == null) {
-                            boolean insertedAsSibling = this.right != null;
                             left = Node.create(this, keyToInsert, valueFactory);
                             this.left = left;
                             if (this.right == null) {
@@ -1062,7 +1055,6 @@ public final class AvlTree2mfr2 {
                         }
                         right = this.right;
                         if (right == null) {
-                            boolean insertedAsSibling = this.left != null;
                             right = Node.create(this, keyToInsert, valueFactory);
                             this.right = right;
                             if (this.left == null) {
@@ -2994,7 +2986,6 @@ public final class AvlTree2mfr2 {
                         if (cmp < 0) {
                             Node<K, V> left = current.left;
                             if (left == null) {
-                                boolean insertedAsSibling = current.right != null;
                                 current.left = Node.create(current, keyToInsert, valueFactory);
                                 if(current.right == null){
                                     repairStart = current.left;
@@ -3015,7 +3006,6 @@ public final class AvlTree2mfr2 {
                         else {
                             Node<K, V> right = current.right;
                             if (right == null) {
-                                boolean insertedAsSibling = current.left != null;
                                 current.right = Node.create(current, keyToInsert, valueFactory);
                                 if(current.left == null){
                                     repairStart = current.right;
