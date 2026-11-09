@@ -102,6 +102,106 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     @Test
+    void leftRightRotationWaitsForInsertPausedInInnerGrandchildFactory() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //        30 (h=3)             <- double-rotation root
+        //       /
+        //     10 (h=2)
+        //       \
+        //       20 (h=1)              <- insert target for key 15
+        //
+        // Repair at 30 requires a left-right rotation. The rotation needs the
+        // write-locked inner grandchild 20 and must therefore wait until the
+        // trapped ValueFactory returns and publishes key 15.
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 30, "30", null, 3);
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(root, null, 10, "10", null, 2);
+        AvlTree2mfr2.Node<Integer, String> insertTarget =
+                new AvlTree2mfr2.MapNode<>(left, null, 20, "20", null, 1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        left.right = insertTarget;
+
+        CountDownLatch factoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFactory = new CountDownLatch(1);
+        CountDownLatch repairStarted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> insertFuture = null;
+        Future<?> repairFuture = null;
+
+        System.out.println("===========================================");
+        printNode("before left-right rotation:", map.rootroot.right);
+
+        try {
+            insertFuture = executor.submit(() -> map.insertIntoTree(
+                    15,
+                    () -> {
+                        factoryEntered.countDown();
+                        printNode(
+                                "factory entered: inner grandchild 20 is write-locked; key 15 is not published:",
+                                map.rootroot.right);
+                        awaitOrFail(releaseFactory, "factory release");
+                        return "15";
+                    },
+                    existing -> existing));
+
+            assertTrue(
+                    factoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert did not reach ValueFactory trap");
+            assertFalse(insertFuture.isDone(), "insert completed while its factory was trapped");
+            assertNull(insertTarget.left, "key 15 was published before ValueFactory returned");
+
+            repairFuture = executor.submit(() -> {
+                repairStarted.countDown();
+                map.repairNodeForTest(root);
+            });
+
+            assertTrue(
+                    repairStarted.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "repair task did not start");
+
+            Future<?> repairFutureToCheck = repairFuture;
+            assertThrows(
+                    TimeoutException.class,
+                    () -> repairFutureToCheck.get(
+                            MUST_STILL_BE_BLOCKED_MILLIS,
+                            TimeUnit.MILLISECONDS),
+                    "left-right repair unexpectedly completed while inner grandchild was write-locked");
+            printNode(
+                    "left-right repair is blocked on the write-locked inner grandchild:",
+                    map.rootroot.right);
+
+            releaseFactory.countDown();
+            insertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            repairFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFactory.countDown();
+            if (insertFuture != null && !insertFuture.isDone()) {
+                insertFuture.cancel(true);
+            }
+            if (repairFuture != null && !repairFuture.isDone()) {
+                repairFuture.cancel(true);
+            }
+            boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor,
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+            assertTrue(terminated, "left-right interleaving workers did not terminate");
+        }
+
+        printNode("after left-right rotation:", map.rootroot.right);
+        assertEquals(20, map.rootroot.right.key(), "left-right rotation did not produce expected root");
+        assertEquals(4, map.size());
+        assertEquals(List.of(10, 15, 20, 30), keysInOrder(map));
+        assertEquals("15", map.findInTree(15));
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
     void upperRotationCompletesWhileInsertIsPausedBelowRotationLockSet() throws Exception {
         AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
