@@ -52,6 +52,433 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     @Test
+    void repairContinuesCorrectlyAfterForeignLeftRotationChangesAncestorPath()
+            throws Exception {
+
+        AvlTree2mfr2.Map<Integer, String> map =
+                new AvlTree2mfr2.Map<>();
+
+        //          30 (h=4)
+        //         /  \
+        //   10 (h=1)  50 (h=3)
+        //             /  \
+        //       40 (h=1)  60 (h=2)
+        //                     \
+        //                     70 (h=1)
+        //
+        // Insert A publishes 75 below 70 and pauses before its repair.
+        // Insert B publishes 35 below 40 and performs a left rotation at 30.
+        // Repair B then pauses after the rotation and after lock release, but
+        // before applying its continuation decision. Insert A repairs through
+        // the already changed ancestor path while B remains paused.
+
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(
+                        map.rootroot,
+                        null,
+                        30,
+                        "30",
+                        null,
+                        4);
+
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(
+                        root,
+                        null,
+                        10,
+                        "10",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> right =
+                new AvlTree2mfr2.MapNode<>(
+                        root,
+                        null,
+                        50,
+                        "50",
+                        null,
+                        3);
+
+        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+                new AvlTree2mfr2.MapNode<>(
+                        right,
+                        null,
+                        40,
+                        "40",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> rightRight =
+                new AvlTree2mfr2.MapNode<>(
+                        right,
+                        null,
+                        60,
+                        "60",
+                        null,
+                        2);
+
+        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+                new AvlTree2mfr2.MapNode<>(
+                        rightRight,
+                        null,
+                        70,
+                        "70",
+                        null,
+                        1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        root.right = right;
+        right.left = secondInsertTarget;
+        right.right = rightRight;
+        rightRight.right = firstInsertTarget;
+
+        CountDownLatch firstChildPublished =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseFirstRepair =
+                new CountDownLatch(1);
+
+        CountDownLatch secondChildPublished =
+                new CountDownLatch(1);
+
+        CountDownLatch foreignRotationCompleted =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseRotatingRepair =
+                new CountDownLatch(1);
+
+        AtomicInteger firstFactoryCalls =
+                new AtomicInteger();
+
+        AtomicInteger secondFactoryCalls =
+                new AtomicInteger();
+
+        AtomicInteger unexpectedUpdateCalls =
+                new AtomicInteger();
+
+        AtomicInteger postRotationHookCalls =
+                new AtomicInteger();
+
+        AtomicInteger observedIncomingDirection =
+                new AtomicInteger(Integer.MIN_VALUE);
+
+        AtomicInteger observedNextToBalanceKey =
+                new AtomicInteger(Integer.MIN_VALUE);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> firstInsertFuture = null;
+        Future<?> secondInsertFuture = null;
+
+        AvlTree2mfr2.Node.setChildPublishedTestHook(insertedNode -> {
+            if (Integer.valueOf(75).equals(insertedNode.key())) {
+                firstChildPublished.countDown();
+
+                printNode(
+                        "insert A published 75 and is paused before repair:",
+                        map.rootroot.right);
+
+                awaitOrFail(
+                        releaseFirstRepair,
+                        "insert A repair release");
+            } else if (Integer.valueOf(35).equals(insertedNode.key())) {
+                secondChildPublished.countDown();
+
+                printNode(
+                        "insert B published 35 and starts the foreign repair:",
+                        map.rootroot.right);
+            }
+        });
+
+        AvlTree2mfr2.Node.setLocalRebalanceCompletedTestHook(
+                (
+                        current,
+                        previousParent,
+                        nextToBalance,
+                        incomingRepairDirection
+                ) -> {
+                    /*
+                     * rotateLeftLocked(...) changes the root edge conventionally:
+                     *
+                     * Before rotation:
+                     *     previousParent -> current(30)
+                     *                         \
+                     *                         right(50)
+                     *
+                     * After rotation:
+                     *     previousParent -> right(50)
+                     *                       /
+                     *                 current(30)
+                     */
+                    if (!Integer.valueOf(30).equals(current.key())) {
+                        return;
+                    }
+
+                    if (previousParent != map.rootroot) {
+                        return;
+                    }
+
+                    if (current.parent == previousParent) {
+                        return;
+                    }
+
+                    if (!Integer.valueOf(50).equals(current.parent.key())) {
+                        return;
+                    }
+
+                    if (map.rootroot.right == current) {
+                        return;
+                    }
+
+                    if (!Integer.valueOf(50).equals(map.rootroot.right.key())) {
+                        return;
+                    }
+
+                    if (map.rootroot.right != current.parent) {
+                        return;
+                    }
+
+                    if (AvlTree2mfr2.Node.getRotateLeftLockedCount() < 1) {
+                        return;
+                    }
+
+                    assertEquals(
+                            1,
+                            postRotationHookCalls.incrementAndGet(),
+                            "post-rotation hook ran more than once for the root rotation");
+
+                    assertEquals(
+                            map.rootroot,
+                            previousParent,
+                            "unexpected previous parent for rotated key 30");
+
+                    assertEquals(
+                            30,
+                            current.key(),
+                            "rotated-down current node should still contain key 30");
+
+                    assertEquals(
+                            50,
+                            current.parent.key(),
+                            "rotated-down key 30 should now be below key 50");
+
+                    assertEquals(
+                            current.parent,
+                            map.rootroot.right,
+                            "key 50 should be the new root node");
+
+                    observedIncomingDirection.set(
+                            incomingRepairDirection);
+
+                    observedNextToBalanceKey.set(
+                            nextToBalance == null || nextToBalance.key() == null
+                                    ? Integer.MIN_VALUE
+                                    : (Integer) nextToBalance.key());
+
+                    printNode(
+                            "foreign left rotation completed; repair B is paused "
+                                    + "before its continuation decision is applied:",
+                            map.rootroot.right);
+
+                    foreignRotationCompleted.countDown();
+
+                    awaitOrFail(
+                            releaseRotatingRepair,
+                            "foreign left-rotating repair release");
+                });
+
+        System.out.println("===========================================");
+
+        printNode(
+                "before foreign left rotation changes insert A's ancestor path:",
+                map.rootroot.right);
+
+        try {
+            firstInsertFuture = executor.submit(() ->
+                    map.insertIntoTree(
+                            75,
+                            () -> {
+                                assertEquals(
+                                        1,
+                                        firstFactoryCalls.incrementAndGet());
+
+                                return "75";
+                            },
+                            existing -> {
+                                unexpectedUpdateCalls.incrementAndGet();
+
+                                throw new AssertionError(
+                                        "insert A unexpectedly used ValueUpdate");
+                            }));
+
+            assertTrue(
+                    firstChildPublished.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "insert A did not publish key 75");
+
+            assertFalse(
+                    firstInsertFuture.isDone(),
+                    "insert A completed before its repair was released");
+
+            assertEquals(
+                    75,
+                    firstInsertTarget.right.key(),
+                    "key 75 was not published below key 70");
+
+            secondInsertFuture = executor.submit(() ->
+                    map.insertIntoTree(
+                            35,
+                            () -> {
+                                assertEquals(
+                                        1,
+                                        secondFactoryCalls.incrementAndGet());
+
+                                return "35";
+                            },
+                            existing -> {
+                                unexpectedUpdateCalls.incrementAndGet();
+
+                                throw new AssertionError(
+                                        "insert B unexpectedly used ValueUpdate");
+                            }));
+
+            assertTrue(
+                    secondChildPublished.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "insert B did not publish key 35");
+
+            assertEquals(
+                    35,
+                    secondInsertTarget.left.key(),
+                    "key 35 was not published below key 40");
+
+            boolean foreignRotationObserved =
+                    foreignRotationCompleted.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS);
+
+            if (!foreignRotationObserved && secondInsertFuture.isDone()) {
+                secondInsertFuture.get(
+                        COMPLETION_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS);
+
+                throw new AssertionError(
+                        "insert B completed normally without reaching the "
+                                + "expected post-left-rotation hook");
+            }
+
+            assertTrue(
+                    foreignRotationObserved,
+                    "insert B remained active but did not reach the "
+                            + "expected post-left-rotation hook");
+
+            assertFalse(
+                    secondInsertFuture.isDone(),
+                    "insert B completed while its post-left-rotation hook was blocked");
+
+            assertFalse(
+                    firstInsertFuture.isDone(),
+                    "insert A completed before being released");
+
+            releaseFirstRepair.countDown();
+
+            firstInsertFuture.get(
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+
+            printNode(
+                    "insert A completed repair on the changed ancestor path "
+                            + "while repair B remained paused:",
+                    map.rootroot.right);
+
+            assertEquals(
+                    50,
+                    map.rootroot.right.key(),
+                    "insert A invalidated the foreign left rotation");
+
+            assertEquals(
+                    1,
+                    postRotationHookCalls.get(),
+                    "expected exactly one observed foreign left rotation");
+
+            System.out.println(
+                    "post-left-rotation diagnostic: incomingRepairDirection="
+                            + observedIncomingDirection.get()
+                            + ", nextToBalanceKey="
+                            + observedNextToBalanceKey.get());
+
+            releaseRotatingRepair.countDown();
+
+            secondInsertFuture.get(
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+        } finally {
+            releaseFirstRepair.countDown();
+            releaseRotatingRepair.countDown();
+
+            if (firstInsertFuture != null
+                    && !firstInsertFuture.isDone()) {
+
+                firstInsertFuture.cancel(true);
+            }
+
+            if (secondInsertFuture != null
+                    && !secondInsertFuture.isDone()) {
+
+                secondInsertFuture.cancel(true);
+            }
+
+            boolean terminated =
+                    ExecutorTestSupport.shutdownAndAwaitTermination(
+                            executor,
+                            COMPLETION_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS);
+
+            assertTrue(
+                    terminated,
+                    "foreign-left-rotation test workers did not terminate");
+        }
+
+        printNode(
+                "after both repairs completed on the changed ancestor path:",
+                map.rootroot.right);
+
+        assertEquals(1, firstFactoryCalls.get());
+        assertEquals(1, secondFactoryCalls.get());
+        assertEquals(0, unexpectedUpdateCalls.get());
+        assertEquals(1, postRotationHookCalls.get());
+
+        assertTrue(
+                AvlTree2mfr2.Node.getRotateLeftLockedCount() >= 1,
+                "expected at least one left rotation");
+
+        assertEquals(8, map.size());
+
+        assertEquals(
+                List.of(10, 30, 35, 40, 50, 60, 70, 75),
+                keysInOrder(map));
+
+        assertEquals("35", map.findInTree(35));
+        assertEquals("75", map.findInTree(75));
+
+        assertStoredHeightsMatchActualHeights(
+                map.getInternalRootForTest());
+
+        assertNoBalanceFactorTwo(
+                map.getInternalRootForTest());
+
+        assertParentLinks(
+                map.getInternalRootForTest(),
+                map.rootroot);
+
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
     void repairContinuesCorrectlyAfterForeignRotationChangesAncestorPath()
             throws Exception {
 
