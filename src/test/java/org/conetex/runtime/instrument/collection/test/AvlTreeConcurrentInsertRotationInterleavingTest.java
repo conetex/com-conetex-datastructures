@@ -50,6 +50,301 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     @Test
+    void repairDoesNotLosePublishedHeightIncreaseBeforePropagation() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //                 40 (h=3)
+        //                /  \
+        //          20 (h=2)  50 (h=1)
+        //          /  \
+        //    10 (h=1)  30 (h=1)
+        //
+        // Insert A publishes 5 below 10 and pauses before propagating heights:
+        //
+        // stored:  10=1, 20=2, 40=3
+        // actual:  10=2, 20=3, 40=4
+        //
+        // Insert B then publishes 35 below 30 and starts a foreign repair on
+        // the same ancestor path. That repair initially encounters a mixture
+        // of current structure and not-yet-propagated stored heights.
+
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(
+                        map.rootroot,
+                        null,
+                        40,
+                        "40",
+                        null,
+                        3);
+
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(
+                        root,
+                        null,
+                        20,
+                        "20",
+                        null,
+                        2);
+
+        AvlTree2mfr2.Node<Integer, String> right =
+                new AvlTree2mfr2.MapNode<>(
+                        root,
+                        null,
+                        50,
+                        "50",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+                new AvlTree2mfr2.MapNode<>(
+                        left,
+                        null,
+                        10,
+                        "10",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+                new AvlTree2mfr2.MapNode<>(
+                        left,
+                        null,
+                        30,
+                        "30",
+                        null,
+                        1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        root.right = right;
+        left.left = firstInsertTarget;
+        left.right = secondInsertTarget;
+
+        CountDownLatch firstChildPublished = new CountDownLatch(1);
+        CountDownLatch releaseFirstRepair = new CountDownLatch(1);
+        CountDownLatch secondChildPublished = new CountDownLatch(1);
+
+        AtomicInteger firstFactoryCalls = new AtomicInteger();
+        AtomicInteger secondFactoryCalls = new AtomicInteger();
+        AtomicInteger unexpectedUpdateCalls = new AtomicInteger();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Future<?> firstInsertFuture = null;
+        Future<?> secondInsertFuture = null;
+
+        AvlTree2mfr2.Node.setChildPublishedTestHook(insertedNode -> {
+            if (Integer.valueOf(5).equals(insertedNode.key())) {
+                firstChildPublished.countDown();
+
+                printNode(
+                        "insert A published 5, but stored heights are not propagated:",
+                        map.rootroot.right);
+
+                awaitOrFail(
+                        releaseFirstRepair,
+                        "insert A height-propagation release");
+            } else if (Integer.valueOf(35).equals(insertedNode.key())) {
+                secondChildPublished.countDown();
+
+                printNode(
+                        "insert B published 35 and starts a foreign repair:",
+                        map.rootroot.right);
+            }
+        });
+
+        System.out.println("===========================================");
+        printNode(
+                "before published height increase:",
+                map.rootroot.right);
+
+        try {
+            firstInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    5,
+                    () -> {
+                        assertEquals(1, firstFactoryCalls.incrementAndGet());
+                        return "5";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError(
+                                "insert A unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    firstChildPublished.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "insert A did not publish key 5");
+
+            assertFalse(
+                    firstInsertFuture.isDone(),
+                    "insert A completed before height propagation was released");
+
+            assertEquals(
+                    5,
+                    firstInsertTarget.left.key(),
+                    "key 5 was not published below key 10");
+
+            /*
+             * The important diagnostic window:
+             *
+             * The new node is structurally visible, but its height increase has
+             * not yet been propagated through 10, 20, and 40.
+             */
+            assertEquals(
+                    1,
+                    firstInsertTarget.height(),
+                    "stored height of key 10 changed before repair");
+
+            assertEquals(
+                    2,
+                    calculateActualHeight(firstInsertTarget),
+                    "actual height of key 10 should include published key 5");
+
+            assertEquals(
+                    2,
+                    left.height(),
+                    "stored height of key 20 changed before repair");
+
+            assertEquals(
+                    3,
+                    calculateActualHeight(left),
+                    "actual height of key 20 should include published key 5");
+
+            assertEquals(
+                    3,
+                    root.height(),
+                    "stored height of key 40 changed before repair");
+
+            assertEquals(
+                    4,
+                    calculateActualHeight(root),
+                    "actual height of key 40 should include published key 5");
+
+            int storedRootBalance =
+                    storedHeight(root.left) - storedHeight(root.right);
+
+            int actualRootBalance =
+                    calculateActualHeight(root.left)
+                            - calculateActualHeight(root.right);
+
+            assertEquals(
+                    1,
+                    storedRootBalance,
+                    "stored heights should still make root 40 appear balanced");
+
+            assertEquals(
+                    2,
+                    actualRootBalance,
+                    "visible structure should already make root 40 left-heavy");
+
+            secondInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    35,
+                    () -> {
+                        assertEquals(1, secondFactoryCalls.incrementAndGet());
+                        return "35";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError(
+                                "insert B unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    secondChildPublished.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "insert B did not publish key 35");
+
+            assertEquals(
+                    35,
+                    secondInsertTarget.right.key(),
+                    "key 35 was not published below key 30");
+
+            /*
+             * Insert B has started its normal repair. The repair eventually needs
+             * key 10 while insert A still holds key 10's write lock.
+             */
+            Future<?> secondFutureToCheck = secondInsertFuture;
+
+            assertThrows(
+                    TimeoutException.class,
+                    () -> secondFutureToCheck.get(
+                            MUST_STILL_BE_BLOCKED_MILLIS,
+                            TimeUnit.MILLISECONDS),
+                    "foreign repair unexpectedly completed while the original "
+                            + "height increase had not been propagated");
+
+            assertFalse(
+                    firstInsertFuture.isDone(),
+                    "insert A completed while its publication hook was blocked");
+
+            printNode(
+                    "foreign repair is active while stored and actual heights differ:",
+                    map.rootroot.right);
+
+            releaseFirstRepair.countDown();
+
+            firstInsertFuture.get(
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+
+            secondInsertFuture.get(
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+        } finally {
+            releaseFirstRepair.countDown();
+
+            if (firstInsertFuture != null && !firstInsertFuture.isDone()) {
+                firstInsertFuture.cancel(true);
+            }
+
+            if (secondInsertFuture != null && !secondInsertFuture.isDone()) {
+                secondInsertFuture.cancel(true);
+            }
+
+            boolean terminated =
+                    ExecutorTestSupport.shutdownAndAwaitTermination(
+                            executor,
+                            COMPLETION_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS);
+
+            assertTrue(
+                    terminated,
+                    "height-propagation test workers did not terminate");
+        }
+
+        printNode(
+                "after both repairs propagated all visible height increases:",
+                map.rootroot.right);
+
+        assertEquals(1, firstFactoryCalls.get());
+        assertEquals(1, secondFactoryCalls.get());
+        assertEquals(0, unexpectedUpdateCalls.get());
+
+        assertEquals(7, map.size());
+
+        assertEquals(
+                List.of(5, 10, 20, 30, 35, 40, 50),
+                keysInOrder(map));
+
+        assertEquals("5", map.findInTree(5));
+        assertEquals("35", map.findInTree(35));
+
+        assertStoredHeightsMatchActualHeights(
+                map.getInternalRootForTest());
+
+        assertNoBalanceFactorTwo(
+                map.getInternalRootForTest());
+
+        assertParentLinks(
+                map.getInternalRootForTest(),
+                map.rootroot);
+
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
     void rightRotationWaitsForInsertPausedInLeftChildFactory() throws Exception {
         AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
 
@@ -800,4 +1095,66 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertParentLinks(node.left, node);
         assertParentLinks(node.right, node);
     }
+
+    private static int storedHeight(
+            AvlTree2mfr2.Node<Integer, String> node
+    ) {
+        return node == null ? 0 : node.height();
+    }
+
+    private static int calculateActualHeight(
+            AvlTree2mfr2.Node<Integer, String> node
+    ) {
+        if (node == null) {
+            return 0;
+        }
+
+        return Math.max(
+                calculateActualHeight(node.left),
+                calculateActualHeight(node.right)
+        ) + 1;
+    }
+
+    private static void assertStoredHeightsMatchActualHeights(
+            AvlTree2mfr2.Node<Integer, String> node
+    ) {
+        if (node == null) {
+            return;
+        }
+
+        int actualHeight = calculateActualHeight(node);
+
+        assertEquals(
+                actualHeight,
+                node.height(),
+                "stored height differs from actual height at key " + node.key());
+
+        assertStoredHeightsMatchActualHeights(node.left);
+        assertStoredHeightsMatchActualHeights(node.right);
+    }
+
+    private static void assertNoBalanceFactorTwo(
+            AvlTree2mfr2.Node<Integer, String> node
+    ) {
+        if (node == null) {
+            return;
+        }
+
+        int leftHeight = calculateActualHeight(node.left);
+        int rightHeight = calculateActualHeight(node.right);
+        int balance = leftHeight - rightHeight;
+
+        assertTrue(
+                Math.abs(balance) <= 1,
+                "AVL balance error at key "
+                        + node.key()
+                        + ": left height = "
+                        + leftHeight
+                        + ", right height = "
+                        + rightHeight);
+
+        assertNoBalanceFactorTwo(node.left);
+        assertNoBalanceFactorTwo(node.right);
+    }
+
 }
