@@ -34,6 +34,15 @@ repair on next level muss warte auf insert.
 public final class AvlTree2mfr2 {
 
     @FunctionalInterface
+    public interface LocalRebalanceCompletedTestHook {
+        void afterLocalRebalance(
+                Node<?, ?> current,
+                Node<?, ?> previousParent,
+                Node<?, ?> nextToBalance,
+                int incomingRepairDirection);
+    }
+
+    @FunctionalInterface
     public interface ChildPublishedTestHook {
         void afterChildPublished(Node<?, ?> insertedNode);
     }
@@ -89,6 +98,9 @@ public final class AvlTree2mfr2 {
         // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
         private static volatile boolean skipRepair = false;
         private static volatile ChildPublishedTestHook childPublishedTestHook;
+        private static volatile LocalRebalanceCompletedTestHook
+                localRebalanceCompletedTestHook;
+
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
         private static final int REPAIR_DIRECTION_NONE = 0;
@@ -112,6 +124,34 @@ public final class AvlTree2mfr2 {
             ChildPublishedTestHook hook = childPublishedTestHook;
             if (hook != null) {
                 hook.afterChildPublished(insertedNode);
+            }
+        }
+
+        public static void setLocalRebalanceCompletedTestHook(
+                LocalRebalanceCompletedTestHook hook
+        ) {
+            localRebalanceCompletedTestHook = hook;
+        }
+
+        public static void clearLocalRebalanceCompletedTestHook() {
+            localRebalanceCompletedTestHook = null;
+        }
+
+        private static void notifyLocalRebalanceCompletedForTest(
+                Node<?, ?> current,
+                Node<?, ?> previousParent,
+                Node<?, ?> nextToBalance,
+                int incomingRepairDirection
+        ) {
+            LocalRebalanceCompletedTestHook hook =
+                    localRebalanceCompletedTestHook;
+
+            if (hook != null) {
+                hook.afterLocalRebalance(
+                        current,
+                        previousParent,
+                        nextToBalance,
+                        incomingRepairDirection);
             }
         }
 
@@ -745,6 +785,8 @@ public final class AvlTree2mfr2 {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
                 Node<K, V> nextToBalance;
+                Node<K, V> previousParentAfterLocalRebalance = null;
+                boolean localRebalanceWasExecuted = false;
                 loopRetryBalanceCurrent:
                 while (true) {
 
@@ -793,7 +835,9 @@ public final class AvlTree2mfr2 {
                                     //nextToBalance =
                                     parent.lockedMarkStructureOn();
                                     current.lockedMarkStructureOn();
+                                    previousParentAfterLocalRebalance = parent;
                                     lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
+                                    localRebalanceWasExecuted = true;
                                     current.lockedMarkStructureOff();
                                     parent.lockedMarkStructureOff();
 
@@ -832,6 +876,14 @@ public final class AvlTree2mfr2 {
                             parent.unlockWrite();
                         }
                     }
+                }
+
+                if (localRebalanceWasExecuted) {
+                    notifyLocalRebalanceCompletedForTest(
+                            current,
+                            previousParentAfterLocalRebalance,
+                            nextToBalance,
+                            incomingRepairDirection);
                 }
 
                 if(nextToBalance != null) {
