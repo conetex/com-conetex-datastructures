@@ -40,10 +40,12 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     void setUp() {
         AvlTree2mfr2.Node.setSkipRepair(false);
         AvlTree2mfr2.Node.resetRotationCounters();
+        AvlTree2mfr2.Node.clearChildPublishedTestHook();
     }
 
     @AfterEach
     void tearDown() {
+        AvlTree2mfr2.Node.clearChildPublishedTestHook();
         AvlTree2mfr2.Node.setSkipRepair(false);
     }
 
@@ -529,6 +531,149 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(List.of(5, 10, 20, 30, 40, 45, 50, 70), keysInOrder(map));
         assertEquals("5", map.findInTree(5));
         assertEquals("45", map.findInTree(45));
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void publishedInsertsRunOverlappingRepairsOnSameAncestorPath() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //                 40 (h=3)
+        //                /  \
+        //          20 (h=2)  50 (h=1)
+        //          /  \
+        //    10 (h=1)  30 (h=1)
+        //
+        // Insert A publishes 5 below 10 and pauses before repair while still
+        // holding 10's write lock. Insert B publishes 35 below 30. Because 35
+        // is 30's only child, B starts a normal repair. The new right-side
+        // height propagates through 20 and makes 40 left-heavy. Repair B reaches the unbalanced ancestor path and blocks while acquiring
+        // node 10, which is still write-locked by insert A. After A is released,
+        // both repair paths may produce any valid AVL-equivalent final shape.
+        // Releasing A starts A's repair while B is already active on the same
+        // ancestor path.
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 40, "40", null, 3);
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(root, null, 20, "20", null, 2);
+        AvlTree2mfr2.Node<Integer, String> right =
+                new AvlTree2mfr2.MapNode<>(root, null, 50, "50", null, 1);
+        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+                new AvlTree2mfr2.MapNode<>(left, null, 10, "10", null, 1);
+        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+                new AvlTree2mfr2.MapNode<>(left, null, 30, "30", null, 1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        root.right = right;
+        left.left = firstInsertTarget;
+        left.right = secondInsertTarget;
+
+        CountDownLatch firstChildPublished = new CountDownLatch(1);
+        CountDownLatch releaseFirstAfterPublication = new CountDownLatch(1);
+        CountDownLatch secondChildPublished = new CountDownLatch(1);
+        AtomicInteger firstFactoryCalls = new AtomicInteger();
+        AtomicInteger secondFactoryCalls = new AtomicInteger();
+        AtomicInteger unexpectedUpdateCalls = new AtomicInteger();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> firstInsertFuture = null;
+        Future<?> secondInsertFuture = null;
+
+        AvlTree2mfr2.Node.setChildPublishedTestHook(insertedNode -> {
+            if (Integer.valueOf(5).equals(insertedNode.key())) {
+                firstChildPublished.countDown();
+                printNode(
+                        "insert A published 5 and is paused before repair; parent 10 remains write-locked:",
+                        map.rootroot.right);
+                awaitOrFail(releaseFirstAfterPublication, "insert A repair release");
+            } else if (Integer.valueOf(35).equals(insertedNode.key())) {
+                secondChildPublished.countDown();
+                printNode(
+                        "insert B published 35 and is about to start repair while insert A is paused:",
+                        map.rootroot.right);
+            }
+        });
+
+        System.out.println("===========================================");
+        printNode("before published inserts with overlapping repairs:", map.rootroot.right);
+
+        try {
+            firstInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    5,
+                    () -> {
+                        assertEquals(1, firstFactoryCalls.incrementAndGet());
+                        return "5";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError("insert A unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    firstChildPublished.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert A did not publish key 5");
+            assertFalse(firstInsertFuture.isDone(), "insert A completed before its repair was released");
+            assertEquals(5, firstInsertTarget.left.key(), "key 5 was not published below key 10");
+
+            secondInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    35,
+                    () -> {
+                        assertEquals(1, secondFactoryCalls.incrementAndGet());
+                        return "35";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError("insert B unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    secondChildPublished.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert B did not publish key 35");
+            assertEquals(35, secondInsertTarget.right.key(), "key 35 was not published below key 30");
+
+            Future<?> secondFutureToCheck = secondInsertFuture;
+            assertThrows(
+                    TimeoutException.class,
+                    () -> secondFutureToCheck.get(
+                            MUST_STILL_BE_BLOCKED_MILLIS,
+                            TimeUnit.MILLISECONDS),
+                    "insert B unexpectedly completed while its repair needed A's write-locked node 10");
+            assertFalse(firstInsertFuture.isDone(), "insert A completed while its hook was still blocked");
+            printNode(
+                    "both children are published; insert B repair is active and blocked on node 10:",
+                    map.rootroot.right);
+
+            releaseFirstAfterPublication.countDown();
+            firstInsertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            secondInsertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFirstAfterPublication.countDown();
+            if (firstInsertFuture != null && !firstInsertFuture.isDone()) {
+                firstInsertFuture.cancel(true);
+            }
+            if (secondInsertFuture != null && !secondInsertFuture.isDone()) {
+                secondInsertFuture.cancel(true);
+            }
+            boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor,
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+            assertTrue(terminated, "overlapping repair workers did not terminate");
+        }
+
+        printNode("after both published inserts and overlapping normal repairs:", map.rootroot.right);
+        assertEquals(1, firstFactoryCalls.get());
+        assertEquals(1, secondFactoryCalls.get());
+        assertEquals(0, unexpectedUpdateCalls.get());
+        assertEquals(7, map.size());
+        assertEquals(List.of(5, 10, 20, 30, 35, 40, 50), keysInOrder(map));
+        assertEquals("5", map.findInTree(5));
+        assertEquals("35", map.findInTree(35));
+        assertFalse(
+                Integer.valueOf(40).equals(map.rootroot.right.key()),
+                "unbalanced original root 40 remained unchanged"
+        );
         assertParentLinks(map.getInternalRootForTest(), map.rootroot);
         AvlTreeValidator.validateTree(map);
     }

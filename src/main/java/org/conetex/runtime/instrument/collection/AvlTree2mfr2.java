@@ -33,6 +33,11 @@ repair on next level muss warte auf insert.
  */
 public final class AvlTree2mfr2 {
 
+    @FunctionalInterface
+    public interface ChildPublishedTestHook {
+        void afterChildPublished(Node<?, ?> insertedNode);
+    }
+
     public interface ValueFactory<V> {
         V create();
     }
@@ -83,6 +88,7 @@ public final class AvlTree2mfr2 {
 
         // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
         private static volatile boolean skipRepair = false;
+        private static volatile ChildPublishedTestHook childPublishedTestHook;
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
         private static final int REPAIR_DIRECTION_NONE = 0;
@@ -93,6 +99,21 @@ public final class AvlTree2mfr2 {
         private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
+
+        public static void setChildPublishedTestHook(ChildPublishedTestHook hook) {
+            childPublishedTestHook = hook;
+        }
+
+        public static void clearChildPublishedTestHook() {
+            childPublishedTestHook = null;
+        }
+
+        private static void notifyChildPublishedForTest(Node<?, ?> insertedNode) {
+            ChildPublishedTestHook hook = childPublishedTestHook;
+            if (hook != null) {
+                hook.afterChildPublished(insertedNode);
+            }
+        }
 
         public int height() {
             return height;
@@ -522,6 +543,7 @@ public final class AvlTree2mfr2 {
                         if (left == null) {
                             left = Node.create(this, keyToInsert, valueFactory);
                             this.left = left;
+                            notifyChildPublishedForTest(left);
                             if (this.right == null) {
                                 //this.unlockWrite();
                                 this.rebalanceRepairWithWriteLocks(left);// this.left or left? RACE it is relevant
@@ -579,6 +601,7 @@ public final class AvlTree2mfr2 {
                         if (right == null) {
                             right = Node.create(this, keyToInsert, valueFactory);
                             this.right = right;
+                            notifyChildPublishedForTest(right);
                             if (this.left == null) {
                                 //this.unlockWrite();
                                 this.rebalanceRepairWithWriteLocks(right);// this.right or right? RACE it is relevant
@@ -2372,8 +2395,10 @@ public final class AvlTree2mfr2 {
                             Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
                             if (cmp < 0) {
                                 state.current.left = inserted;
+                                Node.notifyChildPublishedForTest(inserted);
                             } else {
                                 state.current.right = inserted;
+                                Node.notifyChildPublishedForTest(inserted);
                             }
 
                             if (insertedAsOnlyChild) {
@@ -2410,7 +2435,12 @@ public final class AvlTree2mfr2 {
                     this.rootroot.unlockRead();
                     this.rootroot.lockWrite();
                     if (this.rootroot.right == null) {
-                        this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        Node<K, V> inserted = Node.create(
+                                this.rootroot,
+                                keyToInsert,
+                                valueFactory);
+                        this.rootroot.right = inserted;
+                        Node.notifyChildPublishedForTest(inserted);
                         this.rootroot.recalculateHeightLocked();
                         this.rootroot.unlockWrite();
                         return;
