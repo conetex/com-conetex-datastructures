@@ -5,18 +5,29 @@
 **Projekt:** `com-conetex-datastructures`  
 **Primärdatei:** `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`  
 **Thema:** Thema 1, verhaltensbewahrendes Refactoring und Lesbarkeit  
-**Fortschritt:** ungefähr 95 Prozent
+**Status:** Thema 1 fachlich abgeschlossen; letzter Dokumentationscommit und Push ausstehend
 
-## 1. Aktueller Commit-Stand
+## 1. Aktueller Git-Stand
 
-Aktueller erwarteter HEAD:
+Aktueller lokaler HEAD:
 
 ```text
-983927e704a5c1126413966c7378958bca4ad5a4
-Test AVL insert exception propagation
+ab2cc94 Add reusable AVL performance benchmark
 ```
 
-Der Branch besitzt aktuell noch keinen konfigurierten Upstream.
+Vorheriger veröffentlichter Handoff-Commit:
+
+```text
+b16adf4 Document Topic 1 session handoff
+```
+
+Der Branch verfolgt:
+
+```text
+origin/noReadLocksDrefactor
+```
+
+Der lokale Branch ist vor dem abschließenden Handoff-Commit um einen Commit voraus.
 
 ## 2. Erledigte Refactorings
 
@@ -27,14 +38,15 @@ Entfernt beziehungsweise bereinigt wurden unter anderem:
 - falsche historische Klassendokumentation
 - alte Benchmark-Ausgaben in Kommentaren
 - auskommentierte alte Repair- und Rotationsimplementierungen
-- `rotationLock`
+- unbenutztes `rotationLock`
 - unbenutzte `insertedAsSibling`-Variablen
 - `rebalanceRepairWithWriteLocksImplOrg(...)`
 - `insertWithWriteLocksRecursiveNoHH(...)`
 - `insertWithWriteLocksRecursiveOrg(...)`
 - `insertWithWriteLocksRecursiveNewNoOrderErrors(...)`
 - `insertWithWriteLocksLoop(...)`
-- unbenutzte Repair-Locals und ungenutzte Statuszuweisungen
+- unbenutzte Repair-Locals
+- ungenutzte `LocalRebalanceStatus`-Zuweisungen, während die Methodenaufrufe erhalten blieben
 
 ### Aktiver Insert-Pfad
 
@@ -43,13 +55,13 @@ Erledigt:
 - `insertWithWriteLocksRecursiveNew(...)` wurde zu `insertRecursivelyWithWriteLocks(...)`
 - `downRotateGen` wurde zu `expectedDownRotationGeneration`
 - `OptimisticInsertTraversalState` wurde eingeführt
-- zehn über Iterationen weitergereichte Traversalwerte wurden gekapselt
+- zehn über Iterationen weitergereichte Traversalwerte wurden in diesem State-Holder gekapselt
 - `descendToChild(...)` wurde eingeführt
 - `applyRecoveredPositionMetadata(...)` wurde eingeführt
 - R1 bis R4 setzen den Recovery-Cursor direkt über `state.current`
-- R5 und R6 verwenden weiterhin den Unlock-sicheren Handoff
-- `child` wurde in `selectedChild` und `traversalHandoff` getrennt
-- Lock-Ownership, Recovery und Cursor-Handoff wurden dokumentiert
+- R5 und R6 verwenden weiterhin den Unlock-sicheren `traversalHandoff`
+- die frühere Mehrfachbedeutung von `child` wurde in `selectedChild` und `traversalHandoff` aufgeteilt
+- Lock-Ownership, Snapshot-Validierung, Recovery und Cursor-Handoff wurden dokumentiert
 
 Weitere große Extraktionen aus `insertOptimistically(...)` wurden bewusst nicht durchgeführt. Der verbleibende lineare Kontrollfluss stellt das Concurrency-Protokoll sichtbar dar.
 
@@ -57,7 +69,7 @@ Weitere große Extraktionen aus `insertOptimistically(...)` wurden bewusst nicht
 
 Erledigt:
 
-- Lock-Verträge für Repair und Rotationen dokumentiert
+- Lock-Verträge für den aktiven Repair-Pfad und die vier Rotationen dokumentiert
 - Richtungswerte eingeführt:
 
 ```java
@@ -92,7 +104,7 @@ activeReaders   -> activeReadHolds
 
 - `lockReadX()` wurde zu `lockRead()`
 
-Wait-Prädikate, `notifyAll()`-Positionen, Counter-Reihenfolge, Interrupt-Behandlung, Upgrade und nicht-atomarer Downgrade blieben unverändert.
+Wait-Prädikate, `notifyAll()`-Positionen, Counter-Reihenfolge, Interrupt-Behandlung, Upgrade-Semantik und nicht-atomarer Downgrade blieben unverändert.
 
 ### Exception-Propagation
 
@@ -106,7 +118,7 @@ catch (Exception e) {
 
 RuntimeExceptions werden jetzt mitsamt ursprünglichem Typ, Message und Stacktrace propagiert.
 
-Tests wurden ergänzt:
+Dazu wurden zwei deterministische Tests ergänzt:
 
 - `runtimeExceptionFromValueFactoryIsPropagated`
 - `runtimeExceptionFromValueUpdateIsPropagated`
@@ -119,11 +131,12 @@ Beide verwenden `assertSame` und prüfen den Baumzustand nach dem Fehler.
 
 Unter hoher Concurrent-Insert-Last findet die Validierung sporadisch einen Knoten mit absolutem Balancefaktor 2.
 
-Eigenschaften:
+Beobachtete Eigenschaften:
 
 - nicht zuverlässig reproduzierbar
 - betroffener Key wechselt
 - gespeicherte und tatsächlich berechnete Höhen stimmen überein
+- kein beobachteter Worker-Hang
 - für Thema 1 als Known Issue akzeptiert
 - spätere Analyse der Repair-Propagation vorgesehen
 
@@ -131,7 +144,7 @@ Eigenschaften:
 
 Einige Invariant-Mismatch-Zweige entsperren Knoten manuell, obwohl ein umgebendes `finally` dieselben Knoten möglicherweise erneut entsperrt.
 
-Dieser mögliche Double-Unlock-Pfad wurde in Thema 1 nicht verändert.
+Dieser mögliche Double-Unlock-Pfad wurde in Thema 1 bewusst nicht verändert.
 
 ### KI-AVL-003
 
@@ -145,123 +158,72 @@ ist.
 
 Bei einer unerwarteten Beziehung kann der vorherige Richtungswert weitergetragen werden. Dieses Verhalten wurde unverändert beibehalten.
 
-## 4. Aktueller Teststand
+## 4. Abschließender Korrektheitsstand
 
-Wiederholt erfolgreich:
+Der aktuelle Produktionsstand wurde nach den Performanceuntersuchungen erneut geprüft:
 
-- Maven Compile
-- `AvlTreeTest`, aktuell 11 Tests
-- gezielte `AvlTreeConcurrencyInsertTest`-Methoden:
-  - `b_concurrentMapInsertKeepsAllKeys`
-  - `bc_concurrentMapSizeInvariants`
-  - `a0_concurrentMapInsertSharedQueueHighParallelFast1`
-- kleine Rotationstests:
-  - `smallExample1`
-  - `smallExample2`
+```text
+Maven Compile:                 Exitcode 0
+AvlTreeTest:                   11 Tests, 0 Failures, 0 Errors, 0 Skipped
+Gezielte Concurrent Inserts:   3 Tests, 0 Failures, 0 Errors, 0 Skipped
+Kleine Rotationstests:         2 Tests, 0 Failures, 0 Errors, 0 Skipped
+```
+
+Die gezielten Concurrent-Insert-Tests waren:
+
+```text
+b_concurrentMapInsertKeepsAllKeys
+bc_concurrentMapSizeInvariants
+a0_concurrentMapInsertSharedQueueHighParallelFast1
+```
+
+Die kleinen Rotationstests waren:
+
+```text
+smallExample1
+smallExample2
+```
 
 Die vollständige, ungefähr zehnminütige Testauswahl wurde nicht nach jedem Refactoring-Schritt ausgeführt.
 
-## 5. Temporärer Benchmark-Harness
+## 5. Dauerhaft versionierter Performance-Benchmark
 
-Diese Datei ist absichtlich unversioniert:
-
-```text
-src/test/java/org/conetex/runtime/instrument/collection/test/Topic1TraversalStateBenchmarkTest.java
-```
-
-Nicht committen. Nach Abschluss der Performanceuntersuchung löschen.
-
-Benchmarkbereich:
+Der zuvor temporäre Harness wurde dauerhaft versioniert:
 
 ```text
-D:\avl-topic1-bench
+src/test/java/org/conetex/runtime/instrument/collection/test/Topic1TraversalStateBenchmark.java
 ```
 
-Worktrees:
+Zugehörige Dokumentation:
 
 ```text
-D:\avl-topic1-bench\wt-baseline
-D:\avl-topic1-bench\wt-holder
-D:\avl-topic1-bench\wt-current
+BENCHMARK_TOPIC1.md
 ```
 
-Gemeinsames Maven-Repository:
+Commit:
 
 ```text
-D:\avl-topic1-bench\shared-m2
+ab2cc94 Add reusable AVL performance benchmark
 ```
 
-Berichte und Logs:
+Die Klasse heißt bewusst nicht `*Test`. Dadurch wird sie von einem normalen `mvn test` nicht über die Surefire-Standardnamensmuster ausgewählt.
+
+Der gezielte Start erfolgt über:
 
 ```text
-D:\avl-topic1-bench\logs
+-Dtest=Topic1TraversalStateBenchmark
 ```
 
-## 6. Benchmarkrevisionen
-
-Baseline vor State-Holder:
+Die explizite Ausführung wurde nach der Umbenennung erfolgreich geprüft:
 
 ```text
-ee3c621e0e183ff3561cf2f158277d7b971c055a
-Clarify active AVL insert implementation
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
 ```
 
-Einführung des State-Holders:
+### Unterstützte Szenarioauswahl
 
-```text
-8ffa68df2e96ecac5f13ec0050a8b7a655dc9974
-Encapsulate optimistic insert traversal state
-```
-
-Aktueller Thema-1-Stand:
-
-```text
-983927e704a5c1126413966c7378958bca4ad5a4
-Test AVL insert exception propagation
-```
-
-## 7. Ergebnis des bisherigen 2M-Performancevergleichs
-
-Durchgeführt wurden:
-
-- drei Revisionen
-- sechs Prozesse je Revision
-- vier Szenarien je Prozess
-- 2.000.000 Messoperationen
-- 500.000 Warm-up-Operationen pro JVM
-- 72 gültige Messzeilen
-- keine Invariant-Fehler
-- keine Timeouts
-- keine RuntimeExceptions
-- kein KI-AVL-001
-
-Bericht:
-
-```text
-D:\avl-topic1-bench\logs\measurement-report.md
-```
-
-Wichtigste Medianergebnisse:
-
-| Szenario | Holder vs. Baseline | Current vs. Baseline |
-|---|---:|---:|
-| S1 Single, Low Contention | -2,45 % | -0,58 % |
-| S2 Parallel, Low Contention | -2,29 % | -4,55 % |
-| S3 Parallel, High Contention | -27,21 % | -57,88 % |
-| S4 Parallel, Prefilled | +1,89 % | +9,70 % |
-
-S3 ist auffällig. Current zeigte zugleich starke Positions- und Laufzeitvarianz. Das Ergebnis ist noch keine ausreichende Grundlage für eine Produktionscodeänderung.
-
-## 8. Nächster Arbeitsschritt
-
-Manuelle fokussierte Bestätigung mit:
-
-```text
-S3_PARALLEL_HIGH_CONTENTION
-S4_PARALLEL_HIGH_CONTENTION_PREFILLED
-```
-
-Der temporäre Harness benötigt zuvor die optionale Property:
+Der Benchmark unterstützt die optionale Property:
 
 ```text
 topic1.scenarios
@@ -269,79 +231,155 @@ topic1.scenarios
 
 Verhalten:
 
-- fehlt oder leer: alle Szenarien
-- kommaseparierte Enum-Namen
-- unbekannte Namen ablehnen
-- Duplikate ablehnen
-- angegebene Reihenfolge beibehalten
+- fehlt oder leer: alle vier Szenarien
+- kommaseparierte exakte Szenarionamen
+- unbekannte Namen werden abgelehnt
+- doppelte Namen werden abgelehnt
+- die angegebene Reihenfolge bleibt erhalten
 
-Bestätigungseinstellungen:
+Beispiel:
 
 ```text
-topic1.operations=4000000
-topic1.warmupOperations=1000000
-topic1.warmupIterations=1
-topic1.measurementIterations=1
-topic1.baseSeed=12345
-topic1.scenarios=S3_PARALLEL_HIGH_CONTENTION,S4_PARALLEL_HIGH_CONTENTION_PREFILLED
+-Dtopic1.scenarios=S3_PARALLEL_HIGH_CONTENTION,S4_PARALLEL_HIGH_CONTENTION_PREFILLED
 ```
 
-Es soll erneut die bereits verwendete balancierte Reihenfolge mit sechs Prozessen pro Revision ausgeführt werden.
+### Lokaler Benchmarkbereich
 
-Zu beantworten:
+```text
+D: vl-topic1-bench
+```
 
-1. Bleibt Holder in S3 gegenüber Baseline deutlich langsamer?
-2. Bleibt S4 neutral oder schneller?
-3. Bleibt Current in S3 deutlich langsamer als Holder?
-4. Bleibt die starke Positionsabhängigkeit von Current bestehen?
-5. Ist das Ergebnis stabil genug für eine JIT- oder Escape-Analysis?
+Historische Worktrees:
 
-Bewertung:
+```text
+D: vl-topic1-bench\wt-baseline
+D: vl-topic1-bench\wt-holder
+D: vl-topic1-bench\wt-current
+D: vl-topic1-bench\wt-descent
+D: vl-topic1-bench\wt-pre-propagation
+```
 
-- innerhalb +/-3 %: kein materieller Unterschied
-- -3 % bis -7 %: grenzwertig
-- <= -7 %: möglicher materieller Rückgang
-- hohe Varianz oder starke Positionsabhängigkeit: nicht eindeutig
+Gemeinsames Maven-Repository:
 
-## 9. Danach verbleibend
+```text
+D: vl-topic1-bench\shared-m2
+```
 
-Nach der fokussierten Performancebestätigung:
+Berichte und Logs:
 
-1. Performanceentscheidung treffen
-2. Commit-Reihe abschließend reviewen
-3. begrenzten Meilenstein-Korrektheitslauf durchführen
-4. temporären Benchmark-Harness löschen
-5. Benchmarkberichte erhalten
-6. Working Tree prüfen
-7. Thema 1 schließen
-8. KI-AVL-001 bis KI-AVL-003 an spätere Correctness-Themen übergeben
+```text
+D: vl-topic1-bench\logs
+```
 
-## 10. Nicht committen
+## 6. Untersuchte Benchmarkrevisionen
 
-Diese lokalen Artefakte nicht mit `git add .` aufnehmen:
+| Rolle | Commit |
+|---|---|
+| Baseline vor Traversal-State-Holder | `ee3c621e0e183ff3561cf2f158277d7b971c055a` |
+| Einführung `OptimisticInsertTraversalState` | `8ffa68df2e96ecac5f13ec0050a8b7a655dc9974` |
+| Extraktion `descendToChild(...)` | `de6c0304eb2ffe9c134a3edebf117c30e679c7cf` |
+| Stand vor Exception-Propagation | `f2629afbb1eef6c5e05213212d370afa66e5f7d2` |
+| Gemessener aktueller Produktionscode | `983927e704a5c1126413966c7378958bca4ad5a4` |
+
+## 7. Abschließendes Performanceurteil
+
+Die Performance wurde mit identischen Harness-Dateien, identischen JVM-Optionen, gemeinsamen Maven-Abhängigkeiten, historischen Git-Worktrees und balancierten Prozessreihenfolgen geprüft.
+
+### Traversal-State-Holder gegen Baseline
+
+Fokussierter 4M-Lauf:
+
+- S3 High Contention: ungefähr `+0,32 %`
+- S4 Prefilled Updates: ungefähr `-1,18 %`
+
+Ergebnis:
+
+> Kein materieller Performanceverlust durch `OptimisticInsertTraversalState`.
+
+### `descendToChild(...)` gegen Holder
+
+Fokussierter 4M-Lauf:
+
+- S3: ungefähr `+2,31 %`
+- S4: ungefähr `+3,75 %`
+- S4 war in 6 von 6 Paaren bei `de6c030` schneller
+
+Ergebnis:
+
+> `descendToChild(...)` ist keine Regressionsursache.
+
+### Exception-Propagation gegen vorherigen Stand
+
+Ergebnisse:
+
+- S3 zeigte einzelne starke Ausreißer und hohe Varianz
+- S4 ungepaarter Median: ungefähr `-3,88 %`
+- S4 gepaarter Median: ungefähr `+1,71 %`
+- S4-Paare: `3:3`
+
+Ergebnis:
+
+> Das Entfernen des breiten `catch (Exception)` ist nicht als stabile Performance-Regressionsursache nachgewiesen.
+
+### Endgültige Performanceentscheidung
+
+**Die Performance von Thema 1 ist akzeptiert.**
+
+Es wurde keine Produktionsänderung aus Performancegründen zurückgenommen.
+
+Kleine Abweichungen und einzelne starke S3-Ausreißer werden als nicht ausreichend reproduzierbare JIT-, Scheduling-, Thermal- oder Umgebungsschwankungen behandelt.
+
+Maßgebliche Berichte:
+
+```text
+BENCHMARK_TOPIC1.md
+D: vl-topic1-bench\logs\confirm4m-report.md
+D: vl-topic1-bench\logs\descent-isolation-report.md
+D: vl-topic1-bench\logs\propagation-isolation-report.md
+```
+
+## 8. Thema-1-Abschluss
+
+Thema 1 ist fachlich abgeschlossen:
+
+- aktive Insert-Pfade strukturiert
+- Recovery-Zustand gekapselt
+- Repair- und Rotationsprotokolle dokumentiert
+- Lock-Zustände und Lock-Stufen präziser benannt
+- RuntimeException-Propagation korrigiert und getestet
+- Performance des Traversal-State-Holders akzeptiert
+- wiederverwendbarer Benchmark dauerhaft versioniert
+- KI-AVL-001 bis KI-AVL-003 an spätere Correctness-Themen übergeben
+
+Nach dem Commit dieser Handoff-Aktualisierung und dem Push ist Thema 1 auch formal abgeschlossen.
+
+## 9. Lokale Artefakte, die nicht committed werden
+
+Nicht mit `git add .` aufnehmen:
 
 ```text
 do_not_lock_on_balance___.patch
 local-repository/
 src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java.cleanup-backup
-src/test/java/org/conetex/runtime/instrument/collection/test/Topic1TraversalStateBenchmarkTest.java
 ```
 
-Auch das ungewöhnliche Link-Artefakt, dessen Name mit
+Auch das ungewöhnliche Link-Artefakt, dessen angezeigter Name mit
 
 ```text
 ed AVL tree code
 ```
 
-beginnt, nicht committen oder löschen.
+beginnt, nicht committen oder löschen, solange sein Zweck nicht separat geklärt wurde.
 
-## 11. Sessionstart
+Der Benchmark-Harness und `BENCHMARK_TOPIC1.md` sind dagegen absichtlich versioniert.
+
+## 10. Nächster Sessionstart
 
 Beim Fortsetzen zuerst:
 
 ```powershell
 git status --short --branch
-git log --oneline --decorate -15
+git --no-pager log --oneline --decorate -15
 git rev-parse HEAD
 ```
 
@@ -349,7 +387,15 @@ Danach lesen:
 
 ```text
 SESSION_HANDOFF.md
-D:\avl-topic1-bench\logs\measurement-report.md
+BENCHMARK_TOPIC1.md
 ```
 
-Die bereits abgeschlossenen Refactoring-Schritte nicht wiederholen.
+Für spätere Performanceprüfungen zusätzlich die vorhandenen Berichte unter:
+
+```text
+D: vl-topic1-bench\logs
+```
+
+verwenden.
+
+Die bereits abgeschlossenen Thema-1-Refactorings und Performanceisolationen nicht wiederholen. Der nächste fachliche Schwerpunkt sind die späteren Correctness-Themen zu KI-AVL-001, KI-AVL-002 und KI-AVL-003.
