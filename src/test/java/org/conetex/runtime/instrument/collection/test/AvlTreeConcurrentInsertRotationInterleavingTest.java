@@ -1,0 +1,331 @@
+package org.conetex.runtime.instrument.collection.test;
+
+import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlTreeValidator;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Deterministic insert/rotation interleaving tests.
+ *
+ * <p>A blocking {@link AvlTree2mfr2.ValueFactory} pauses an insert after the
+ * insertion target has been write-locked, but before the new child is
+ * published.</p>
+ */
+public class AvlTreeConcurrentInsertRotationInterleavingTest {
+
+    private static final long TRAP_TIMEOUT_SECONDS = 10L;
+    private static final long COMPLETION_TIMEOUT_SECONDS = 10L;
+    private static final long MUST_STILL_BE_BLOCKED_MILLIS = 200L;
+
+    @BeforeEach
+    void setUp() {
+        AvlTree2mfr2.Node.setSkipRepair(false);
+        AvlTree2mfr2.Node.resetRotationCounters();
+    }
+
+    @AfterEach
+    void tearDown() {
+        AvlTree2mfr2.Node.setSkipRepair(false);
+    }
+
+    @Test
+    void rightRotationWaitsForInsertPausedInLeftChildFactory() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //        30 (h=3)
+        //       /
+        //     20 (h=2)   <- insert target for key 25
+        //     /
+        //   10 (h=1)     <- repair starts here and needs 20 for rotation
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 30, "30", null, 3);
+        AvlTree2mfr2.Node<Integer, String> insertTarget =
+                new AvlTree2mfr2.MapNode<>(root, null, 20, "20", null, 2);
+        AvlTree2mfr2.Node<Integer, String> repairStart =
+                new AvlTree2mfr2.MapNode<>(insertTarget, null, 10, "10", null, 1);
+        map.rootroot.right = root;
+        root.left = insertTarget;
+        insertTarget.left = repairStart;
+
+        runInsertFactoryTrapScenario(
+                map,
+                25,
+                "25",
+                repairStart,
+                List.of(10, 20, 25, 30));
+    }
+
+    @Test
+    void leftRotationWaitsForInsertPausedInRightChildFactory() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //   10 (h=3)
+        //      \
+        //      20 (h=2)  <- insert target for key 15
+        //         \
+        //         30     <- repair starts here and needs 20 for rotation
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 10, "10", null, 3);
+        AvlTree2mfr2.Node<Integer, String> insertTarget =
+                new AvlTree2mfr2.MapNode<>(root, null, 20, "20", null, 2);
+        AvlTree2mfr2.Node<Integer, String> repairStart =
+                new AvlTree2mfr2.MapNode<>(insertTarget, null, 30, "30", null, 1);
+        map.rootroot.right = root;
+        root.right = insertTarget;
+        insertTarget.right = repairStart;
+
+        runInsertFactoryTrapScenario(
+                map,
+                15,
+                "15",
+                repairStart,
+                List.of(10, 15, 20, 30));
+    }
+
+    @Test
+    void upperRotationCompletesWhileInsertIsPausedBelowRotationLockSet() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //                 50 (h=4)  <- upper rotation root
+        //                /  \
+        //          30 (h=3)  70
+        //          /  \
+        //    20 (h=2)  40          <- repair starts here and ascends to 50
+        //    /
+        //  10 (h=1)                <- insert target for key 5; not in the
+        //                              immediate lock set of the rotation at 50
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 50, "50", null, 4);
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(root, null, 30, "30", null, 3);
+        AvlTree2mfr2.Node<Integer, String> right =
+                new AvlTree2mfr2.MapNode<>(root, null, 70, "70", null, 1);
+        AvlTree2mfr2.Node<Integer, String> leftLeft =
+                new AvlTree2mfr2.MapNode<>(left, null, 20, "20", null, 2);
+        AvlTree2mfr2.Node<Integer, String> repairStart =
+                new AvlTree2mfr2.MapNode<>(left, null, 40, "40", null, 1);
+        AvlTree2mfr2.Node<Integer, String> insertTarget =
+                new AvlTree2mfr2.MapNode<>(leftLeft, null, 10, "10", null, 1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        root.right = right;
+        left.left = leftLeft;
+        left.right = repairStart;
+        leftLeft.left = insertTarget;
+
+        CountDownLatch factoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFactory = new CountDownLatch(1);
+        CountDownLatch repairStarted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> insertFuture = null;
+        Future<?> repairFuture = null;
+
+        System.out.println("===========================================");
+        printNode("before:", map.rootroot.right);
+
+        try {
+            insertFuture = executor.submit(() -> map.insertIntoTree(
+                    5,
+                    () -> {
+                        factoryEntered.countDown();
+                        printNode(
+                                "factory entered: insert target 10 is write-locked; key 5 is not published:",
+                                map.rootroot.right);
+                        awaitOrFail(releaseFactory, "factory release");
+                        return "5";
+                    },
+                    existing -> existing));
+
+            assertTrue(
+                    factoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert did not reach ValueFactory trap");
+            assertFalse(insertFuture.isDone(), "insert completed while its factory was trapped");
+            assertNull(insertTarget.left, "new child was published before ValueFactory returned");
+
+            repairFuture = executor.submit(() -> {
+                repairStarted.countDown();
+                map.repairNodeForTest(repairStart);
+            });
+
+            assertTrue(
+                    repairStarted.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "repair task did not start");
+
+            // Unlike the first two tests, this repair must be able to finish:
+            // the upper rotation does not require the write-locked node 10.
+            repairFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertFalse(insertFuture.isDone(), "insert completed before the factory was released");
+            assertNull(insertTarget.left, "new child was published while ValueFactory was blocked");
+            assertEquals(30, map.rootroot.right.key(), "upper right rotation did not complete");
+            printNode(
+                    "upper rotation completed while factory is still paused; key 5 is not published:",
+                    map.rootroot.right);
+
+            releaseFactory.countDown();
+            insertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFactory.countDown();
+            if (insertFuture != null && !insertFuture.isDone()) {
+                insertFuture.cancel(true);
+            }
+            if (repairFuture != null && !repairFuture.isDone()) {
+                repairFuture.cancel(true);
+            }
+            boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor,
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+            assertTrue(terminated, "interleaving workers did not terminate");
+        }
+
+        printNode("after insert publication and its repair:", map.rootroot.right);
+        assertEquals(7, map.size());
+        assertEquals(List.of(5, 10, 20, 30, 40, 50, 70), keysInOrder(map));
+        assertEquals("5", map.findInTree(5));
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    private static void runInsertFactoryTrapScenario(
+            AvlTree2mfr2.Map<Integer, String> map,
+            int insertedKey,
+            String insertedValue,
+            AvlTree2mfr2.Node<Integer, String> repairStart,
+            List<Integer> expectedKeys
+    ) throws Exception {
+        CountDownLatch factoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFactory = new CountDownLatch(1);
+        CountDownLatch repairStarted = new CountDownLatch(1);
+        System.out.println("===========================================");
+        printNode("before:", map.rootroot.right);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> insertFuture = null;
+        Future<?> repairFuture = null;
+        try {
+            insertFuture = executor.submit(() -> map.insertIntoTree(
+                    insertedKey,
+                    () -> {
+                        factoryEntered.countDown();
+                        printNode(
+                                "factory entered: insert target is write-locked; new child is not published:",
+                                map.rootroot.right);
+                        awaitOrFail(releaseFactory, "factory release");
+                        return insertedValue;
+                    },
+                    existing -> existing));
+
+            assertTrue(
+                    factoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert did not reach ValueFactory trap");
+
+            repairFuture = executor.submit(() -> {
+                repairStarted.countDown();
+                map.repairNodeForTest(repairStart);
+            });
+
+            assertTrue(
+                    repairStarted.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "repair task did not start");
+
+            Future<?> repairFutureToCheck = repairFuture;
+            assertThrows(
+                    TimeoutException.class,
+                    () -> repairFutureToCheck.get(
+                            MUST_STILL_BE_BLOCKED_MILLIS,
+                            TimeUnit.MILLISECONDS),
+                    "repair unexpectedly completed while the insert target was write-locked");
+            printNode(
+                    "repair is blocked because its rotation needs the write-locked insert target:",
+                    map.rootroot.right);
+
+            releaseFactory.countDown();
+            insertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            repairFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFactory.countDown();
+            if (insertFuture != null && !insertFuture.isDone()) {
+                insertFuture.cancel(true);
+            }
+            if (repairFuture != null && !repairFuture.isDone()) {
+                repairFuture.cancel(true);
+            }
+            boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor,
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+            assertTrue(terminated, "interleaving workers did not terminate");
+        }
+
+        printNode("after:", map.rootroot.right);
+        assertEquals(expectedKeys.size(), map.size());
+        assertEquals(expectedKeys, keysInOrder(map));
+        assertEquals(insertedValue, map.findInTree(insertedKey));
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    private static void printNode(String info, AvlTree2mfr2.AbstractNode<?, ?> node) {
+        String nullNodeRepresentationToUse = "";
+        String hiddenSubtreeRepresentationToUse = "A";
+        int maxDepth = 9;
+        System.out.println(info);
+        System.out.println(printNodes(
+                node,
+                maxDepth,
+                nullNodeRepresentationToUse,
+                hiddenSubtreeRepresentationToUse,
+                n -> String.valueOf(n.key) + "|" + n.height));
+    }
+
+    private static void awaitOrFail(CountDownLatch latch, String description) {
+        try {
+            if (!latch.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                throw new AssertionError("timed out while waiting for " + description);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted while waiting for " + description, interrupted);
+        }
+    }
+
+    private static List<Integer> keysInOrder(AvlTree2mfr2.Map<Integer, String> map) {
+        List<Integer> keys = new ArrayList<>();
+        for (AvlTree2mfr2.Entry<Integer, String> entry : map) {
+            keys.add(entry.key());
+        }
+        return keys;
+    }
+
+    private static void assertParentLinks(
+            AvlTree2mfr2.Node<Integer, String> node,
+            AvlTree2mfr2.AbstractNode<Integer, String> expectedParent
+    ) {
+        if (node == null) {
+            return;
+        }
+
+        assertEquals(expectedParent, node.parent, "unexpected parent for key " + node.key());
+        assertParentLinks(node.left, node);
+        assertParentLinks(node.right, node);
+    }
+}
