@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -202,6 +203,132 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(7, map.size());
         assertEquals(List.of(5, 10, 20, 30, 40, 50, 70), keysInOrder(map));
         assertEquals("5", map.findInTree(5));
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void secondInsertRepairsAndRotatesAbovePausedFirstInsert() throws Exception {
+        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+
+        //                 50 (h=4)
+        //                /  \
+        //          30 (h=3)  70
+        //          /  \
+        //    20 (h=2)  40          <- insert B adds 45 below this node
+        //    /
+        //  10 (h=1)                <- insert A is paused here before adding 5
+        //
+        // Insert B publishes 45 and its normal repair rotates 50 to the right.
+        // Insert A then publishes 5 and runs its own normal repair on the
+        // already rotated tree.
+        AvlTree2mfr2.Node<Integer, String> root =
+                new AvlTree2mfr2.MapNode<>(map.rootroot, null, 50, "50", null, 4);
+        AvlTree2mfr2.Node<Integer, String> left =
+                new AvlTree2mfr2.MapNode<>(root, null, 30, "30", null, 3);
+        AvlTree2mfr2.Node<Integer, String> right =
+                new AvlTree2mfr2.MapNode<>(root, null, 70, "70", null, 1);
+        AvlTree2mfr2.Node<Integer, String> leftLeft =
+                new AvlTree2mfr2.MapNode<>(left, null, 20, "20", null, 2);
+        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+                new AvlTree2mfr2.MapNode<>(left, null, 40, "40", null, 1);
+        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+                new AvlTree2mfr2.MapNode<>(leftLeft, null, 10, "10", null, 1);
+
+        map.rootroot.right = root;
+        root.left = left;
+        root.right = right;
+        left.left = leftLeft;
+        left.right = secondInsertTarget;
+        leftLeft.left = firstInsertTarget;
+
+        CountDownLatch firstFactoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirstFactory = new CountDownLatch(1);
+        CountDownLatch secondFactoryEntered = new CountDownLatch(1);
+        AtomicInteger firstFactoryCalls = new AtomicInteger();
+        AtomicInteger secondFactoryCalls = new AtomicInteger();
+        AtomicInteger unexpectedUpdateCalls = new AtomicInteger();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> firstInsertFuture = null;
+        Future<?> secondInsertFuture = null;
+
+        System.out.println("===========================================");
+        printNode("before two overlapping inserts:", map.rootroot.right);
+
+        try {
+            firstInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    5,
+                    () -> {
+                        assertEquals(1, firstFactoryCalls.incrementAndGet());
+                        firstFactoryEntered.countDown();
+                        printNode(
+                                "insert A factory entered: target 10 is write-locked; key 5 is not published:",
+                                map.rootroot.right);
+                        awaitOrFail(releaseFirstFactory, "first factory release");
+                        return "5";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError("insert A unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    firstFactoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert A did not reach its ValueFactory trap");
+            assertFalse(firstInsertFuture.isDone(), "insert A completed while its factory was trapped");
+            assertNull(firstInsertTarget.left, "key 5 was published before insert A factory returned");
+
+            secondInsertFuture = executor.submit(() -> map.insertIntoTree(
+                    45,
+                    () -> {
+                        assertEquals(1, secondFactoryCalls.incrementAndGet());
+                        secondFactoryEntered.countDown();
+                        return "45";
+                    },
+                    existing -> {
+                        unexpectedUpdateCalls.incrementAndGet();
+                        throw new AssertionError("insert B unexpectedly used ValueUpdate");
+                    }));
+
+            assertTrue(
+                    secondFactoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert B did not invoke its ValueFactory");
+            secondInsertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertFalse(firstInsertFuture.isDone(), "insert A completed before its factory was released");
+            assertNull(firstInsertTarget.left, "key 5 was published while insert A factory was blocked");
+            assertEquals("45", map.findInTree(45));
+            assertEquals(30, map.rootroot.right.key(),
+                    "insert B did not complete the expected upper right rotation");
+            printNode(
+                    "insert B published 45 and completed its repair while insert A is still paused:",
+                    map.rootroot.right);
+
+            releaseFirstFactory.countDown();
+            firstInsertFuture.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFirstFactory.countDown();
+            if (firstInsertFuture != null && !firstInsertFuture.isDone()) {
+                firstInsertFuture.cancel(true);
+            }
+            if (secondInsertFuture != null && !secondInsertFuture.isDone()) {
+                secondInsertFuture.cancel(true);
+            }
+            boolean terminated = ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor,
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+            assertTrue(terminated, "overlapping insert workers did not terminate");
+        }
+
+        printNode("after both inserts and both normal repairs:", map.rootroot.right);
+        assertEquals(1, firstFactoryCalls.get());
+        assertEquals(1, secondFactoryCalls.get());
+        assertEquals(0, unexpectedUpdateCalls.get());
+        assertEquals(8, map.size());
+        assertEquals(List.of(5, 10, 20, 30, 40, 45, 50, 70), keysInOrder(map));
+        assertEquals("5", map.findInTree(5));
+        assertEquals("45", map.findInTree(45));
         assertParentLinks(map.getInternalRootForTest(), map.rootroot);
         AvlTreeValidator.validateTree(map);
     }
