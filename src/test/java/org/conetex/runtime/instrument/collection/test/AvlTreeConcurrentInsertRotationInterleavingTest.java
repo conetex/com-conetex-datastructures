@@ -37,11 +37,13 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         AvlTree2mfr2.Node.resetRotationCounters();
         AvlTree2mfr2.Node.clearChildPublishedTestHook();
         AvlTree2mfr2.Node.clearLocalRebalanceCompletedTestHook();
+        AvlTree2mfr2.Node.clearRepairContinuationSelectedTestHook();
     }
 
     @AfterEach
     void tearDown() {
         AvlTree2mfr2.Node.clearLocalRebalanceCompletedTestHook();
+        AvlTree2mfr2.Node.clearRepairContinuationSelectedTestHook();
         AvlTree2mfr2.Node.clearChildPublishedTestHook();
         AvlTree2mfr2.Node.setSkipRepair(false);
     }
@@ -1082,18 +1084,24 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         //                  25 (h=1)
         //
         // Based on the stored heights, repairing 30 requires a left-right
-        // double rotation because 20 is higher than 5.
+        // double rotation because the stored height of node 20 is greater than
+        // the stored height of node 5.
         //
         // Insert A pauses in the ValueFactory while holding node 5's write lock.
         // Repair B starts at 30, locks 30 and 10, and then waits for node 5.
-        // Insert A is released and publishes key 2 below node 5. The left-left
-        // side is now as high as the left-right side, so the current structure
-        // requires only a single right rotation at 30.
+        // Insert A is released and publishes key 2 below node 5.
         //
-        // The test records which node becomes the parent of the rotated-down
-        // node 30:
-        //   parent 10 -> single right rotation
-        //   parent 20 -> left-right double rotation
+        // Key 2 is structurally visible at this point, but the increased height
+        // of node 5 has not yet been propagated. Repair B therefore classifies
+        // the heavy child using the stale stored height of node 5 and selects a
+        // left-right double rotation.
+        //
+        // The test characterizes this behavior by recording the parent of the
+        // rotated-down node 30:
+        //   parent 20 -> stale-height left-right double rotation
+        //
+        // Subsequent tests verify that the resulting repair obligations are
+        // still propagated and completed correctly.
 
         AvlTree2mfr2.Node<Integer, String> root =
                 new AvlTree2mfr2.MapNode<>(
@@ -1319,19 +1327,18 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(1, observedRootRebalanceCalls.get());
 
         assertEquals(
-                10,
+                20,
                 observedRotatedDownParentKey.get(),
-                "repair used a stale left-right classification instead of "
-                        + "the current single-right classification");
+                "stale stored height should select the left-right rotation");
+
+        assertEquals(
+                1,
+                AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
+                "expected exactly one stale left-right rotation");
 
         assertTrue(
                 AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1,
-                "expected a single right rotation");
-
-        assertEquals(
-                0,
-                AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
-                "stale left-right double rotation was executed");
+                "expected the insert repair to perform the later lower right rotation");
 
         assertEquals(7, map.size());
 

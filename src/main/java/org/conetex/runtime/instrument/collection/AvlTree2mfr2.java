@@ -43,6 +43,14 @@ public final class AvlTree2mfr2 {
     }
 
     @FunctionalInterface
+    public interface RepairContinuationSelectedTestHook {
+        void afterContinuationSelected(
+                Node<?, ?> previousCurrent,
+                Node<?, ?> nextCurrent,
+                int nextIncomingRepairDirection);
+    }
+
+    @FunctionalInterface
     public interface ChildPublishedTestHook {
         void afterChildPublished(Node<?, ?> insertedNode);
     }
@@ -100,6 +108,8 @@ public final class AvlTree2mfr2 {
         private static volatile ChildPublishedTestHook childPublishedTestHook;
         private static volatile LocalRebalanceCompletedTestHook
                 localRebalanceCompletedTestHook;
+        private static volatile RepairContinuationSelectedTestHook
+                repairContinuationSelectedTestHook;
 
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
@@ -152,6 +162,32 @@ public final class AvlTree2mfr2 {
                         previousParent,
                         nextToBalance,
                         incomingRepairDirection);
+            }
+        }
+
+        public static void setRepairContinuationSelectedTestHook(
+                RepairContinuationSelectedTestHook hook
+        ) {
+            repairContinuationSelectedTestHook = hook;
+        }
+
+        public static void clearRepairContinuationSelectedTestHook() {
+            repairContinuationSelectedTestHook = null;
+        }
+
+        private static void notifyRepairContinuationSelectedForTest(
+                Node<?, ?> previousCurrent,
+                Node<?, ?> nextCurrent,
+                int nextIncomingRepairDirection
+        ) {
+            RepairContinuationSelectedTestHook hook =
+                    repairContinuationSelectedTestHook;
+
+            if (hook != null) {
+                hook.afterContinuationSelected(
+                        previousCurrent,
+                        nextCurrent,
+                        nextIncomingRepairDirection);
             }
         }
 
@@ -899,6 +935,11 @@ public final class AvlTree2mfr2 {
 
                     }
                 }
+
+                notifyRepairContinuationSelectedForTest(
+                        current,
+                        nextToBalance,
+                        incomingRepairDirection);
 
                 current = nextToBalance;
 
