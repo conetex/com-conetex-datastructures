@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 
@@ -161,6 +162,23 @@ public final class AvlTree2mfr2 {
         private static final AtomicBoolean repairTraceDumped = new AtomicBoolean();
         private static final ThreadLocal<Object> activeInsertKey = new ThreadLocal<>();
         private static final ThreadLocal<Long> activeRepairId = ThreadLocal.withInitial(() -> 0L);
+        private static final ThreadLocal<Integer> activeRepairDirection =
+                ThreadLocal.withInitial(() -> REPAIR_DIRECTION_NONE);
+        private static final int NODE_DIAGNOSTIC_BUCKET_COUNT = 2_048;
+        private static final int NODE_DIAGNOSTIC_HISTORY = 32;
+        private static final AtomicLong nodeDiagnosticSequence = new AtomicLong();
+        private static final AtomicReferenceArray<NodeDiagnosticEvent> nodeDiagnostics =
+                new AtomicReferenceArray<>(NODE_DIAGNOSTIC_BUCKET_COUNT * NODE_DIAGNOSTIC_HISTORY);
+        private static final int FOLLOWED_REPAIR_SLOT_COUNT = 128;
+        private static final int FOLLOWED_REPAIR_HISTORY = 64;
+        private static final AtomicLong followedRepairSlotSequence = new AtomicLong();
+        private static final AtomicLongArray followedRepairIds =
+                new AtomicLongArray(FOLLOWED_REPAIR_SLOT_COUNT);
+        private static final AtomicLongArray followedRepairEventCounts =
+                new AtomicLongArray(FOLLOWED_REPAIR_SLOT_COUNT);
+        private static final AtomicReferenceArray<RepairTraceEvent> followedRepairEvents =
+                new AtomicReferenceArray<>(
+                        FOLLOWED_REPAIR_SLOT_COUNT * FOLLOWED_REPAIR_HISTORY);
 
         private enum RepairTracePhase {
             CHILD_PUBLISHED,
@@ -175,7 +193,9 @@ public final class AvlTree2mfr2 {
             ROTATE_LEFT,
             ROTATE_RIGHT,
             ROTATE_LEFT_RIGHT,
-            ROTATE_RIGHT_LEFT
+            ROTATE_RIGHT_LEFT,
+            HEIGHT_CHANGED,
+            UNBALANCED_WITHOUT_ROTATION
         }
 
         private record RepairTraceEvent(
@@ -199,6 +219,15 @@ public final class AvlTree2mfr2 {
                 int rotateRightCount,
                 int rotateLeftRightCount,
                 int rotateRightLeftCount
+        ) {
+        }
+
+        private record NodeDiagnosticEvent(
+                long sequence, long repairId, long threadId, String threadName,
+                RepairTracePhase phase, int nodeIdentity, Object nodeKey, Object parentKey,
+                int incomingRepairDirection, int oldHeight, int newHeight,
+                int leftHeight, int rightHeight, int balance, Object selectedNextKey,
+                String reason, long structureVersion, int downRotationGeneration
         ) {
         }
 
@@ -268,6 +297,7 @@ public final class AvlTree2mfr2 {
             traceTouch(event.parentKey(), event);
             traceTouch(event.currentParentKey(), event);
             traceTouch(event.nextToBalanceKey(), event);
+            traceFollowedRepair(event);
         }
 
         private static void traceTouch(Object key, RepairTraceEvent event) {
@@ -380,6 +410,87 @@ public final class AvlTree2mfr2 {
             return result;
         }
 
+        private static void registerFollowedRepair(long repairId) {
+            if (!REPAIR_TRACE_ENABLED || repairId == 0L) {
+                return;
+            }
+            for (int i = 0; i < FOLLOWED_REPAIR_SLOT_COUNT; i++) {
+                if (followedRepairIds.get(i) == repairId) {
+                    return;
+                }
+            }
+            int slot = (int) (followedRepairSlotSequence.getAndIncrement()
+                    % FOLLOWED_REPAIR_SLOT_COUNT);
+            followedRepairIds.set(slot, repairId);
+            followedRepairEventCounts.set(slot, 0L);
+        }
+
+        private static void traceFollowedRepair(RepairTraceEvent event) {
+            long repairId = event.repairId();
+            if (repairId == 0L) {
+                return;
+            }
+            for (int slot = 0; slot < FOLLOWED_REPAIR_SLOT_COUNT; slot++) {
+                if (followedRepairIds.get(slot) == repairId) {
+                    long index = followedRepairEventCounts.getAndIncrement(slot);
+                    int target = slot * FOLLOWED_REPAIR_HISTORY
+                            + (int) (index % FOLLOWED_REPAIR_HISTORY);
+                    followedRepairEvents.set(target, event);
+                    return;
+                }
+            }
+        }
+
+        private static List<RepairTraceEvent> followedRepairSnapshot(
+                java.util.Set<Long> relevantRepairIds) {
+            List<RepairTraceEvent> result = new ArrayList<>();
+            for (int i = 0; i < followedRepairEvents.length(); i++) {
+                RepairTraceEvent event = followedRepairEvents.get(i);
+                if (event != null && relevantRepairIds.contains(event.repairId())) {
+                    result.add(event);
+                }
+            }
+            result.sort(Comparator.comparingLong(RepairTraceEvent::sequence));
+            return result;
+        }
+
+        private static void traceNodeDiagnostic(
+                RepairTracePhase phase, Node<?, ?> node, int oldHeight, int newHeight,
+                Node<?, ?> selectedNext, String reason) {
+            if (!REPAIR_TRACE_ENABLED || node == null) {
+                return;
+            }
+            if (phase == RepairTracePhase.UNBALANCED_WITHOUT_ROTATION) {
+                registerFollowedRepair(activeRepairId.get());
+            }
+            long sequence = nodeDiagnosticSequence.getAndIncrement();
+            int identity = System.identityHashCode(node);
+            int bucket = (identity & Integer.MAX_VALUE) % NODE_DIAGNOSTIC_BUCKET_COUNT;
+            int slot = bucket * NODE_DIAGNOSTIC_HISTORY
+                    + (int) (sequence % NODE_DIAGNOSTIC_HISTORY);
+            int leftHeight = heightOf(node.left);
+            int rightHeight = heightOf(node.right);
+            nodeDiagnostics.set(slot, new NodeDiagnosticEvent(
+                    sequence, activeRepairId.get(), Thread.currentThread().getId(),
+                    Thread.currentThread().getName(), phase, identity, keyOf(node),
+                    keyOf(node.parent), activeRepairDirection.get(), oldHeight, newHeight,
+                    leftHeight, rightHeight, leftHeight - rightHeight, keyOf(selectedNext),
+                    reason, node.structureVersion, node.downRotationGeneration));
+        }
+
+        private static List<NodeDiagnosticEvent> nodeDiagnosticSnapshot(
+                java.util.Set<Object> relevantKeys) {
+            List<NodeDiagnosticEvent> result = new ArrayList<>();
+            for (int i = 0; i < nodeDiagnostics.length(); i++) {
+                NodeDiagnosticEvent event = nodeDiagnostics.get(i);
+                if (event != null && relevantKeys.contains(event.nodeKey())) {
+                    result.add(event);
+                }
+            }
+            result.sort(Comparator.comparingLong(NodeDiagnosticEvent::sequence));
+            return result;
+        }
+
         private static List<RepairTraceEvent> repairTraceSnapshot() {
             long upperExclusive = repairTraceSequence.get();
             long lowerInclusive = Math.max(0L, upperExclusive - REPAIR_TRACE_CAPACITY);
@@ -487,12 +598,19 @@ public final class AvlTree2mfr2 {
                     relevantRepairIds.add(event.repairId());
                 }
             }
-            System.err.println("---------------- AVL INVOLVED REPAIRS ---------------------");
-            for (RepairTraceEvent event : snapshot) {
-                if (event.repairId() != 0L
-                        && relevantRepairIds.contains(event.repairId())) {
-                    System.err.println("INVOLVED_REPAIR * " + event);
+            System.err.println("---------------- AVL NODE DIAGNOSTICS ---------------------");
+            List<NodeDiagnosticEvent> relevantNodeDiagnostics =
+                    nodeDiagnosticSnapshot(relevantKeys);
+            for (NodeDiagnosticEvent event : relevantNodeDiagnostics) {
+                System.err.println("NODE_DIAGNOSTIC * " + event);
+                if (event.repairId() != 0L) {
+                    relevantRepairIds.add(event.repairId());
                 }
+            }
+
+            System.err.println("---------------- AVL FOLLOWED REPAIRS ---------------------");
+            for (RepairTraceEvent event : followedRepairSnapshot(relevantRepairIds)) {
+                System.err.println("FOLLOWED_REPAIR * " + event);
             }
 
             System.err.println("---------------- AVL RELEVANT ROTATIONS -------------------");
@@ -945,7 +1063,13 @@ public final class AvlTree2mfr2 {
         }
 
         void recalculateHeightLocked() {
-            this.height = Math.max(heightOf(this.left), heightOf(this.right)) + 1;
+            int oldHeight = this.height;
+            int newHeight = Math.max(heightOf(this.left), heightOf(this.right)) + 1;
+            this.height = newHeight;
+            if (oldHeight != newHeight) {
+                traceNodeDiagnostic(RepairTracePhase.HEIGHT_CHANGED, this,
+                        oldHeight, newHeight, null, "RECALCULATE_HEIGHT_LOCKED");
+            }
         }
 
         private Node(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
@@ -1241,11 +1365,13 @@ public final class AvlTree2mfr2 {
             }
             int guard = 0;
             int incomingRepairDirection = REPAIR_DIRECTION_NONE;
+            int previousRepairDirection = activeRepairDirection.get();
             Node<K, V> lastCurrent = current;
             trace(RepairTracePhase.REPAIR_START, current, nodeParent(current), null, incomingRepairDirection);
             try {
                 while (current != null && !current.isOverRoot()) {
                     lastCurrent = current;
+                    activeRepairDirection.set(incomingRepairDirection);
                     trace(RepairTracePhase.ITERATION_START, current, nodeParent(current), null, incomingRepairDirection);
                     if (guard > 100_000) {
                         System.err.println("AVL repair did not converge for key " + current.key);
@@ -1303,7 +1429,26 @@ public final class AvlTree2mfr2 {
                                         previousParentAfterLocalRebalance = parent;
                                         trace(RepairTracePhase.BEFORE_LOCAL_REBALANCE,
                                                 current, parent, null, incomingRepairDirection);
+                                        int rotationsBefore = rotateLeftLockedCount.get()
+                                                + rotateRightLockedCount.get()
+                                                + rotateLeftRightLockedCount.get()
+                                                + rotateRightLeftLockedCount.get();
                                         lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
+                                        int rotationsAfter = rotateLeftLockedCount.get()
+                                                + rotateRightLockedCount.get()
+                                                + rotateLeftRightLockedCount.get()
+                                                + rotateRightLeftLockedCount.get();
+                                        int leftHeightAfter = heightOf(current.left);
+                                        int rightHeightAfter = heightOf(current.right);
+                                        if (Math.abs(leftHeightAfter - rightHeightAfter) >= 2
+                                                && rotationsAfter == rotationsBefore) {
+                                            traceNodeDiagnostic(
+                                                    RepairTracePhase.UNBALANCED_WITHOUT_ROTATION,
+                                                    current, current.height, current.height, null,
+                                                    incomingRepairDirection == REPAIR_DIRECTION_NONE
+                                                            ? "UNRESTRICTED_NO_ROTATION"
+                                                            : "DIRECTION_SUPPRESSED_OR_RELATION_CHANGED");
+                                        }
                                         localRebalanceWasExecuted = true;
                                         current.lockedMarkStructureOff();
                                         parent.lockedMarkStructureOff();
@@ -1368,6 +1513,7 @@ public final class AvlTree2mfr2 {
             finally {
                 trace(RepairTracePhase.REPAIR_STOP,
                         lastCurrent, nodeParent(lastCurrent), current, incomingRepairDirection);
+                activeRepairDirection.set(previousRepairDirection);
                 if (repairIdentificationEnabled) {
                     activeRepairId.set(previousRepairId);
                 }
