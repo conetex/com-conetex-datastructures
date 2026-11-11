@@ -1,7 +1,15 @@
 package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 
 import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
@@ -48,6 +56,14 @@ public final class AvlTree2mfr2 {
                 Node<?, ?> previousCurrent,
                 Node<?, ?> nextCurrent,
                 int nextIncomingRepairDirection);
+    }
+
+    @FunctionalInterface
+    public interface RotationCompletedTestHook {
+        void afterRotation(String rotationType, long repairId,
+                Node<?, ?> outerParent, Node<?, ?> originalRoot,
+                Node<?, ?> heavyChild, Node<?, ?> innerGrandchild,
+                Node<?, ?> newLocalRoot, Node<?, ?> rotatedDown);
     }
 
     @FunctionalInterface
@@ -110,6 +126,7 @@ public final class AvlTree2mfr2 {
                 localRebalanceCompletedTestHook;
         private static volatile RepairContinuationSelectedTestHook
                 repairContinuationSelectedTestHook;
+        private static volatile RotationCompletedTestHook rotationCompletedTestHook;
 
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
@@ -121,6 +138,406 @@ public final class AvlTree2mfr2 {
         private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
+        private static final boolean REPAIR_TRACE_ENABLED =
+                Boolean.parseBoolean(System.getProperty("avltree.repairTrace", "false"));
+        private static final int REPAIR_TRACE_CAPACITY = 131_072;
+        private static final int REPAIR_TRACE_TOUCH_BUCKET_COUNT = 16_384;
+        private static final int REPAIR_TRACE_TOUCH_BUCKET_MASK = REPAIR_TRACE_TOUCH_BUCKET_COUNT - 1;
+        private static final int REPAIR_TRACE_TOUCH_HISTORY = 16;
+        private static final int REPAIR_TRACE_MASK = REPAIR_TRACE_CAPACITY - 1;
+        private static final AtomicLong repairTraceSequence = new AtomicLong();
+        private static final AtomicLong repairIdSequence = new AtomicLong();
+        private static final AtomicReferenceArray<RepairTraceEvent> repairTrace =
+                new AtomicReferenceArray<>(REPAIR_TRACE_CAPACITY);
+        private static final int ROTATION_TRACE_CAPACITY = 16_384;
+        private static final int ROTATION_TRACE_MASK = ROTATION_TRACE_CAPACITY - 1;
+        private static final AtomicLong rotationTraceSequence = new AtomicLong();
+        private static final AtomicReferenceArray<RotationTraceEvent> rotationTrace =
+                new AtomicReferenceArray<>(ROTATION_TRACE_CAPACITY);
+        private static final AtomicReferenceArray<RepairTraceEvent> repairTraceTouches =
+                new AtomicReferenceArray<>(
+                        REPAIR_TRACE_TOUCH_BUCKET_COUNT * REPAIR_TRACE_TOUCH_HISTORY);
+        private static final AtomicLong repairTraceTouchSequence = new AtomicLong();
+        private static final AtomicBoolean repairTraceDumped = new AtomicBoolean();
+        private static final ThreadLocal<Object> activeInsertKey = new ThreadLocal<>();
+        private static final ThreadLocal<Long> activeRepairId = ThreadLocal.withInitial(() -> 0L);
+
+        private enum RepairTracePhase {
+            CHILD_PUBLISHED,
+            REPAIR_START,
+            ITERATION_START,
+            PARENT_RELATION_RETRY,
+            ASCEND_WITHOUT_REBALANCE,
+            BEFORE_LOCAL_REBALANCE,
+            AFTER_LOCAL_REBALANCE,
+            CONTINUATION_SELECTED,
+            REPAIR_STOP,
+            ROTATE_LEFT,
+            ROTATE_RIGHT,
+            ROTATE_LEFT_RIGHT,
+            ROTATE_RIGHT_LEFT
+        }
+
+        private record RepairTraceEvent(
+                long sequence,
+                long repairId,
+                long threadId,
+                String threadName,
+                RepairTracePhase phase,
+                Object insertKey,
+                Object currentKey,
+                Object parentKey,
+                Object currentParentKey,
+                Object nextToBalanceKey,
+                int incomingRepairDirection,
+                int storedLeftHeight,
+                int storedRightHeight,
+                int currentHeight,
+                long structureVersion,
+                int downRotationGeneration,
+                int rotateLeftCount,
+                int rotateRightCount,
+                int rotateLeftRightCount,
+                int rotateRightLeftCount
+        ) {
+        }
+
+        private record RotationTraceEvent(
+                long sequence,
+                long repairId,
+                long threadId,
+                String rotationType,
+                String stage,
+                Object outerParentKey,
+                Object originalRootKey,
+                Object heavyChildKey,
+                Object innerGrandchildKey,
+                Object newLocalRootKey,
+                Object rotatedDownKey,
+                Object rotatedDownParentKey,
+                int rotatedDownLeftHeight,
+                int rotatedDownRightHeight,
+                int rotatedDownBalance,
+                int rotatedDownHeight
+        ) {
+        }
+
+        private static Object keyOf(AbstractNode<?, ?> node) {
+            return node == null ? null : node.key;
+        }
+
+        private static Node<?, ?> nodeParent(Node<?, ?> node) {
+            return node != null && node.parent instanceof Node<?, ?> parent ? parent : null;
+        }
+
+        private static void trace(
+                RepairTracePhase phase,
+                Node<?, ?> current,
+                Node<?, ?> parent,
+                Node<?, ?> nextToBalance,
+                int incomingRepairDirection
+        ) {
+            if (!REPAIR_TRACE_ENABLED) {
+                return;
+            }
+            long sequence = repairTraceSequence.getAndIncrement();
+            Thread thread = Thread.currentThread();
+            RepairTraceEvent event = new RepairTraceEvent(
+                    sequence,
+                    activeRepairId.get(),
+                    thread.getId(),
+                    thread.getName(),
+                    phase,
+                    activeInsertKey.get(),
+                    keyOf(current),
+                    keyOf(parent),
+                    keyOf(current == null ? null : current.parent),
+                    keyOf(nextToBalance),
+                    incomingRepairDirection,
+                    current == null ? 0 : heightOf(current.left),
+                    current == null ? 0 : heightOf(current.right),
+                    current == null ? 0 : current.height,
+                    current == null ? Long.MIN_VALUE : current.structureVersion,
+                    current == null ? Integer.MIN_VALUE : current.downRotationGeneration,
+                    rotateLeftLockedCount.get(),
+                    rotateRightLockedCount.get(),
+                    rotateLeftRightLockedCount.get(),
+                    rotateRightLeftLockedCount.get());
+            repairTrace.set((int) sequence & REPAIR_TRACE_MASK, event);
+            traceTouch(event.currentKey(), event);
+            traceTouch(event.parentKey(), event);
+            traceTouch(event.currentParentKey(), event);
+            traceTouch(event.nextToBalanceKey(), event);
+        }
+
+        private static void traceTouch(Object key, RepairTraceEvent event) {
+            if (key == null) {
+                return;
+            }
+            int bucket = spreadHash(key.hashCode()) & REPAIR_TRACE_TOUCH_BUCKET_MASK;
+            long touchSequence = repairTraceTouchSequence.getAndIncrement();
+            int historySlot = (int) touchSequence & (REPAIR_TRACE_TOUCH_HISTORY - 1);
+            int slot = bucket * REPAIR_TRACE_TOUCH_HISTORY + historySlot;
+            repairTraceTouches.set(slot, event);
+        }
+
+        private static int spreadHash(int hash) {
+            return hash ^ (hash >>> 16);
+        }
+
+        private static List<RepairTraceEvent> repairTraceTouchSnapshot(
+                java.util.Set<Object> relevantKeys
+        ) {
+            List<RepairTraceEvent> result = new ArrayList<>();
+            java.util.Set<Long> seenSequences = new HashSet<>();
+            for (Object key : relevantKeys) {
+                int bucket = spreadHash(key.hashCode()) & REPAIR_TRACE_TOUCH_BUCKET_MASK;
+                int bucketStart = bucket * REPAIR_TRACE_TOUCH_HISTORY;
+                for (int i = 0; i < REPAIR_TRACE_TOUCH_HISTORY; i++) {
+                    RepairTraceEvent event = repairTraceTouches.get(bucketStart + i);
+                    if (event != null
+                            && touchesAnyRelevantKey(event, relevantKeys)
+                            && seenSequences.add(event.sequence())) {
+                        result.add(event);
+                    }
+                }
+            }
+            result.sort(Comparator.comparingLong(RepairTraceEvent::sequence));
+            return result;
+        }
+
+        private static boolean touchesAnyRelevantKey(
+                RepairTraceEvent event,
+                java.util.Set<Object> relevantKeys
+        ) {
+            return relevantKeys.contains(event.currentKey())
+                    || relevantKeys.contains(event.parentKey())
+                    || relevantKeys.contains(event.currentParentKey())
+                    || relevantKeys.contains(event.nextToBalanceKey());
+        }
+
+        private static void traceRotation(
+                String rotationType,
+                String stage,
+                Node<?, ?> outerParent,
+                Node<?, ?> originalRoot,
+                Node<?, ?> heavyChild,
+                Node<?, ?> innerGrandchild,
+                Node<?, ?> newLocalRoot,
+                Node<?, ?> rotatedDown
+        ) {
+            if (!REPAIR_TRACE_ENABLED) {
+                return;
+            }
+            long sequence = rotationTraceSequence.getAndIncrement();
+            RotationTraceEvent event = new RotationTraceEvent(
+                    sequence,
+                    activeRepairId.get(),
+                    Thread.currentThread().getId(),
+                    rotationType,
+                    stage,
+                    keyOf(outerParent),
+                    keyOf(originalRoot),
+                    keyOf(heavyChild),
+                    keyOf(innerGrandchild),
+                    keyOf(newLocalRoot),
+                    keyOf(rotatedDown),
+                    keyOf(rotatedDown == null ? null : rotatedDown.parent),
+                    rotatedDown == null ? 0 : heightOf(rotatedDown.left),
+                    rotatedDown == null ? 0 : heightOf(rotatedDown.right),
+                    rotatedDown == null ? 0 : heightOf(rotatedDown.left) - heightOf(rotatedDown.right),
+                    rotatedDown == null ? 0 : rotatedDown.height);
+            rotationTrace.set((int) sequence & ROTATION_TRACE_MASK, event);
+        }
+
+        private static List<RotationTraceEvent> relevantRotationTraceSnapshot(
+                java.util.Set<Object> relevantKeys,
+                java.util.Set<Long> relevantRepairIds
+        ) {
+            long upperExclusive = rotationTraceSequence.get();
+            long lowerInclusive = Math.max(0L, upperExclusive - ROTATION_TRACE_CAPACITY);
+            List<RotationTraceEvent> result = new ArrayList<>();
+            for (int i = 0; i < ROTATION_TRACE_CAPACITY; i++) {
+                RotationTraceEvent event = rotationTrace.get(i);
+                if (event == null
+                        || event.sequence() < lowerInclusive
+                        || event.sequence() >= upperExclusive) {
+                    continue;
+                }
+                boolean relevant = relevantRepairIds.contains(event.repairId())
+                        || relevantKeys.contains(event.outerParentKey())
+                        || relevantKeys.contains(event.originalRootKey())
+                        || relevantKeys.contains(event.heavyChildKey())
+                        || relevantKeys.contains(event.innerGrandchildKey())
+                        || relevantKeys.contains(event.newLocalRootKey())
+                        || relevantKeys.contains(event.rotatedDownKey())
+                        || relevantKeys.contains(event.rotatedDownParentKey());
+                if (relevant) {
+                    result.add(event);
+                }
+            }
+            result.sort(Comparator.comparingLong(RotationTraceEvent::sequence));
+            return result;
+        }
+
+        private static List<RepairTraceEvent> repairTraceSnapshot() {
+            long upperExclusive = repairTraceSequence.get();
+            long lowerInclusive = Math.max(0L, upperExclusive - REPAIR_TRACE_CAPACITY);
+            List<RepairTraceEvent> result = new ArrayList<>(REPAIR_TRACE_CAPACITY);
+            for (int i = 0; i < REPAIR_TRACE_CAPACITY; i++) {
+                RepairTraceEvent event = repairTrace.get(i);
+                if (event != null
+                        && event.sequence() >= lowerInclusive
+                        && event.sequence() < upperExclusive) {
+                    result.add(event);
+                }
+            }
+            result.sort(Comparator.comparingLong(RepairTraceEvent::sequence));
+            return result;
+        }
+
+        private static void addRelevantKey(java.util.Set<Object> relevantKeys, Object key) {
+            if (key != null) {
+                relevantKeys.add(key);
+            }
+        }
+
+        private static void dumpRepairTraceOnValidationFailure(
+                Node<?, ?> failedNode,
+                int actualLeftHeight,
+                int actualRightHeight,
+                int storedLeftHeight,
+                int storedRightHeight,
+                int actualHeight
+        ) {
+            if (!REPAIR_TRACE_ENABLED || !repairTraceDumped.compareAndSet(false, true)) {
+                return;
+            }
+            System.err.println("================ AVL BOUNDED REPAIR TRACE ================");
+            System.err.println(
+                    "FAILED_NODE"
+                            + " key=" + keyOf(failedNode)
+                            + " storedHeight=" + failedNode.height
+                            + " actualHeight=" + actualHeight
+                            + " storedLeftHeight=" + storedLeftHeight
+                            + " storedRightHeight=" + storedRightHeight
+                            + " actualLeftHeight=" + actualLeftHeight
+                            + " actualRightHeight=" + actualRightHeight
+                            + " parent=" + keyOf(failedNode.parent)
+                            + " left=" + keyOf(failedNode.left)
+                            + " right=" + keyOf(failedNode.right)
+                            + " structureVersion=" + failedNode.structureVersion
+                            + " downRotationGeneration=" + failedNode.downRotationGeneration);
+
+            java.util.Set<Object> relevantKeys = new HashSet<>();
+            addRelevantKey(relevantKeys, keyOf(failedNode));
+            addRelevantKey(relevantKeys, keyOf(failedNode.left));
+            addRelevantKey(relevantKeys, keyOf(failedNode.right));
+            IdentityHashMap<AbstractNode<?, ?>, Boolean> visited = new IdentityHashMap<>();
+            AbstractNode<?, ?> chainNode = failedNode;
+            for (int depth = 0; chainNode != null && depth < 256; depth++) {
+                if (visited.put(chainNode, Boolean.TRUE) != null) {
+                    System.err.println("PARENT_CHAIN cycleAt=" + keyOf(chainNode));
+                    break;
+                }
+                addRelevantKey(relevantKeys, keyOf(chainNode));
+                if (!(chainNode instanceof Node<?, ?> node)) {
+                    break;
+                }
+                System.err.println(
+                        "PARENT_CHAIN"
+                                + " depth=" + depth
+                                + " key=" + keyOf(node)
+                                + " storedHeight=" + node.height
+                                + " storedLeftHeight=" + heightOf(node.left)
+                                + " storedRightHeight=" + heightOf(node.right)
+                                + " parent=" + keyOf(node.parent)
+                                + " left=" + keyOf(node.left)
+                                + " right=" + keyOf(node.right)
+                                + " structureVersion=" + node.structureVersion
+                                + " downRotationGeneration=" + node.downRotationGeneration);
+                if (node.parent == node) {
+                    break;
+                }
+                chainNode = node.parent;
+            }
+
+            List<RepairTraceEvent> touchSnapshot = repairTraceTouchSnapshot(relevantKeys);
+            System.err.println("---------------- AVL RELEVANT TOUCH HISTORY ---------------");
+            for (RepairTraceEvent event : touchSnapshot) {
+                System.err.println("TOUCH * " + event);
+            }
+
+            List<RepairTraceEvent> snapshot = repairTraceSnapshot();
+            java.util.Set<Long> relevantThreads = new HashSet<>();
+            for (RepairTraceEvent event : snapshot) {
+                if (relevantKeys.contains(event.currentKey())
+                        || relevantKeys.contains(event.parentKey())
+                        || relevantKeys.contains(event.currentParentKey())
+                        || relevantKeys.contains(event.nextToBalanceKey())) {
+                    relevantThreads.add(event.threadId());
+                }
+            }
+            java.util.Set<Long> relevantRepairIds = new HashSet<>();
+            for (RepairTraceEvent event : snapshot) {
+                if (relevantKeys.contains(event.currentKey())
+                        || relevantKeys.contains(event.parentKey())
+                        || relevantKeys.contains(event.currentParentKey())
+                        || relevantKeys.contains(event.nextToBalanceKey())) {
+                    relevantRepairIds.add(event.repairId());
+                }
+            }
+            System.err.println("---------------- AVL INVOLVED REPAIRS ---------------------");
+            for (RepairTraceEvent event : snapshot) {
+                if (event.repairId() != 0L
+                        && relevantRepairIds.contains(event.repairId())) {
+                    System.err.println("INVOLVED_REPAIR * " + event);
+                }
+            }
+
+            System.err.println("---------------- AVL RELEVANT ROTATIONS -------------------");
+            for (RotationTraceEvent event :
+                    relevantRotationTraceSnapshot(relevantKeys, relevantRepairIds)) {
+                System.err.println("ROTATION * " + event);
+            }
+
+            int emitted = 0;
+            final int maxEmittedEvents = 2_000;
+            for (RepairTraceEvent event : snapshot) {
+                boolean relevant = relevantThreads.contains(event.threadId())
+                        || relevantKeys.contains(event.currentKey())
+                        || relevantKeys.contains(event.parentKey())
+                        || relevantKeys.contains(event.currentParentKey())
+                        || relevantKeys.contains(event.nextToBalanceKey());
+                if (relevant) {
+                    System.err.println("TRACE * " + event);
+                    if (++emitted >= maxEmittedEvents) {
+                        System.err.println("TRACE_OUTPUT_TRUNCATED maxEvents=" + maxEmittedEvents);
+                        break;
+                    }
+                }
+            }
+            System.err.println("============== END AVL BOUNDED REPAIR TRACE ==============");
+        }
+
+        public static void setRotationCompletedTestHook(RotationCompletedTestHook hook) {
+            rotationCompletedTestHook = hook;
+        }
+
+        public static void clearRotationCompletedTestHook() {
+            rotationCompletedTestHook = null;
+        }
+
+        private static void notifyRotationCompletedForTest(
+                String rotationType, Node<?, ?> outerParent, Node<?, ?> originalRoot,
+                Node<?, ?> heavyChild, Node<?, ?> innerGrandchild,
+                Node<?, ?> newLocalRoot, Node<?, ?> rotatedDown) {
+            RotationCompletedTestHook hook = rotationCompletedTestHook;
+            if (hook != null) {
+                hook.afterRotation(rotationType, activeRepairId.get(), outerParent,
+                        originalRoot, heavyChild, innerGrandchild, newLocalRoot, rotatedDown);
+            }
+        }
 
         public static void setChildPublishedTestHook(ChildPublishedTestHook hook) {
             childPublishedTestHook = hook;
@@ -131,6 +548,8 @@ public final class AvlTree2mfr2 {
         }
 
         private static void notifyChildPublishedForTest(Node<?, ?> insertedNode) {
+            trace(RepairTracePhase.CHILD_PUBLISHED,
+                    insertedNode, nodeParent(insertedNode), null, REPAIR_DIRECTION_NONE);
             ChildPublishedTestHook hook = childPublishedTestHook;
             if (hook != null) {
                 hook.afterChildPublished(insertedNode);
@@ -811,141 +1230,149 @@ public final class AvlTree2mfr2 {
          * This method intentionally returns without retaining an iteration lock.
          */
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
+            boolean repairIdentificationEnabled =
+                    REPAIR_TRACE_ENABLED || rotationCompletedTestHook != null;
+            long previousRepairId = activeRepairId.get();
+            long repairId = repairIdentificationEnabled
+                    ? repairIdSequence.incrementAndGet()
+                    : 0L;
+            if (repairIdentificationEnabled) {
+                activeRepairId.set(repairId);
+            }
             int guard = 0;
             int incomingRepairDirection = REPAIR_DIRECTION_NONE;
-            while (current != null && !current.isOverRoot()) {
-                if (guard > 100_000) {
-                    System.err.println("AVL repair did not converge for key " + current.key);
-                }
-                if (++guard > 1_000_000) {
-                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
-                }
-                Node<K, V> nextToBalance;
-                Node<K, V> previousParentAfterLocalRebalance = null;
-                boolean localRebalanceWasExecuted = false;
-                loopRetryBalanceCurrent:
-                while (true) {
-
-                    if (!(current.parent instanceof Node<K, V> parent)) {
-                        System.err.println("this does not happen");
-                        nextToBalance = null;
-                        break loopRetryBalanceCurrent;
+            Node<K, V> lastCurrent = current;
+            trace(RepairTracePhase.REPAIR_START, current, nodeParent(current), null, incomingRepairDirection);
+            try {
+                while (current != null && !current.isOverRoot()) {
+                    lastCurrent = current;
+                    trace(RepairTracePhase.ITERATION_START, current, nodeParent(current), null, incomingRepairDirection);
+                    if (guard > 100_000) {
+                        System.err.println("AVL repair did not converge for key " + current.key);
                     }
-
-                    int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                    int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-
-                    synchronized(parent) {
-                        if (!parent.isLockWrite()) {
-                            parent.lockValueWrite();
+                    if (++guard > 1_000_000) {
+                        throw new IllegalStateException("AVL repair did not converge for key " + current.key);
+                    }
+                    Node<K, V> nextToBalance;
+                    Node<K, V> previousParentAfterLocalRebalance = null;
+                    boolean localRebalanceWasExecuted = false;
+                    loopRetryBalanceCurrent:
+                    while (true) {
+                        if (!(current.parent instanceof Node<K, V> parent)) {
+                            System.err.println("this does not happen");
+                            nextToBalance = null;
+                            break loopRetryBalanceCurrent;
                         }
-                        try {
-                            if (current.parent != parent || !isDirectChild(parent, current)) {
-                                continue loopRetryBalanceCurrent;
+                        int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                        int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                        synchronized(parent) {
+                            if (!parent.isLockWrite()) {
+                                parent.lockValueWrite();
                             }
-                            synchronized (current) {
-                                current.lockValueWrite();
-                                try {
-
-                                    if (current.parent != parent || !isDirectChild(parent, current)) {
-                                        System.err.println("this can not happen since parent is locked - but looks like it can");
-                                        continue loopRetryBalanceCurrent;
-                                    }
-
-                                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                                    if (actualCurrentHeight < 3 ||
-                                            (
-                                                    actualCurrentHeight == current.height
-                                                            && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
-                                            )
-                                    ) {
-                                        if (actualCurrentHeight != current.height) {
-                                            current.recalculateHeightLocked();
+                            try {
+                                if (current.parent != parent || !isDirectChild(parent, current)) {
+                                    trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
+                                    continue loopRetryBalanceCurrent;
+                                }
+                                synchronized (current) {
+                                    current.lockValueWrite();
+                                    try {
+                                        if (current.parent != parent || !isDirectChild(parent, current)) {
+                                            System.err.println("this can not happen since parent is locked - but looks like it can");
+                                            trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
+                                            continue loopRetryBalanceCurrent;
                                         }
-                                        nextToBalance = parent;
-                                        // we do not need to repair current... go for parent
-                                        break loopRetryBalanceCurrent;
-                                    }
-
-                                    //nextToBalance =
-                                    parent.lockedMarkStructureOn();
-                                    current.lockedMarkStructureOn();
-                                    previousParentAfterLocalRebalance = parent;
-                                    lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
-                                    localRebalanceWasExecuted = true;
-                                    current.lockedMarkStructureOff();
-                                    parent.lockedMarkStructureOff();
-
-                                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                                    if (actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
-                                        // current is not ok
-                                        nextToBalance = current;
-                                    } else {
-                                        Node<K, V> currentParent = (Node<K, V>) current.parent;
-                                        int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
-                                        int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
-                                        if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
-                                            // currentParent is not ok
-                                            nextToBalance = currentParent;
+                                        actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                                        actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                                        if (actualCurrentHeight < 3 ||
+                                                (
+                                                        actualCurrentHeight == current.height
+                                                                && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                                                )
+                                        ) {
+                                            if (actualCurrentHeight != current.height) {
+                                                current.recalculateHeightLocked();
+                                            }
+                                            nextToBalance = parent;
+                                            trace(RepairTracePhase.ASCEND_WITHOUT_REBALANCE,
+                                                    current, parent, nextToBalance, incomingRepairDirection);
+                                            break loopRetryBalanceCurrent;
+                                        }
+                                        parent.lockedMarkStructureOn();
+                                        current.lockedMarkStructureOn();
+                                        previousParentAfterLocalRebalance = parent;
+                                        trace(RepairTracePhase.BEFORE_LOCAL_REBALANCE,
+                                                current, parent, null, incomingRepairDirection);
+                                        lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
+                                        localRebalanceWasExecuted = true;
+                                        current.lockedMarkStructureOff();
+                                        parent.lockedMarkStructureOff();
+                                        actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                                        actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                                        if (actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+                                            nextToBalance = current;
                                         } else {
-                                            int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
-                                            int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
-                                            if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
-                                                // parent is not ok
-                                                nextToBalance = parent;
+                                            Node<K, V> currentParent = (Node<K, V>) current.parent;
+                                            int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
+                                            int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
+                                            if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
+                                                nextToBalance = currentParent;
                                             } else {
-                                                // everything is ok
-                                                nextToBalance = null;
+                                                int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                                int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
+                                                if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
+                                                    nextToBalance = parent;
+                                                } else {
+                                                    nextToBalance = null;
+                                                }
                                             }
                                         }
+                                        trace(RepairTracePhase.AFTER_LOCAL_REBALANCE,
+                                                current, parent, nextToBalance, incomingRepairDirection);
+                                        break loopRetryBalanceCurrent;
+                                    } finally {
+                                        current.unlockWrite();
                                     }
-
-                                    break loopRetryBalanceCurrent;
-
-                                } finally {
-                                    current.unlockWrite();
                                 }
+                            } finally {
+                                parent.unlockWrite();
                             }
-                        } finally {
-                            parent.unlockWrite();
                         }
                     }
-                }
-
-                if (localRebalanceWasExecuted) {
-                    notifyLocalRebalanceCompletedForTest(
+                    if (localRebalanceWasExecuted) {
+                        notifyLocalRebalanceCompletedForTest(
+                                current,
+                                previousParentAfterLocalRebalance,
+                                nextToBalance,
+                                incomingRepairDirection);
+                    }
+                    if(nextToBalance != null) {
+                        if (current == nextToBalance.left) {
+                            incomingRepairDirection = REPAIR_FROM_LEFT;
+                        } else if (current == nextToBalance.right) {
+                            incomingRepairDirection = REPAIR_FROM_RIGHT;
+                        }
+                        else if(nextToBalance == current){
+                            incomingRepairDirection = REPAIR_DIRECTION_NONE;
+                        }
+                    }
+                    notifyRepairContinuationSelectedForTest(
                             current,
-                            previousParentAfterLocalRebalance,
                             nextToBalance,
                             incomingRepairDirection);
+                    trace(RepairTracePhase.CONTINUATION_SELECTED,
+                            current, previousParentAfterLocalRebalance, nextToBalance, incomingRepairDirection);
+                    current = nextToBalance;
                 }
-
-                if(nextToBalance != null) {
-                    if (current == nextToBalance.left) {
-                        incomingRepairDirection = REPAIR_FROM_LEFT;//0;//
-                    } else if (current == nextToBalance.right) {
-                        incomingRepairDirection = REPAIR_FROM_RIGHT;//0;//
-                    }
-                    else{
-                        if(nextToBalance == current){ // nextToBalance != parent2
-                            incomingRepairDirection = REPAIR_DIRECTION_NONE;//nextToBalance = current ... we now take over other threads todos ;-)
-                        }
-
-                    }
+            }
+            finally {
+                trace(RepairTracePhase.REPAIR_STOP,
+                        lastCurrent, nodeParent(lastCurrent), current, incomingRepairDirection);
+                if (repairIdentificationEnabled) {
+                    activeRepairId.set(previousRepairId);
                 }
-
-                notifyRepairContinuationSelectedForTest(
-                        current,
-                        nextToBalance,
-                        incomingRepairDirection);
-
-                current = nextToBalance;
-
             }
         }
-
         public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(Node<K, V> current, boolean goLeft, boolean doubleRotate) {
 
             int guard = 0;
@@ -1635,6 +2062,7 @@ public final class AvlTree2mfr2 {
 
         <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             rotateLeftLockedCount.incrementAndGet();
+            trace(RepairTracePhase.ROTATE_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! right.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1681,6 +2109,7 @@ public final class AvlTree2mfr2 {
          */
         <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
             rotateRightLockedCount.incrementAndGet();
+            trace(RepairTracePhase.ROTATE_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! left.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1719,6 +2148,7 @@ public final class AvlTree2mfr2 {
          */
         <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
             rotateLeftRightLockedCount.incrementAndGet();
+            trace(RepairTracePhase.ROTATE_LEFT_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! leftRight.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1777,6 +2207,16 @@ public final class AvlTree2mfr2 {
          */
         <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
             rotateRightLeftLockedCount.incrementAndGet();
+            trace(RepairTracePhase.ROTATE_RIGHT_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
+            traceRotation(
+                    "RIGHT_LEFT",
+                    "BEFORE",
+                    parent,
+                    current,
+                    right,
+                    rightLeft,
+                    rightLeft,
+                    right);
             if (! rightLeft.isLockWrite()) {
                 System.err.println("not locked");
             }
@@ -1821,6 +2261,17 @@ public final class AvlTree2mfr2 {
 
             //debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
 
+            traceRotation(
+                    "RIGHT_LEFT",
+                    "AFTER",
+                    parent,
+                    current,
+                    right,
+                    rightLeft,
+                    rightLeft,
+                    right);
+            notifyRotationCompletedForTest(
+                    "RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return rightLeft;
         }
 
@@ -2144,13 +2595,29 @@ public final class AvlTree2mfr2 {
 
 
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            if (useOptimisticInsert) {
-                insertOptimistically(keyToInsert, valueFactory, valueUpdate);
+            Object previousInsertKey = Node.activeInsertKey.get();
+            if (Node.REPAIR_TRACE_ENABLED) {
+                Node.activeInsertKey.set(keyToInsert);
             }
-            else {
-                insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+            try {
+                if (useOptimisticInsert) {
+                    insertOptimistically(keyToInsert, valueFactory, valueUpdate);
+                }
+                else {
+                    insertWithWriteLocksRecursive(keyToInsert, valueFactory, valueUpdate);
+                }
+                return 0;
             }
-            return 0;
+            finally {
+                if (Node.REPAIR_TRACE_ENABLED) {
+                    if (previousInsertKey == null) {
+                        Node.activeInsertKey.remove();
+                    }
+                    else {
+                        Node.activeInsertKey.set(previousInsertKey);
+                    }
+                }
+            }
         }
 
         private static boolean isExpectedChild(Node<?, ?> parent, Node<?, ?> child, boolean expectedLeft) {
@@ -2693,6 +3160,15 @@ public final class AvlTree2mfr2 {
                     throw new RuntimeException("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight + " (stored) -> Linke Höhe = " + leftHeight + " (" + leftHeightN + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightN + " stored)");
                 }
                 if (diff > 1) {
+                    if (node instanceof Node<K, V> failedNode) {
+                        Node.dumpRepairTraceOnValidationFailure(
+                                failedNode,
+                                leftHeight,
+                                rightHeight,
+                                leftHeightN,
+                                rightHeightN,
+                                calculatedHeight);
+                    }
                     throw new RuntimeException("AVL-Balance-Fehler bei Knoten " + key + "(" + node.height() + ") : Linke Höhe = " + leftHeight + " (" + leftHeightN + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightN + " stored)");
                 }
 
