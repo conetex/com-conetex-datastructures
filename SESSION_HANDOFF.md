@@ -1,33 +1,31 @@
 # Session Handoff: Concurrent AVL Tree Refactoring
 
-**Stand:** 2026-11-09  
-**Branch:** `noReadLocksDrefactor`  
+**Stand:** 2026-11-11  
+**Branch:** `noReadLocksDrefactor-Correctness-repair-diagnostics`  
 **Projekt:** `com-conetex-datastructures`  
 **Primärdatei:** `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`  
-**Thema:** Thema 1, verhaltensbewahrendes Refactoring und Lesbarkeit  
-**Status:** Thema 1 fachlich abgeschlossen; letzter Dokumentationscommit und Push ausstehend
+**Aktueller Schwerpunkt:** Behebung von `KI-AVL-001`  
+**Status:** `KI-AVL-001` ist deterministisch reproduzierbar; Regressionstest und Fix-Handoff sind vorbereitet, der Produktionsfix steht noch aus.
 
 ## 1. Aktueller Git-Stand
 
-Aktueller lokaler HEAD:
+- Branch: `noReadLocksDrefactor-Correctness-repair-diagnostics`
+- HEAD: `8f52862106b82f43f810d1bff6362687806fa866`
+- Commit: `8f52862 Add disabled regression test for concurrent Right-Left rotation issue`
+- Remote: `origin/noReadLocksDrefactor-Correctness-repair-diagnostics`
+- Ahead/behind: `0 / 0`; der aktuelle HEAD ist gepusht.
+- Vorgängercommit: `d8a32b8 Add bounded AVL repair diagnostics and interleaving tests`
+
+Aktueller Dokumentationsstand vor dem nächsten Commit:
 
 ```text
-ab2cc94 Add reusable AVL performance benchmark
+A  KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md
+M  SESSION_HANDOFF.md
 ```
 
-Vorheriger veröffentlichter Handoff-Commit:
+`KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md` ist bereits gestaged, aber noch nicht committed. `SESSION_HANDOFF.md` muss nach Übernahme dieser Aktualisierung ebenfalls gestaged werden.
 
-```text
-b16adf4 Document Topic 1 session handoff
-```
-
-Der Branch verfolgt:
-
-```text
-origin/noReadLocksDrefactor
-```
-
-Der lokale Branch ist vor dem abschließenden Handoff-Commit um einen Commit voraus.
+Die bekannten unversionierten lokalen Artefakte dürfen weiterhin nicht mit `git add .` aufgenommen werden.
 
 ## 2. Erledigte Refactorings
 
@@ -129,16 +127,43 @@ Beide verwenden `assertSame` und prüfen den Baumzustand nach dem Fehler.
 
 ### KI-AVL-001
 
-Unter hoher Concurrent-Insert-Last findet die Validierung sporadisch einen Knoten mit absolutem Balancefaktor 2.
+`KI-AVL-001` ist inzwischen **deterministisch reproduzierbar**.
 
-Beobachtete Eigenschaften:
+Die zuvor sporadische AVL-Unbalance wurde auf eine konkrete konkurrierende Right-Left-Fehlerkette zurückgeführt:
 
-- nicht zuverlässig reproduzierbar
-- betroffener Key wechselt
-- gespeicherte und tatsächlich berechnete Höhen stimmen überein
-- kein beobachteter Worker-Hang
-- für Thema 1 als Known Issue akzeptiert
-- spätere Analyse der Repair-Propagation vorgesehen
+1. Ein Repair erreicht den späteren inneren Enkel mit Balance `+2` und entgegengesetzter `incomingRepairDirection`; die erforderliche Rotation wird zunächst unterdrückt.
+2. Vor dem unrestricted Retry verwendet ein fremder Repair den noch unbalancierten Knoten als inneren Enkel einer Right-Left-Doppelrotation.
+3. Der ehemalige schwere Child wird nach unten rotiert und bleibt höhenkonsistent, aber mit Balance `-2` zurück.
+4. Keiner der beteiligten Repairs übernimmt anschließend wirksam diesen `rotatedDown`-Knoten.
+
+Deterministischer Regressionstest:
+
+```java
+rightLeftRotationWithUnbalancedInnerGrandchildMustRepairRotatedDownNode()
+```
+
+Datei:
+
+```text
+src/test/java/org/conetex/runtime/instrument/collection/test/AvlTreeConcurrentInsertRotationInterleavingTest.java
+```
+
+Der Test ist als Known-Issue-Test mit `@Disabled` committed und gepusht, damit der Standard-Build grün bleibt. Beim Fix muss `@Disabled` entfernt werden; die AVL-Abschlussassertion darf nicht abgeschwächt werden.
+
+Die vollständige technische Beschreibung und der Fix-Handoff stehen in:
+
+```text
+KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md
+```
+
+Aktueller Status:
+
+```text
+Reproduktion:     abgeschlossen
+Dokumentation:    vorbereitet und gestaged
+Regressionstest:  vorhanden, disabled, committed und gepusht
+Produktionsfix:   ausstehend
+```
 
 ### KI-AVL-002
 
@@ -185,6 +210,12 @@ smallExample2
 ```
 
 Die vollständige, ungefähr zehnminütige Testauswahl wurde nicht nach jedem Refactoring-Schritt ausgeführt.
+
+## 4a. Aktueller Correctness-Stand
+
+Vor dem disabled Known-Issue-Test waren **21 aktive deterministische Interleaving-Tests grün**. Bounded Repair-, Node- und Rotationstracing sowie Tests zu stale Repair-Richtungen, Relation-Retries, verschobenen Parents und Ersatzvorfahren führten zur direkten Reproduktion von `KI-AVL-001`.
+
+Weitere breit angelegte Trace-Erweiterungen sind vor dem Fix nicht erforderlich.
 
 ## 5. Dauerhaft versionierter Performance-Benchmark
 
@@ -338,20 +369,13 @@ D: vl-topic1-bench\logs\descent-isolation-report.md
 D: vl-topic1-bench\logs\propagation-isolation-report.md
 ```
 
-## 8. Thema-1-Abschluss
+## 8. Thema-1-Abschluss und aktueller Correctness-Fokus
 
-Thema 1 ist fachlich abgeschlossen:
+Thema 1 bleibt fachlich abgeschlossen. Der aktuelle Arbeitsfokus liegt auf `KI-AVL-001`.
 
-- aktive Insert-Pfade strukturiert
-- Recovery-Zustand gekapselt
-- Repair- und Rotationsprotokolle dokumentiert
-- Lock-Zustände und Lock-Stufen präziser benannt
-- RuntimeException-Propagation korrigiert und getestet
-- Performance des Traversal-State-Holders akzeptiert
-- wiederverwendbarer Benchmark dauerhaft versioniert
-- KI-AVL-001 bis KI-AVL-003 an spätere Correctness-Themen übergeben
+`KI-AVL-001` wurde von „sporadisch und nicht zuverlässig reproduzierbar“ auf **deterministisch reproduzierbar** hochgestuft. Reproduktion und Fix-Vorbereitung sind in `KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md` dokumentiert.
 
-Nach dem Commit dieser Handoff-Aktualisierung und dem Push ist Thema 1 auch formal abgeschlossen.
+Der nächste fachliche Schritt ist ein minimaler, lock-sicherer Produktionsfix für residuale Unbalance am `rotatedDown`-Knoten nach einer Doppelrotation.
 
 ## 9. Lokale Artefakte, die nicht committed werden
 
@@ -375,7 +399,7 @@ Der Benchmark-Harness und `BENCHMARK_TOPIC1.md` sind dagegen absichtlich version
 
 ## 10. Nächster Sessionstart
 
-Beim Fortsetzen zuerst:
+Zuerst ausführen:
 
 ```powershell
 git status --short --branch
@@ -387,15 +411,14 @@ Danach lesen:
 
 ```text
 SESSION_HANDOFF.md
+KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md
 BENCHMARK_TOPIC1.md
 ```
 
-Für spätere Performanceprüfungen zusätzlich die vorhandenen Berichte unter:
+Nächster Arbeitsauftrag:
 
-```text
-D: vl-topic1-bench\logs
-```
-
-verwenden.
-
-Die bereits abgeschlossenen Thema-1-Refactorings und Performanceisolationen nicht wiederholen. Der nächste fachliche Schwerpunkt sind die späteren Correctness-Themen zu KI-AVL-001, KI-AVL-002 und KI-AVL-003.
+1. Den disabled Regressionstest `rightLeftRotationWithUnbalancedInnerGrandchildMustRepairRotatedDownNode()` unverändert als Reproduktionsanker verwenden.
+2. In `AvlTree2mfr2.java` den kleinsten lock-sicheren Fix entwickeln, der residuale Unbalance am `rotatedDown`-Knoten nach einer Right-Left- oder spiegelbildlichen Left-Right-Doppelrotation nicht verliert.
+3. Beim Fix `@Disabled` entfernen.
+4. Zuerst den Regressionstest, anschließend alle Interleaving-Tests, Multi3 und die übrige erforderliche Maven-Testauswahl ausführen.
+5. Keine Assertions abschwächen und keinen rein testseitigen Zusatzrepair einfügen.
