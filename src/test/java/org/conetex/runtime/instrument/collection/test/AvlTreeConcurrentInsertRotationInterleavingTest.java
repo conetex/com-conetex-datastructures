@@ -62,6 +62,538 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     @Test
+    void unexpectedRelationshipCarriesStaleDirectionButRetriesUnrestricted()
+            throws Exception {
+
+        AvlTree2mfr2.Map<Integer, String> map =
+                new AvlTree2mfr2.Map<>();
+
+        // This reproduces the same deterministic three-operation sequence as
+        // staleDoubleRotationStillPropagatesRepairToUnbalancedAncestor:
+        //
+        // A: publish key 2 and abort before A's own repair
+        // B: perform the stale left-right rotation at 30 and pause
+        // C: repair the lower path and expose balance -2 at ancestor 50
+        //
+        // The additional purpose of this test is to characterize KI-AVL-003.
+        // After B's stale double rotation:
+        //
+        //     B.current       == node 30
+        //     B.nextToBalance == node 50
+        //     node 30 is below node 20, not a direct child of node 50
+        //
+        // The current implementation therefore carries B's old direction -1
+        // into the first iteration at node 50. Since node 50 is right-heavy,
+        // this direction suppresses the left rotation in that iteration.
+        // The post-check must retain current 50, reset the direction to 0, and
+        // retry. The second iteration must then perform the required left rotation.
+
+        AvlTree2mfr2.Node<Integer, String> ancestor =
+                new AvlTree2mfr2.MapNode<>(
+                        map.rootroot,
+                        null,
+                        50,
+                        "50",
+                        null,
+                        6);
+
+        AvlTree2mfr2.Node<Integer, String> repairRoot =
+                new AvlTree2mfr2.MapNode<>(
+                        ancestor,
+                        null,
+                        30,
+                        "30",
+                        null,
+                        4);
+
+        AvlTree2mfr2.Node<Integer, String> repairLeft =
+                new AvlTree2mfr2.MapNode<>(
+                        repairRoot,
+                        null,
+                        10,
+                        "10",
+                        null,
+                        3);
+
+        AvlTree2mfr2.Node<Integer, String> repairRight =
+                new AvlTree2mfr2.MapNode<>(
+                        repairRoot,
+                        null,
+                        40,
+                        "40",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> insertTarget =
+                new AvlTree2mfr2.MapNode<>(
+                        repairLeft,
+                        null,
+                        5,
+                        "5",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> innerHeavyChild =
+                new AvlTree2mfr2.MapNode<>(
+                        repairLeft,
+                        null,
+                        20,
+                        "20",
+                        null,
+                        2);
+
+        AvlTree2mfr2.Node<Integer, String> innerHeavyGrandchild =
+                new AvlTree2mfr2.MapNode<>(
+                        innerHeavyChild,
+                        null,
+                        25,
+                        "25",
+                        null,
+                        1);
+
+        AvlTree2mfr2.Node<Integer, String> tallRightSubtree =
+                buildPerfectSubtree(
+                        ancestor,
+                        60,
+                        90);
+
+        map.rootroot.right = ancestor;
+        ancestor.left = repairRoot;
+        ancestor.right = tallRightSubtree;
+        repairRoot.left = repairLeft;
+        repairRoot.right = repairRight;
+        repairLeft.left = insertTarget;
+        repairLeft.right = innerHeavyChild;
+        innerHeavyChild.right = innerHeavyGrandchild;
+
+        assertEquals(5, calculateActualHeight(tallRightSubtree));
+        assertEquals(4, calculateActualHeight(repairRoot));
+        assertEquals(
+                -1,
+                calculateActualHeight(ancestor.left)
+                        - calculateActualHeight(ancestor.right));
+
+        CountDownLatch factoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFactory = new CountDownLatch(1);
+        CountDownLatch childPublished = new CountDownLatch(1);
+        CountDownLatch repairBPausedAfterStaleRotation = new CountDownLatch(1);
+        CountDownLatch releaseRepairB = new CountDownLatch(1);
+        CountDownLatch repairCStoppedAfterLowerRotation = new CountDownLatch(1);
+
+        AtomicInteger factoryCalls = new AtomicInteger();
+        AtomicInteger unexpectedUpdateCalls = new AtomicInteger();
+        AtomicInteger observedStaleDoubleRotations = new AtomicInteger();
+        AtomicInteger observedLowerRightRotations = new AtomicInteger();
+        AtomicInteger observedAncestorBalance = new AtomicInteger(Integer.MIN_VALUE);
+
+        AtomicInteger ancestorAttemptCount = new AtomicInteger();
+        AtomicInteger firstAncestorIncomingDirection =
+                new AtomicInteger(Integer.MIN_VALUE);
+        AtomicInteger secondAncestorIncomingDirection =
+                new AtomicInteger(Integer.MIN_VALUE);
+        AtomicInteger firstAttemptLeftRotationCount =
+                new AtomicInteger(Integer.MIN_VALUE);
+        AtomicInteger secondAttemptLeftRotationCount =
+                new AtomicInteger(Integer.MIN_VALUE);
+
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+
+        Future<?> insertFuture = null;
+        Future<?> repairBFuture = null;
+        Future<?> repairCFuture = null;
+
+        AvlTree2mfr2.Node.setChildPublishedTestHook(insertedNode -> {
+            if (!Integer.valueOf(2).equals(insertedNode.key())) {
+                return;
+            }
+
+            childPublished.countDown();
+
+            printNode(
+                    "key 2 is visible; insert A aborts before its own repair:",
+                    map.rootroot.right);
+
+            throw new AbortAfterPublication();
+        });
+
+        AvlTree2mfr2.Node.setLocalRebalanceCompletedTestHook(
+                (
+                        current,
+                        previousParent,
+                        nextToBalance,
+                        incomingRepairDirection
+                ) -> {
+                    /* Repair B: stale left-right rotation at 30. */
+                    if (Integer.valueOf(30).equals(current.key())
+                            && previousParent == ancestor
+                            && current.parent != previousParent
+                            && current.parent != null
+                            && Integer.valueOf(20).equals(current.parent.key())
+                            && ancestor.left == current.parent
+                            && AvlTree2mfr2.Node
+                            .getRotateLeftRightLockedCount() >= 1) {
+
+                        int staleRotationObservation =
+                                observedStaleDoubleRotations.incrementAndGet();
+
+                        System.out.println(
+                                "STALE_RELATION_HOOK"
+                                        + " current=" + current.key()
+                                        + " currentParent="
+                                        + (current.parent == null
+                                        ? "<no-node>"
+                                        : current.parent.key())
+                                        + " previousParent="
+                                        + (previousParent == null
+                                        ? "<no-node>"
+                                        : previousParent.key())
+                                        + " nextToBalance="
+                                        + (nextToBalance == null
+                                        ? "<no-node>"
+                                        : nextToBalance.key())
+                                        + " incomingDirection="
+                                        + incomingRepairDirection
+                                        + " leftRightRotations="
+                                        + AvlTree2mfr2.Node
+                                        .getRotateLeftRightLockedCount());
+
+                        /*
+                         * Open the latch before diagnostic assertions. If an assertion fails,
+                         * the main thread retrieves the actual repairFuture exception.
+                         */
+                        repairBPausedAfterStaleRotation.countDown();
+
+                        assertEquals(
+                                1,
+                                staleRotationObservation,
+                                "stale double rotation was observed more than once");
+
+                        assertEquals(
+                                ancestor,
+                                nextToBalance,
+                                "repair B did not select ancestor 50 as continuation");
+
+                        assertTrue(
+                                current != nextToBalance.left
+                                        && current != nextToBalance.right
+                                        && current != nextToBalance,
+                                "test did not create the unexpected current-to-next relation");
+
+                        assertEquals(
+                                -1,
+                                incomingRepairDirection,
+                                "unexpected incoming direction before ancestor retry");
+
+                        printNode(
+                                "repair B selected ancestor 50 from an unexpected "
+                                        + "relation and is paused:",
+                                map.rootroot.right);
+
+                        awaitOrFail(
+                                releaseRepairB,
+                                "repair B release after stale rotation");
+
+                        return;
+                    }
+
+                    /* Repair C: repair the lower path, then abort before 50. */
+                    if (Integer.valueOf(10).equals(current.key())
+                            && previousParent != null
+                            && Integer.valueOf(20).equals(previousParent.key())
+                            && current.parent != previousParent
+                            && current.parent != null
+                            && Integer.valueOf(5).equals(current.parent.key())
+                            && AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1) {
+
+                        assertEquals(
+                                1,
+                                observedLowerRightRotations.incrementAndGet(),
+                                "lower right rotation was observed more than once");
+
+                        int ancestorBalance =
+                                calculateActualHeight(ancestor.left)
+                                        - calculateActualHeight(ancestor.right);
+
+                        observedAncestorBalance.set(ancestorBalance);
+                        repairCStoppedAfterLowerRotation.countDown();
+
+                        if (ancestorBalance != -2) {
+                            throw new AssertionError(
+                                    "repair C did not expose ancestor balance -2; "
+                                            + "actual=" + ancestorBalance);
+                        }
+
+                        throw new AbortLowerRepairBeforeAncestor();
+                    }
+
+                    /*
+                     * Repair B at ancestor 50.
+                     * Attempt 1 must carry stale direction -1 and therefore must
+                     * not execute the required left rotation. It must choose 50
+                     * itself as nextToBalance, which resets the direction to 0.
+                     * Attempt 2 must then rotate left.
+                     */
+                    if (!Integer.valueOf(50).equals(current.key())) {
+                        return;
+                    }
+
+                    int attempt = ancestorAttemptCount.incrementAndGet();
+                    int leftRotationCount =
+                            AvlTree2mfr2.Node.getRotateLeftLockedCount();
+
+                    if (attempt == 1) {
+                        firstAncestorIncomingDirection.set(
+                                incomingRepairDirection);
+                        firstAttemptLeftRotationCount.set(leftRotationCount);
+
+                        assertEquals(
+                                -1,
+                                incomingRepairDirection,
+                                "unexpected relation did not carry stale direction -1");
+
+                        assertEquals(
+                                0,
+                                leftRotationCount,
+                                "stale direction did not suppress the first left rotation");
+
+                        assertEquals(
+                                current,
+                                nextToBalance,
+                                "first ancestor attempt did not retain current for retry");
+
+                        printNode(
+                                "first ancestor attempt kept stale direction -1, "
+                                        + "suppressed left rotation, and selected retry:",
+                                map.rootroot.right);
+                    } else if (attempt == 2) {
+                        secondAncestorIncomingDirection.set(
+                                incomingRepairDirection);
+                        secondAttemptLeftRotationCount.set(leftRotationCount);
+
+                        assertEquals(
+                                0,
+                                incomingRepairDirection,
+                                "retry did not reset direction to unrestricted 0");
+
+                        assertTrue(
+                                leftRotationCount >= 1,
+                                "unrestricted retry did not perform the left rotation");
+
+                        printNode(
+                                "second ancestor attempt retried unrestricted and "
+                                        + "performed the required left rotation:",
+                                map.rootroot.right);
+                    }
+                });
+
+        System.out.println("===========================================");
+        printNode(
+                "before testing stale direction on unexpected repair relation:",
+                map.rootroot.right);
+
+        try {
+            insertFuture = executor.submit(() ->
+                    map.insertIntoTree(
+                            2,
+                            () -> {
+                                assertEquals(
+                                        1,
+                                        factoryCalls.incrementAndGet());
+
+                                factoryEntered.countDown();
+
+                                awaitOrFail(
+                                        releaseFactory,
+                                        "insert A factory release");
+
+                                return "2";
+                            },
+                            existing -> {
+                                unexpectedUpdateCalls.incrementAndGet();
+                                throw new AssertionError(
+                                        "insert A unexpectedly used ValueUpdate");
+                            }));
+
+            assertTrue(
+                    factoryEntered.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "insert A did not reach the ValueFactory trap");
+
+            assertFalse(
+                    insertFuture.isDone(),
+                    "insert A completed before the factory was released");
+
+            assertNull(
+                    insertTarget.left,
+                    "key 2 was published before the factory release");
+
+            repairBFuture = executor.submit(() ->
+                    map.repairNodeForTest(innerHeavyGrandchild));
+
+            Future<?> repairBToCheck = repairBFuture;
+
+            assertThrows(
+                    TimeoutException.class,
+                    () -> repairBToCheck.get(
+                            MUST_STILL_BE_BLOCKED_MILLIS,
+                            TimeUnit.MILLISECONDS),
+                    "repair B unexpectedly completed while node 5 was write-locked");
+
+            releaseFactory.countDown();
+
+            assertTrue(
+                    childPublished.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "key 2 was not published");
+
+            final Future<?> insertFutureFinal = insertFuture;
+            ExecutionException insertFailure =
+                    assertThrows(
+                            ExecutionException.class,
+                            () -> insertFutureFinal.get(
+                                    COMPLETION_TIMEOUT_SECONDS,
+                                    TimeUnit.SECONDS));
+
+            assertTrue(
+                    insertFailure.getCause() instanceof AbortAfterPublication,
+                    "unexpected insert A failure: " + insertFailure.getCause());
+
+            boolean repairBReachedPause =
+                    repairBPausedAfterStaleRotation.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS);
+
+            if (!repairBReachedPause && repairBFuture.isDone()) {
+                final Future<?> repairBFutureFinal = repairBFuture;
+
+                repairBFutureFinal.get(
+                        COMPLETION_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS);
+
+                throw new AssertionError(
+                        "repair B completed normally without reaching the "
+                                + "post-stale-rotation pause");
+            }
+
+            assertTrue(
+                    repairBReachedPause,
+                    "repair B remained active but did not reach the "
+                            + "post-stale-rotation pause");
+
+            if (repairBFuture.isDone()) {
+                final Future<?> repairBFutureFinal = repairBFuture;
+
+                repairBFutureFinal.get(
+                        COMPLETION_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS);
+
+                throw new AssertionError(
+                        "repair B completed normally instead of remaining "
+                                + "paused after the stale rotation");
+            }
+
+            AvlTree2mfr2.Node<Integer, String> insertedTwo = insertTarget.left;
+
+            repairCFuture = executor.submit(() ->
+                    map.repairNodeForTest(insertedTwo));
+
+            assertTrue(
+                    repairCStoppedAfterLowerRotation.await(
+                            TRAP_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS),
+                    "repair C did not stop after lower-path repair");
+
+            Future<?> repairCFutureFinal = repairCFuture;
+            ExecutionException repairCFailure =
+                    assertThrows(
+                            ExecutionException.class,
+                            () -> repairCFutureFinal.get(
+                                    COMPLETION_TIMEOUT_SECONDS,
+                                    TimeUnit.SECONDS));
+
+            assertTrue(
+                    repairCFailure.getCause()
+                            instanceof AbortLowerRepairBeforeAncestor,
+                    "unexpected repair C failure: " + repairCFailure.getCause());
+
+            assertEquals(-2, observedAncestorBalance.get());
+
+            releaseRepairB.countDown();
+
+            repairBFuture.get(
+                    COMPLETION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS);
+        } finally {
+            releaseFactory.countDown();
+            releaseRepairB.countDown();
+
+            if (insertFuture != null && !insertFuture.isDone()) {
+                insertFuture.cancel(true);
+            }
+            if (repairBFuture != null && !repairBFuture.isDone()) {
+                repairBFuture.cancel(true);
+            }
+            if (repairCFuture != null && !repairCFuture.isDone()) {
+                repairCFuture.cancel(true);
+            }
+
+            boolean terminated =
+                    ExecutorTestSupport.shutdownAndAwaitTermination(
+                            executor,
+                            COMPLETION_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS);
+
+            assertTrue(
+                    terminated,
+                    "stale-direction test workers did not terminate");
+        }
+
+        printNode(
+                "after stale direction was recovered by unrestricted retry:",
+                map.rootroot.right);
+
+        assertEquals(1, factoryCalls.get());
+        assertEquals(0, unexpectedUpdateCalls.get());
+        assertEquals(1, observedStaleDoubleRotations.get());
+        assertEquals(1, observedLowerRightRotations.get());
+        assertEquals(-2, observedAncestorBalance.get());
+
+        assertEquals(
+                2,
+                ancestorAttemptCount.get(),
+                "expected exactly two local-rebalance attempts at ancestor 50");
+
+        assertEquals(-1, firstAncestorIncomingDirection.get());
+        assertEquals(0, secondAncestorIncomingDirection.get());
+        assertEquals(0, firstAttemptLeftRotationCount.get());
+        assertTrue(secondAttemptLeftRotationCount.get() >= 1);
+
+        assertEquals(39, map.size());
+
+        List<Integer> expectedKeys = new ArrayList<>(39);
+        expectedKeys.addAll(List.of(2, 5, 10, 20, 25, 30, 40, 50));
+        for (int key = 60; key <= 90; key++) {
+            expectedKeys.add(key);
+        }
+
+        assertEquals(expectedKeys, keysInOrder(map));
+        assertEquals("2", map.findInTree(2));
+
+        assertStoredHeightsMatchActualHeights(
+                map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(
+                map.getInternalRootForTest());
+        assertParentLinks(
+                map.getInternalRootForTest(),
+                map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+
+
+    @Test
     void staleDoubleRotationStillPropagatesRepairToUnbalancedAncestor()
             throws Exception {
 
