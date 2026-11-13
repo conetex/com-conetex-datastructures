@@ -1382,6 +1382,7 @@ public final class AvlTree2mfr2 {
                     Node<K, V> nextToBalance;
                     Node<K, V> previousParentAfterLocalRebalance = null;
                     boolean localRebalanceWasExecuted = false;
+                    boolean descending = false;
                     loopRetryBalanceCurrent:
                     while (true) {
                         if (!(current.parent instanceof Node<K, V> parent)) {
@@ -1433,7 +1434,8 @@ public final class AvlTree2mfr2 {
                                                 + rotateRightLockedCount.get()
                                                 + rotateLeftRightLockedCount.get()
                                                 + rotateRightLeftLockedCount.get();
-                                        lockChildrenAndRebalance(parent, current, incomingRepairDirection, "i");
+                                        Node<K, V> descendTo = lockChildrenAndRebalance(
+                                                parent, current, incomingRepairDirection, "i");
                                         int rotationsAfter = rotateLeftLockedCount.get()
                                                 + rotateRightLockedCount.get()
                                                 + rotateLeftRightLockedCount.get()
@@ -1445,16 +1447,22 @@ public final class AvlTree2mfr2 {
                                             traceNodeDiagnostic(
                                                     RepairTracePhase.UNBALANCED_WITHOUT_ROTATION,
                                                     current, current.height, current.height, null,
-                                                    incomingRepairDirection == REPAIR_DIRECTION_NONE
-                                                            ? "UNRESTRICTED_NO_ROTATION"
-                                                            : "DIRECTION_SUPPRESSED_OR_RELATION_CHANGED");
+                                                    descendTo != null
+                                                            ? "DESCEND_TO_INVALID_HEAVY_CHILD"
+                                                            : "NO_ROTATION");
                                         }
                                         localRebalanceWasExecuted = true;
                                         current.lockedMarkStructureOff();
                                         parent.lockedMarkStructureOff();
+
                                         actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
                                         actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                                        if (actualCurrentHeight != current.height || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+
+                                        if (descendTo != null) {
+                                            descending = true;
+                                            nextToBalance = descendTo;
+                                        } else if (actualCurrentHeight != current.height
+                                                || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
                                             nextToBalance = current;
                                         } else {
                                             Node<K, V> currentParent = (Node<K, V>) current.parent;
@@ -1491,13 +1499,14 @@ public final class AvlTree2mfr2 {
                                 nextToBalance,
                                 incomingRepairDirection);
                     }
-                    if(nextToBalance != null) {
+                    if (descending) {
+                        incomingRepairDirection = REPAIR_DIRECTION_NONE;
+                    } else if (nextToBalance != null) {
                         if (current == nextToBalance.left) {
                             incomingRepairDirection = REPAIR_FROM_LEFT;
                         } else if (current == nextToBalance.right) {
                             incomingRepairDirection = REPAIR_FROM_RIGHT;
-                        }
-                        else if(nextToBalance == current){
+                        } else if (nextToBalance == current) {
                             incomingRepairDirection = REPAIR_DIRECTION_NONE;
                         }
                     }
@@ -1509,8 +1518,7 @@ public final class AvlTree2mfr2 {
                             current, previousParentAfterLocalRebalance, nextToBalance, incomingRepairDirection);
                     current = nextToBalance;
                 }
-            }
-            finally {
+            } finally {
                 trace(RepairTracePhase.REPAIR_STOP,
                         lastCurrent, nodeParent(lastCurrent), current, incomingRepairDirection);
                 activeRepairDirection.set(previousRepairDirection);
@@ -1519,6 +1527,7 @@ public final class AvlTree2mfr2 {
                 }
             }
         }
+
         public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(Node<K, V> current, boolean goLeft, boolean doubleRotate) {
 
             int guard = 0;
@@ -1574,7 +1583,7 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> void lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
+        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
 
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
@@ -1583,7 +1592,7 @@ public final class AvlTree2mfr2 {
 
                 if (left == null && right == null) {
                     current.recalculateHeightLocked();
-                    return;
+                    return null;
                 }
 
                 if (left != null) {
@@ -1609,7 +1618,7 @@ public final class AvlTree2mfr2 {
 
                 try {
 
-                    rebalanceWithLockedChildren(parent, current, incomingRepairDirection, left, right);
+                    return rebalanceWithLockedChildren(parent, current, incomingRepairDirection, left, right);
 
                 }
                 finally {
@@ -1678,7 +1687,9 @@ public final class AvlTree2mfr2 {
          * {@code parent}/{@code current}/{@code left}/{@code right} locks.
          * Descendant locks required by heavy rebalance helpers are handled in those helpers.
          */
-        private static <K extends Comparable<K>, V> void rebalanceWithLockedChildren(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, Node<K, V> left, Node<K, V> right) {
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
+                Node<K, V> parent, Node<K, V> current, int incomingRepairDirection,
+                Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
             if (current == parent.left) {
                 currentWasLeft = true;
@@ -1691,8 +1702,42 @@ public final class AvlTree2mfr2 {
             }
             current.recalculateHeightLocked();
             int balance = heightOf(left) - heightOf(right);
-            if (incomingRepairDirection <= REPAIR_DIRECTION_NONE && heightOf(left) > 1 && left != null && balance > 1) {
+
+            if (//incomingRepairDirection <= REPAIR_DIRECTION_NONE &&
+                    left != null && heightOf(left) > 1 && balance > 1) {
+                int ll = heightOf(left.left);
+                int lr = heightOf(left.right);
+                if (ll - lr > 1 || ll - lr < -1
+                        || Math.max(ll, lr) + 1 != left.height
+                ) {
+                    // heavy child is itself invalid: rotating through it is undefined.
+                    // repair it first, do not rotate here.
+                    return left;
+                }
+                if (lr > ll) {
+                    Node<K, V> innerGrandchild = left.right;
+                    int gl = heightOf(innerGrandchild.left);
+                    int gr = heightOf(innerGrandchild.right);
+                    if (gl - gr > 1 || gl - gr < -1
+                            || Math.max(gl, gr) + 1 != innerGrandchild.height) {
+                        return innerGrandchild;
+                    }
+                }
+                int before = Math.abs(heightOf(current.left) - heightOf(current.right));
+                int lhBefore = left.height;
                 rebalanceLeftHeavyLocked(parent, current, left);
+                int after = Math.abs(heightOf(current.left) - heightOf(current.right));
+                if (after > before) {
+                    System.err.println("WORSE-L key=" + current.key
+                            + " before=" + before + " after=" + after
+                            + " left=" + left.key
+                            + " leftHeight=" + lhBefore
+                            + " ll=" + ll + " lr=" + lr
+                            + " doubleRotation=" + (lr > ll)
+                            + " curL=" + heightOf(current.left)
+                            + " curR=" + heightOf(current.right)
+                            + " curParent=" + (current.parent == null ? "null" : current.parent.key));
+                }
                 if (currentWasLeft) {
                     if (current == parent.left) {
                         System.err.println("Hey did we not rotate? this can not be");
@@ -1702,9 +1747,43 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
+                return null;
             }
-            else if (incomingRepairDirection >= REPAIR_DIRECTION_NONE && heightOf(right) > 1 && right != null && balance < -1) {
+            else if (//incomingRepairDirection >= REPAIR_DIRECTION_NONE &&
+                    right != null && heightOf(right) > 1 && balance < -1) {
+                int rl = heightOf(right.left);
+                int rr = heightOf(right.right);
+                if (rl - rr > 1 || rl - rr < -1
+                        || Math.max(rl, rr) + 1 != right.height
+                ) {
+                    // heavy child is itself invalid: rotating through it is undefined.
+                    // repair it first, do not rotate here.
+                    return right;
+                }
+                if (rl > rr) {
+                    Node<K, V> innerGrandchild = right.left;
+                    int gl = heightOf(innerGrandchild.left);
+                    int gr = heightOf(innerGrandchild.right);
+                    if (gl - gr > 1 || gl - gr < -1
+                            || Math.max(gl, gr) + 1 != innerGrandchild.height) {
+                        return innerGrandchild;
+                    }
+                }
+                int before = Math.abs(heightOf(current.left) - heightOf(current.right));
+                int rhBefore = right.height;
                 rebalanceRightHeavyLocked(parent, current, right);
+                int after = Math.abs(heightOf(current.left) - heightOf(current.right));
+                if (after > before) {
+                    System.err.println("WORSE-R key=" + current.key
+                            + " before=" + before + " after=" + after
+                            + " right=" + right.key
+                            + " rightHeight=" + rhBefore
+                            + " rl=" + rl + " rr=" + rr
+                            + " doubleRotation=" + (rl > rr)
+                            + " curL=" + heightOf(current.left)
+                            + " curR=" + heightOf(current.right)
+                            + " curParent=" + (current.parent == null ? "null" : current.parent.key));
+                }
                 if (currentWasLeft) {
                     if (current == parent.left) {
                         System.err.println("Hey did we not rotate? this can not be");
@@ -1714,7 +1793,9 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
+                return null;
             }
+            return null;
         }
 
         private static <K extends Comparable<K>, V> void unbalanceAtLocked(Node<K, V> parent, Node<K, V> current, int leftRightWasRepaired, Node<K, V> left, Node<K, V> right, boolean goleft, boolean doubleRotate) {
@@ -1753,7 +1834,8 @@ public final class AvlTree2mfr2 {
          * select and perform single or double rotation.
          * Rotation calls do not release these locks; caller retains parent/current/left ownership.
          */
-        private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceLeftHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus  rebalanceLeftHeavyLocked(
+                Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
 
             Node<K, V> leftLeft = left.left;
             Node<K, V> leftRight = left.right;
@@ -1813,7 +1895,7 @@ public final class AvlTree2mfr2 {
 
                     try {
                         current.rotateLeftRightLocked(parent, current, left, leftRight);
-                        return LocalRebalanceStatus.ROTATED;
+                        return null;
                     } finally {
                         if (innerRightLocked) {
                             innerRight.unlockWrite();
@@ -1824,7 +1906,7 @@ public final class AvlTree2mfr2 {
                     }
                 }
                 current.rotateRightLocked(parent, current, left);
-                return LocalRebalanceStatus.ROTATED;
+                return null;
             } finally {
                 if (leftRightLocked) {
                     leftRight.unlockWrite();
@@ -1983,7 +2065,7 @@ public final class AvlTree2mfr2 {
 
                     try {
                         current.rotateRightLeftLocked(parent, current, right, rightLeft);
-                        return LocalRebalanceStatus.ROTATED;
+                        return null;
                     } finally {
                         if (innerRightLocked) {
                             innerRight.unlockWrite();
@@ -1994,7 +2076,7 @@ public final class AvlTree2mfr2 {
                     }
                 }
                 current.rotateLeftLocked(parent, current, right);
-                return LocalRebalanceStatus.ROTATED;
+                return null;
             } finally {
                 if (rightRightLocked) {
                     rightRight.unlockWrite();
