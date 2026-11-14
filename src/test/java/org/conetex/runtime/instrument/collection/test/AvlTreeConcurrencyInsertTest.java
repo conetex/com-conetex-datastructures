@@ -6,10 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -613,7 +610,9 @@ public class AvlTreeConcurrencyInsertTest {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
         final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-        
+        RotationInvariantDetector detector = new RotationInvariantDetector();
+        detector.install();
+
         // Gemeinsame Queue mit aufsteigend sortierten Keys
         final ConcurrentLinkedQueue<Integer> keyQueue = new ConcurrentLinkedQueue<>();
         for (int i = 0; i < totalKeys; i++) {
@@ -679,6 +678,7 @@ public class AvlTreeConcurrencyInsertTest {
 
         map.getRoot().validateNode(null, null, false);
         map.validateTree();
+        detector.assertNoViolations();
 
         for (int key = 0; key < totalKeys; key++) {
             assertNotNull(map.findInTree(key), "sharedQueue missing " + key);
@@ -813,6 +813,125 @@ public class AvlTreeConcurrencyInsertTest {
     void a0_concurrentMapInsertSharedQueueMediumParallelSlow() throws InterruptedException {
         // Medium Parallelität mit langsamen Inserts
         concurrentMapInsertSharedQueuePerf(16, 3200, 24_000L, 0L);
+    }
+
+    @Test
+    void randomizedStressFindsConcurrentInvariantViolations() throws InterruptedException {
+        long seed = Long.getLong("avltree.seed", System.nanoTime());
+        System.out.println("SEED=" + seed
+                + "   (reproduce with -Davltree.seed=" + seed + ")");
+
+        RotationInvariantDetector detector = new RotationInvariantDetector();
+        detector.install();
+
+        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final int numThreads = 128;
+        final int opsPerThread = 50000;
+        final SplittableRandom masterRandom = new SplittableRandom(seed);
+        final int keyRange = masterRandom.nextInt(500, 500_000);
+        final int maxParkNanos = masterRandom.nextInt(1, 50_000);
+
+        System.out.println("keyRange=" + keyRange + " maxParkNanos=" + maxParkNanos);
+
+        final java.util.Set<Integer> inserted =
+                Collections.synchronizedSet(new TreeSet<>());
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch start = new CountDownLatch(1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int t = 0; t < numThreads; t++) {
+            final long threadSeed = masterRandom.nextLong();
+            executor.submit(() -> {
+                SplittableRandom random = new SplittableRandom(threadSeed);
+                try {
+                    start.await();
+                    for (int i = 0; i < opsPerThread; i++) {
+                        final int key = random.nextInt(keyRange);
+                        final long park = random.nextInt(maxParkNanos);
+                        map.insertIntoTree(
+                                key,
+                                () -> {
+                                    if (park > 0L) {
+                                        java.util.concurrent.locks.LockSupport
+                                                .parkNanos(park);
+                                    }
+                                    inserted.add(key);
+                                    return "v" + key;
+                                },
+                                existing -> existing);
+                    }
+                } catch (Throwable failure) {
+                    failures.add(failure);
+                }
+            });
+        }
+
+        start.countDown();
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(
+                executor, 360, TimeUnit.SECONDS), "stress run timed out");
+        assertTrue(failures.isEmpty(), () -> "worker failed: " + failures.get(0));
+
+        for (Integer key : inserted) {
+            assertNotNull(map.findInTree(key), "missing key " + key + " (seed=" + seed + ")");
+        }
+        assertEquals(inserted.size(), map.size(), "lost or duplicated keys (seed=" + seed + ")");
+        map.validateTree();
+        detector.assertNoViolations();
+    }
+
+    /**
+     * Checks AVL invariants at the only point where they are meaningful under
+     * concurrency: inside a rotation, while all participating nodes are still
+     * write-locked. A post-run validateTree() only sees violations that happen
+     * to survive until the end; most are repaired by a later repair and stay
+     * invisible. This detector sees all of them.
+     */
+    static final class RotationInvariantDetector {
+
+        private final java.util.List<String> violations =
+                Collections.synchronizedList(new ArrayList<>());
+
+        void install() {
+            AvlTree2mfr2.Node.setRotationCompletedTestHook(
+                    (type, repairId, outerParent, originalRoot, heavyChild,
+                     innerGrandchild, newLocalRoot, rotatedDown) -> {
+                        check(type, "newLocalRoot", newLocalRoot);
+                        check(type, "rotatedDown", rotatedDown);
+                        check(type, "heavyChild", heavyChild);
+                        if (innerGrandchild != null) {
+                            check(type, "innerGrandchild", innerGrandchild);
+                        }
+                    });
+        }
+
+        private void check(String type, String role, AvlTree2mfr2.Node<?, ?> node) {
+            if (node == null || violations.size() >= 50) {
+                return;
+            }
+            int lh = node.left() == null ? 0 : node.left().height();
+            int rh = node.right() == null ? 0 : node.right().height();
+            if (Math.max(lh, rh) + 1 != node.height()) {
+                violations.add("after " + type + ": " + role + " key=" + node.key()
+                        + " storedHeight=" + node.height()
+                        + " expected=" + (Math.max(lh, rh) + 1)
+                        + " left=" + lh + " right=" + rh);
+            }
+        }
+
+        void assertNoViolations() {
+            AvlTree2mfr2.Node.clearRotationCompletedTestHook();
+            synchronized (violations) {
+                if (!violations.isEmpty()) {
+                    StringBuilder message = new StringBuilder(
+                            "rotation left a participating node in an invalid state ("
+                                    + violations.size() + " occurrence(s)):");
+                    for (String violation : violations) {
+                        message.append("\n  ").append(violation);
+                    }
+                    throw new AssertionError(message.toString());
+                }
+            }
+        }
     }
 
 }

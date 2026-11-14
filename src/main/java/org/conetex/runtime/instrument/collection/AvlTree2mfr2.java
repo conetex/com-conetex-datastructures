@@ -2315,7 +2315,8 @@ public final class AvlTree2mfr2 {
             right.recalculateHeightLocked();
 
             //debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
-
+            notifyRotationCompletedForTest(
+                    "LEFT", parent, current, right, null, right, current);
             return right;
         }
 
@@ -2362,7 +2363,8 @@ public final class AvlTree2mfr2 {
             left.recalculateHeightLocked();
 
             //debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
-
+            notifyRotationCompletedForTest(
+                    "RIGHT", parent, current, left, null, left, current);
             return left;
         }
 
@@ -2421,7 +2423,8 @@ public final class AvlTree2mfr2 {
             leftRight.recalculateHeightLocked();
 
             //debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
-
+            notifyRotationCompletedForTest(
+                    "LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return leftRight;
         }
 
