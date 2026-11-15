@@ -1080,7 +1080,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        private Node(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+        protected Node(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(key, value);
             this.parent = parent;
             this.left = left;
@@ -1287,7 +1287,17 @@ public final class AvlTree2mfr2 {
 
 
         static <K extends Comparable<K>, V> Node<K, V> create(Node<K, V> parent, K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory) {
-            return new Node<K, V>(parent, null, keyToInsert, valueFactory.create(), null, 1);
+            return parent.createChildNode(keyToInsert, valueFactory.create());
+        }
+
+        /**
+         * Constructs an unattached leaf whose parent is this node.
+         * The caller publishes the returned node under its existing lock protocol.
+         * Overrides must preserve parent, key, value, null children and height 1.
+         * The value factory has already been evaluated exactly once by create().
+         */
+        protected Node<K, V> createChildNode(K key, V value) {
+            return new Node<>(this, null, key, value, null, 1);
         }
 
         // Test utilities for building unbalanced trees
@@ -2365,7 +2375,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
 
-        <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+        protected <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             rotateLeftLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! right.isLockWrite()) {
@@ -2413,7 +2423,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+        protected <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
             rotateRightLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! left.isLockWrite()) {
@@ -2453,7 +2463,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+        protected <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
             rotateLeftRightLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_LEFT_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! leftRight.isLockWrite()) {
@@ -2513,7 +2523,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+        protected <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
             rotateRightLeftLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_RIGHT_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
             traceRotation(
@@ -2814,7 +2824,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
     public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V>{
 
-        private RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+        protected RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
         }
 
@@ -2837,7 +2847,17 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
 
         public AbstractTree() {
-            RootRoot rootroot = new RootRoot(null,null, null, null, null, 1);
+            this(new RootRoot<>(null, null, null, null, null, 1));
+        }
+
+        /** Supplies a fresh, empty sentinel without calling overridable methods. */
+        protected AbstractTree(RootRoot<K, V> rootroot) {
+            if (rootroot == null || rootroot.parent != null
+                    || rootroot.left != null || rootroot.right != null
+                    || rootroot.key != null || rootroot.value != null
+                    || rootroot.height != 1) {
+                throw new IllegalArgumentException("Expected a fresh, empty root sentinel");
+            }
             rootroot.parent = rootroot;
             this.rootroot = rootroot;
         }
@@ -3588,9 +3608,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
     }
 
-    public static final class Set<K extends Comparable<K>> extends AvlTree2mfr2.AbstractTree<K, K> implements Iterable<K> {
+    public static class Set<K extends Comparable<K>> extends AvlTree2mfr2.AbstractTree<K, K> implements Iterable<K> {
 
         public Set() {
+        }
+
+        protected Set(RootRoot<K, K> rootroot) {
+            super(rootroot);
         }
 
         public void insertIntoTree(K keyToInsert) {
@@ -3651,9 +3675,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
     }
 
-    public static final class Map<K extends Comparable<K>, V> extends AvlTree2mfr2.AbstractTree<K, V> implements Iterable<AvlTree2mfr2.Entry<K, V>> {
+    public static class Map<K extends Comparable<K>, V> extends AvlTree2mfr2.AbstractTree<K, V> implements Iterable<AvlTree2mfr2.Entry<K, V>> {
 
         public Map() {
+        }
+
+        protected Map(RootRoot<K, V> rootroot) {
+            super(rootroot);
         }
 
         public void insertIntoTree(K keyToInsert, V valueToInsert) {
