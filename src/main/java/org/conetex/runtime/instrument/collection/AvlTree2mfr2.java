@@ -137,6 +137,12 @@ public final class AvlTree2mfr2 {
         private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
         private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
+        private static final AtomicInteger lockedRecheckDescendCount = new AtomicInteger(0);
+
+        public static int getLockedRecheckDescendCount() {
+            return lockedRecheckDescendCount.get();
+        }
+
         private static final boolean REPAIR_TRACE_ENABLED =
                 Boolean.parseBoolean(System.getProperty("avltree.repairTrace", "false"));
         private static final int REPAIR_TRACE_CAPACITY = 131_072;
@@ -1723,7 +1729,10 @@ public final class AvlTree2mfr2 {
                 }
                 int before = Math.abs(heightOf(current.left) - heightOf(current.right));
                 int lhBefore = left.height;
-                rebalanceLeftHeavyLocked(parent, current, left);
+                Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
+                if (descendTo != null) {
+                    return descendTo;
+                }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
                     System.err.println("WORSE-L key=" + current.key
@@ -1769,7 +1778,10 @@ public final class AvlTree2mfr2 {
                 }
                 int before = Math.abs(heightOf(current.left) - heightOf(current.right));
                 int rhBefore = right.height;
-                rebalanceRightHeavyLocked(parent, current, right);
+                Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
+                if (descendTo != null) {
+                    return descendTo;
+                }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
                     System.err.println("WORSE-R key=" + current.key
@@ -1832,7 +1844,7 @@ public final class AvlTree2mfr2 {
          * select and perform single or double rotation.
          * Rotation calls do not release these locks; caller retains parent/current/left ownership.
          */
-        private static <K extends Comparable<K>, V> LocalRebalanceStatus  rebalanceLeftHeavyLocked(
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLocked(
                 Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
 
             Node<K, V> leftLeft = left.left;
@@ -1898,8 +1910,10 @@ public final class AvlTree2mfr2 {
                         int gl = heightOf(leftRight.left);
                         int gr = heightOf(leftRight.right);
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
-                            System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
-                                    + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
+                            //System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
+                            //        + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
+                            lockedRecheckDescendCount.incrementAndGet();
+                            return leftRight;
                         }
 
                         current.rotateLeftRightLocked(parent, current, left, leftRight);
@@ -2015,7 +2029,7 @@ public final class AvlTree2mfr2 {
          * select and perform single or double rotation.
          * Rotation calls do not release these locks; caller retains parent/current/right ownership.
          */
-        private static <K extends Comparable<K>, V> LocalRebalanceStatus rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             Node<K, V> rightLeft = right.left;
             Node<K, V> rightRight = right.right;
             boolean rightLeftLocked = false;
@@ -2077,8 +2091,10 @@ public final class AvlTree2mfr2 {
                         int gl = heightOf(rightLeft.left);
                         int gr = heightOf(rightLeft.right);
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
-                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
-                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
+//                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
+//                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
+                            lockedRecheckDescendCount.incrementAndGet();
+                            return rightLeft;
                         }
 
                         current.rotateRightLeftLocked(parent, current, right, rightLeft);
