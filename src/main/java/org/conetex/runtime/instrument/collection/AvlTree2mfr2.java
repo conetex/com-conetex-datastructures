@@ -18,7 +18,6 @@ import org.conetex.runtime.instrument.collection.AvlTreeVisualizer.KeyStringProv
 
 /*
 next:
-
 rotate+balance ist atomar.
 es werden alle syncs vorher erworben. von oben nach unten (+ von links nach rechts ?)
 es gibt kein retry
@@ -27,7 +26,6 @@ insert ist atomar und hat prio vor rotate+balance
 warte mit rotate so lange, bis niemand mehr inserted (setze also eine sperre bei insert - es darf nicht rotiert werden)
 insert first
 repair on next level muss warte auf insert.
-
 */
 
 
@@ -1868,6 +1866,8 @@ public final class AvlTree2mfr2 {
                 }
                 if (heightOf(leftRight) > heightOf(leftLeft) && leftRight != null) {
 
+
+
                     Node<K, V> innerLeft = leftRight.left;
                     Node<K, V> innerRight = leftRight.right;
                     boolean innerLeftLocked = false;
@@ -1894,6 +1894,14 @@ public final class AvlTree2mfr2 {
                     }
 
                     try {
+
+                        int gl = heightOf(leftRight.left);
+                        int gr = heightOf(leftRight.right);
+                        if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
+                            System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
+                                    + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
+                        }
+
                         current.rotateLeftRightLocked(parent, current, left, leftRight);
                         return null;
                     } finally {
@@ -2038,6 +2046,7 @@ public final class AvlTree2mfr2 {
                     System.err.println("this never should be");
                 }
                 if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft != null) {
+
                     Node<K, V> innerLeft = rightLeft.left;
                     Node<K, V> innerRight = rightLeft.right;
                     boolean innerLeftLocked = false;
@@ -2064,6 +2073,14 @@ public final class AvlTree2mfr2 {
                     }
 
                     try {
+
+                        int gl = heightOf(rightLeft.left);
+                        int gr = heightOf(rightLeft.right);
+                        if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
+                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
+                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
+                        }
+
                         current.rotateRightLeftLocked(parent, current, right, rightLeft);
                         return null;
                     } finally {
