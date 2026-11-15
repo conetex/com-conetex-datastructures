@@ -44,14 +44,6 @@ repair on next level muss warte auf insert.
  */
 public final class AvlTree2mfr2 {
 
-    @FunctionalInterface
-    public interface LocalRebalanceCompletedTestHook {
-        void afterLocalRebalance(
-                Node<?, ?> current,
-                Node<?, ?> previousParent,
-                Node<?, ?> nextToBalance,
-                int incomingRepairDirection);
-    }
 
     @FunctionalInterface
     public interface RepairContinuationSelectedTestHook {
@@ -61,18 +53,7 @@ public final class AvlTree2mfr2 {
                 int nextIncomingRepairDirection);
     }
 
-    @FunctionalInterface
-    public interface RotationCompletedTestHook {
-        void afterRotation(String rotationType, long repairId,
-                Node<?, ?> outerParent, Node<?, ?> originalRoot,
-                Node<?, ?> heavyChild, Node<?, ?> innerGrandchild,
-                Node<?, ?> newLocalRoot, Node<?, ?> rotatedDown);
-    }
 
-    @FunctionalInterface
-    public interface ChildPublishedTestHook {
-        void afterChildPublished(Node<?, ?> insertedNode);
-    }
 
     public interface ValueFactory<V> {
         V create();
@@ -124,12 +105,8 @@ public final class AvlTree2mfr2 {
 
         // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
         private static volatile boolean skipRepair = false;
-        private static volatile ChildPublishedTestHook childPublishedTestHook;
-        private static volatile LocalRebalanceCompletedTestHook
-                localRebalanceCompletedTestHook;
         private static volatile RepairContinuationSelectedTestHook
                 repairContinuationSelectedTestHook;
-        private static volatile RotationCompletedTestHook rotationCompletedTestHook;
 
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
@@ -646,68 +623,16 @@ public final class AvlTree2mfr2 {
             System.err.println("============== END AVL BOUNDED REPAIR TRACE ==============");
         }
 
-        public static void setRotationCompletedTestHook(RotationCompletedTestHook hook) {
-            rotationCompletedTestHook = hook;
-        }
-
-        public static void clearRotationCompletedTestHook() {
-            rotationCompletedTestHook = null;
-        }
-
-        private static void notifyRotationCompletedForTest(
-                String rotationType, Node<?, ?> outerParent, Node<?, ?> originalRoot,
-                Node<?, ?> heavyChild, Node<?, ?> innerGrandchild,
-                Node<?, ?> newLocalRoot, Node<?, ?> rotatedDown) {
-            RotationCompletedTestHook hook = rotationCompletedTestHook;
-            if (hook != null) {
-                hook.afterRotation(rotationType, activeRepairId.get(), outerParent,
-                        originalRoot, heavyChild, innerGrandchild, newLocalRoot, rotatedDown);
-            }
-        }
-
-        public static void setChildPublishedTestHook(ChildPublishedTestHook hook) {
-            childPublishedTestHook = hook;
-        }
-
-        public static void clearChildPublishedTestHook() {
-            childPublishedTestHook = null;
-        }
-
-        private static void notifyChildPublishedForTest(Node<?, ?> insertedNode) {
+        /**
+         * Publishes an already constructed leaf on the selected empty child edge.
+         * Caller holds this node's write lock and has validated the edge.
+         * Does not acquire/release locks or propagate heights.
+         */
+        protected void publishChildLocked(Node<K, V> inserted, boolean leftSide) {
+            if (leftSide) this.left = inserted;
+            else this.right = inserted;
             trace(RepairTracePhase.CHILD_PUBLISHED,
-                    insertedNode, nodeParent(insertedNode), null, REPAIR_DIRECTION_NONE);
-            ChildPublishedTestHook hook = childPublishedTestHook;
-            if (hook != null) {
-                hook.afterChildPublished(insertedNode);
-            }
-        }
-
-        public static void setLocalRebalanceCompletedTestHook(
-                LocalRebalanceCompletedTestHook hook
-        ) {
-            localRebalanceCompletedTestHook = hook;
-        }
-
-        public static void clearLocalRebalanceCompletedTestHook() {
-            localRebalanceCompletedTestHook = null;
-        }
-
-        private static void notifyLocalRebalanceCompletedForTest(
-                Node<?, ?> current,
-                Node<?, ?> previousParent,
-                Node<?, ?> nextToBalance,
-                int incomingRepairDirection
-        ) {
-            LocalRebalanceCompletedTestHook hook =
-                    localRebalanceCompletedTestHook;
-
-            if (hook != null) {
-                hook.afterLocalRebalance(
-                        current,
-                        previousParent,
-                        nextToBalance,
-                        incomingRepairDirection);
-            }
+                    inserted, nodeParent(inserted), null, REPAIR_DIRECTION_NONE);
         }
 
         public static void setRepairContinuationSelectedTestHook(
@@ -1169,8 +1094,7 @@ public final class AvlTree2mfr2 {
                         left = this.left;
                         if (left == null) {
                             left = Node.create(this, keyToInsert, valueFactory);
-                            this.left = left;
-                            notifyChildPublishedForTest(left);
+                            this.publishChildLocked(left, true);
                             if (this.right == null) {
                                 //this.unlockWrite();
                                 this.rebalanceRepairWithWriteLocks(left);// this.left or left? RACE it is relevant
@@ -1227,8 +1151,7 @@ public final class AvlTree2mfr2 {
                         right = this.right;
                         if (right == null) {
                             right = Node.create(this, keyToInsert, valueFactory);
-                            this.right = right;
-                            notifyChildPublishedForTest(right);
+                            this.publishChildLocked(right, false);
                             if (this.left == null) {
                                 //this.unlockWrite();
                                 this.rebalanceRepairWithWriteLocks(right);// this.right or right? RACE it is relevant
@@ -1373,7 +1296,7 @@ public final class AvlTree2mfr2 {
          */
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
             boolean repairIdentificationEnabled =
-                    REPAIR_TRACE_ENABLED || rotationCompletedTestHook != null;
+                    REPAIR_TRACE_ENABLED;
             long previousRepairId = activeRepairId.get();
             long repairId = repairIdentificationEnabled
                     ? repairIdSequence.incrementAndGet()
@@ -1397,126 +1320,10 @@ public final class AvlTree2mfr2 {
                     if (++guard > 1_000_000) {
                         throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                     }
-                    Node<K, V> nextToBalance;
-                    Node<K, V> previousParentAfterLocalRebalance = null;
-                    boolean localRebalanceWasExecuted = false;
-                    boolean descending = false;
-                    loopRetryBalanceCurrent:
-                    while (true) {
-                        if (!(current.parent instanceof Node<K, V> parent)) {
-                            System.err.println("this does not happen");
-                            nextToBalance = null;
-                            break loopRetryBalanceCurrent;
-                        }
-                        int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                        int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                        synchronized(parent) {
-                            if (!parent.isLockWrite()) {
-                                parent.lockValueWrite();
-                            }
-                            try {
-                                if (current.parent != parent || !isDirectChild(parent, current)) {
-                                    trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
-                                    continue loopRetryBalanceCurrent;
-                                }
-                                synchronized (current) {
-                                    current.lockValueWrite();
-                                    try {
-                                        if (current.parent != parent || !isDirectChild(parent, current)) {
-                                            System.err.println("this can not happen since parent is locked - but looks like it can");
-                                            trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
-                                            continue loopRetryBalanceCurrent;
-                                        }
-                                        actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                                        actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                                        if (actualCurrentHeight < 3 ||
-                                                (
-                                                        actualCurrentHeight == current.height
-                                                                && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
-                                                )
-                                        ) {
-                                            if (actualCurrentHeight != current.height) {
-                                                current.recalculateHeightLocked();
-                                            }
-                                            nextToBalance = parent;
-                                            trace(RepairTracePhase.ASCEND_WITHOUT_REBALANCE,
-                                                    current, parent, nextToBalance, incomingRepairDirection);
-                                            break loopRetryBalanceCurrent;
-                                        }
-                                        parent.lockedMarkStructureOn();
-                                        current.lockedMarkStructureOn();
-                                        previousParentAfterLocalRebalance = parent;
-                                        trace(RepairTracePhase.BEFORE_LOCAL_REBALANCE,
-                                                current, parent, null, incomingRepairDirection);
-                                        int rotationsBefore = rotateLeftLockedCount.get()
-                                                + rotateRightLockedCount.get()
-                                                + rotateLeftRightLockedCount.get()
-                                                + rotateRightLeftLockedCount.get();
-                                        Node<K, V> descendTo = lockChildrenAndRebalance(
-                                                parent, current, incomingRepairDirection, "i");
-                                        int rotationsAfter = rotateLeftLockedCount.get()
-                                                + rotateRightLockedCount.get()
-                                                + rotateLeftRightLockedCount.get()
-                                                + rotateRightLeftLockedCount.get();
-                                        int leftHeightAfter = heightOf(current.left);
-                                        int rightHeightAfter = heightOf(current.right);
-                                        if (Math.abs(leftHeightAfter - rightHeightAfter) >= 2
-                                                && rotationsAfter == rotationsBefore) {
-                                            traceNodeDiagnostic(
-                                                    RepairTracePhase.UNBALANCED_WITHOUT_ROTATION,
-                                                    current, current.height, current.height, null,
-                                                    descendTo != null
-                                                            ? "DESCEND_TO_INVALID_HEAVY_CHILD"
-                                                            : "NO_ROTATION");
-                                        }
-                                        localRebalanceWasExecuted = true;
-                                        current.lockedMarkStructureOff();
-                                        parent.lockedMarkStructureOff();
-
-                                        actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                                        actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-
-                                        if (descendTo != null) {
-                                            descending = true;
-                                            nextToBalance = descendTo;
-                                        } else if (actualCurrentHeight != current.height
-                                                || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
-                                            nextToBalance = current;
-                                        } else {
-                                            Node<K, V> currentParent = (Node<K, V>) current.parent;
-                                            int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
-                                            int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
-                                            if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
-                                                nextToBalance = currentParent;
-                                            } else {
-                                                int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
-                                                int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
-                                                if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
-                                                    nextToBalance = parent;
-                                                } else {
-                                                    nextToBalance = null;
-                                                }
-                                            }
-                                        }
-                                        trace(RepairTracePhase.AFTER_LOCAL_REBALANCE,
-                                                current, parent, nextToBalance, incomingRepairDirection);
-                                        break loopRetryBalanceCurrent;
-                                    } finally {
-                                        current.unlockWrite();
-                                    }
-                                }
-                            } finally {
-                                parent.unlockWrite();
-                            }
-                        }
-                    }
-                    if (localRebalanceWasExecuted) {
-                        notifyLocalRebalanceCompletedForTest(
-                                current,
-                                previousParentAfterLocalRebalance,
-                                nextToBalance,
-                                incomingRepairDirection);
-                    }
+                    LocalRepairResult<K, V> step = repairLocalIteration(current, incomingRepairDirection);
+                    Node<K, V> nextToBalance = step.nextToBalance();
+                    Node<K, V> previousParentAfterLocalRebalance = step.previousParent();
+                    boolean descending = step.descending();
                     if (descending) {
                         incomingRepairDirection = REPAIR_DIRECTION_NONE;
                     } else if (nextToBalance != null) {
@@ -1544,6 +1351,133 @@ public final class AvlTree2mfr2 {
                     activeRepairId.set(previousRepairId);
                 }
             }
+        }
+
+        protected record LocalRepairResult<A extends Comparable<A>, B>(
+                Node<A, B> nextToBalance, Node<A, B> previousParent,
+                boolean localRebalanceExecuted, boolean descending) { }
+
+        /** Executes one repair iteration including relation retries.
+         * Returns after iteration locks and monitors have been released.
+         * Continuation direction is intentionally calculated by the caller.
+         */
+        protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
+                Node<A, B> current, int incomingRepairDirection) {
+        Node<A, B> nextToBalance;
+        Node<A, B> previousParentAfterLocalRebalance = null;
+        boolean localRebalanceWasExecuted = false;
+        boolean descending = false;
+        loopRetryBalanceCurrent:
+        while (true) {
+            if (!(current.parent instanceof Node<A, B> parent)) {
+                System.err.println("this does not happen");
+                nextToBalance = null;
+                break loopRetryBalanceCurrent;
+            }
+            int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+            int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+            synchronized(parent) {
+                if (!parent.isLockWrite()) {
+                    parent.lockValueWrite();
+                }
+                try {
+                    if (current.parent != parent || !isDirectChild(parent, current)) {
+                        trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
+                        continue loopRetryBalanceCurrent;
+                    }
+                    synchronized (current) {
+                        current.lockValueWrite();
+                        try {
+                            if (current.parent != parent || !isDirectChild(parent, current)) {
+                                System.err.println("this can not happen since parent is locked - but looks like it can");
+                                trace(RepairTracePhase.PARENT_RELATION_RETRY, current, parent, null, incomingRepairDirection);
+                                continue loopRetryBalanceCurrent;
+                            }
+                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                            if (actualCurrentHeight < 3 ||
+                                    (
+                                            actualCurrentHeight == current.height
+                                                    && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                                    )
+                            ) {
+                                if (actualCurrentHeight != current.height) {
+                                    current.recalculateHeightLocked();
+                                }
+                                nextToBalance = parent;
+                                trace(RepairTracePhase.ASCEND_WITHOUT_REBALANCE,
+                                        current, parent, nextToBalance, incomingRepairDirection);
+                                break loopRetryBalanceCurrent;
+                            }
+                            parent.lockedMarkStructureOn();
+                            current.lockedMarkStructureOn();
+                            previousParentAfterLocalRebalance = parent;
+                            trace(RepairTracePhase.BEFORE_LOCAL_REBALANCE,
+                                    current, parent, null, incomingRepairDirection);
+                            int rotationsBefore = rotateLeftLockedCount.get()
+                                    + rotateRightLockedCount.get()
+                                    + rotateLeftRightLockedCount.get()
+                                    + rotateRightLeftLockedCount.get();
+                            Node<A, B> descendTo = lockChildrenAndRebalance(
+                                    parent, current, incomingRepairDirection, "i");
+                            int rotationsAfter = rotateLeftLockedCount.get()
+                                    + rotateRightLockedCount.get()
+                                    + rotateLeftRightLockedCount.get()
+                                    + rotateRightLeftLockedCount.get();
+                            int leftHeightAfter = heightOf(current.left);
+                            int rightHeightAfter = heightOf(current.right);
+                            if (Math.abs(leftHeightAfter - rightHeightAfter) >= 2
+                                    && rotationsAfter == rotationsBefore) {
+                                traceNodeDiagnostic(
+                                        RepairTracePhase.UNBALANCED_WITHOUT_ROTATION,
+                                        current, current.height, current.height, null,
+                                        descendTo != null
+                                                ? "DESCEND_TO_INVALID_HEAVY_CHILD"
+                                                : "NO_ROTATION");
+                            }
+                            localRebalanceWasExecuted = true;
+                            current.lockedMarkStructureOff();
+                            parent.lockedMarkStructureOff();
+
+                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+
+                            if (descendTo != null) {
+                                descending = true;
+                                nextToBalance = descendTo;
+                            } else if (actualCurrentHeight != current.height
+                                    || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+                                nextToBalance = current;
+                            } else {
+                                Node<A, B> currentParent = (Node<A, B>) current.parent;
+                                int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
+                                int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
+                                if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
+                                    nextToBalance = currentParent;
+                                } else {
+                                    int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                                    int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
+                                    if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
+                                        nextToBalance = parent;
+                                    } else {
+                                        nextToBalance = null;
+                                    }
+                                }
+                            }
+                            trace(RepairTracePhase.AFTER_LOCAL_REBALANCE,
+                                    current, parent, nextToBalance, incomingRepairDirection);
+                            break loopRetryBalanceCurrent;
+                        } finally {
+                            current.unlockWrite();
+                        }
+                    }
+                } finally {
+                    parent.unlockWrite();
+                }
+            }
+        }
+            return new LocalRepairResult<>(nextToBalance,
+                    previousParentAfterLocalRebalance, localRebalanceWasExecuted, descending);
         }
 
         public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(Node<K, V> current, boolean goLeft, boolean doubleRotate) {
@@ -2402,8 +2336,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             right.recalculateHeightLocked();
 
             //debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
-            notifyRotationCompletedForTest(
-                    "LEFT", parent, current, right, null, right, current);
             return right;
         }
 
@@ -2450,8 +2382,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             left.recalculateHeightLocked();
 
             //debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
-            notifyRotationCompletedForTest(
-                    "RIGHT", parent, current, left, null, left, current);
             return left;
         }
 
@@ -2510,8 +2440,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             leftRight.recalculateHeightLocked();
 
             //debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
-            notifyRotationCompletedForTest(
-                    "LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return leftRight;
         }
 
@@ -2588,8 +2516,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     rightLeft,
                     rightLeft,
                     right);
-            notifyRotationCompletedForTest(
-                    "RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return rightLeft;
         }
 
@@ -3282,11 +3208,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                             boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
                             Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
                             if (cmp < 0) {
-                                state.current.left = inserted;
-                                Node.notifyChildPublishedForTest(inserted);
+                                state.current.publishChildLocked(inserted, true);
                             } else {
-                                state.current.right = inserted;
-                                Node.notifyChildPublishedForTest(inserted);
+                                state.current.publishChildLocked(inserted, false);
                             }
 
                             if (insertedAsOnlyChild) {
@@ -3327,8 +3251,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                                 this.rootroot,
                                 keyToInsert,
                                 valueFactory);
-                        this.rootroot.right = inserted;
-                        Node.notifyChildPublishedForTest(inserted);
+                        this.rootroot.publishChildLocked(inserted, false);
                         this.rootroot.recalculateHeightLocked();
                         this.rootroot.unlockWrite();
                         return;

@@ -25,7 +25,7 @@ public class AvlTreeConcurrencyInsertTest {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         Set<Integer> benchmark = Collections.synchronizedSet(new TreeSet<>());
 
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
         //int numThreads = 64;
         //int keysPerThread = 6400; // Jeder Thread bearbeitet 2000 Keys
         int numThreads = 128;
@@ -150,7 +150,7 @@ public class AvlTreeConcurrencyInsertTest {
         sequentialRoundRobinInsertKeepsAllKeys(0L);
     }
     void sequentialRoundRobinInsertKeepsAllKeys(long l) {
-        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
         int numThreads = 128;
         int keysPerThread = 1000;
 
@@ -186,7 +186,7 @@ public class AvlTreeConcurrencyInsertTest {
     @Test
     void b_concurrentMapInsertKeepsAllKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -236,7 +236,7 @@ public class AvlTreeConcurrencyInsertTest {
     void bb_concurrentMapInsertNeverUpdatesUniqueKeys() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -288,7 +288,7 @@ public class AvlTreeConcurrencyInsertTest {
     void concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates() throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
 
         int numThreads = 128;
         int keysPerThread = 1000;
@@ -372,7 +372,7 @@ public class AvlTreeConcurrencyInsertTest {
     void concurrentMapInsertPerf(int numThreads,  int keysPerThread, long parkNanos) throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
 
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
         for (int threadId = 0; threadId < numThreads; threadId++) {
@@ -508,7 +508,7 @@ public class AvlTreeConcurrencyInsertTest {
     void concurrentMapInsertAlternatingWaitPerf(int numThreads, int keysPerThread, long longParkNanos, long shortParkNanos) throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
 
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
         for (int threadId = 0; threadId < numThreads; threadId++) {
@@ -609,7 +609,7 @@ public class AvlTreeConcurrencyInsertTest {
     void concurrentMapInsertSharedQueuePerf(int numThreads, int totalKeys, long longParkNanos, long shortParkNanos) throws InterruptedException {
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
         final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
         RotationInvariantDetector detector = new RotationInvariantDetector();
         detector.install();
 
@@ -824,7 +824,7 @@ public class AvlTreeConcurrencyInsertTest {
         RotationInvariantDetector detector = new RotationInvariantDetector();
         detector.install();
 
-        final AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> map = new InstrumentedAvlTreeSupport.TestMap<>();
         final int numThreads = 128;
         final int opsPerThread = 50000;
         final SplittableRandom masterRandom = new SplittableRandom(seed);
@@ -900,7 +900,7 @@ public class AvlTreeConcurrencyInsertTest {
                 Collections.synchronizedList(new ArrayList<>());
 
         void install() {
-            AvlTree2mfr2.Node.setRotationCompletedTestHook(
+            InstrumentedAvlTreeSupport.setRotationCompletedTestHook(
                     (type, repairId, outerParent, originalRoot, heavyChild,
                      innerGrandchild, newLocalRoot, rotatedDown) -> {
                         check(type, "newLocalRoot", newLocalRoot);
@@ -927,7 +927,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         void assertNoViolations() {
-            AvlTree2mfr2.Node.clearRotationCompletedTestHook();
+            InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();
             synchronized (violations) {
                 if (!violations.isEmpty()) {
                     StringBuilder message = new StringBuilder(

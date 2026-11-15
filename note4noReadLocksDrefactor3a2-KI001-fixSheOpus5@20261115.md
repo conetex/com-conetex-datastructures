@@ -167,7 +167,7 @@ nodes, but nobody rotates through them anymore.
 
 ## 5. Correction of an earlier misdiagnosis
 
-`KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md` and earlier session
+`solvedKI001-CONCURRENT_RIGHT_LEFT_ROTATION.md` and earlier session
 notes named direction suppression as the root cause. **That is wrong.** It was
 only one source of temporarily invalid nodes; the second one (published but not
 propagated insert) exists independently.
@@ -393,25 +393,6 @@ run.log
 The benchmark harness and `BENCHMARK_TOPIC1.md` are versioned intentionally.
 
 ---
-
-## 13. Next session start
-
-```powershell
-git status --short --branch
-git --no-pager log --oneline --decorate -15
-git rev-parse HEAD
-```
-
-Then read:
-
-```text
-SESSION_HANDOFF.md
-KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md
-BENCHMARK_TOPIC1.md
-```
-
-Start with open item 3 (update the known-issue document) — it is the only one
-where information is at risk of being lost.
 
 # What remains unresolved?
 

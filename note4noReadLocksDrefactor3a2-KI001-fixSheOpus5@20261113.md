@@ -178,7 +178,7 @@ durch sie hindurch.
 
 ## 5. Korrektur einer Fehldiagnose
 
-In `KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md` und in früheren
+In `solvedKI001-CONCURRENT_RIGHT_LEFT_ROTATION.md` und in früheren
 Sessionnotizen wurde die Richtungsunterdrückung als Ursache benannt. **Das ist
 falsch.** Sie war nur *eine* Quelle für temporär invalide Knoten; die zweite
 (publiziertes, nicht propagiertes Insert) existiert unabhängig davon.
