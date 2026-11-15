@@ -1718,7 +1718,8 @@ public final class AvlTree2mfr2 {
                     // repair it first, do not rotate here.
                     return left;
                 }
-                if (lr > ll) {
+                // not needed. helps it for performance?
+                /*if (lr > ll) {
                     Node<K, V> innerGrandchild = left.right;
                     int gl = heightOf(innerGrandchild.left);
                     int gr = heightOf(innerGrandchild.right);
@@ -1726,7 +1727,7 @@ public final class AvlTree2mfr2 {
                             || Math.max(gl, gr) + 1 != innerGrandchild.height) {
                         return innerGrandchild;
                     }
-                }
+                }*/
                 int before = Math.abs(heightOf(current.left) - heightOf(current.right));
                 int lhBefore = left.height;
                 Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
@@ -1767,7 +1768,8 @@ public final class AvlTree2mfr2 {
                     // repair it first, do not rotate here.
                     return right;
                 }
-                if (rl > rr) {
+                // not needed. helps it for performance?
+                /*if (rl > rr) {
                     Node<K, V> innerGrandchild = right.left;
                     int gl = heightOf(innerGrandchild.left);
                     int gr = heightOf(innerGrandchild.right);
@@ -1775,7 +1777,7 @@ public final class AvlTree2mfr2 {
                             || Math.max(gl, gr) + 1 != innerGrandchild.height) {
                         return innerGrandchild;
                     }
-                }
+                }*/
                 int before = Math.abs(heightOf(current.left) - heightOf(current.right));
                 int rhBefore = right.height;
                 Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
