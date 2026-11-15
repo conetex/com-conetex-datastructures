@@ -17,6 +17,10 @@ import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printN
 import org.conetex.runtime.instrument.collection.AvlTreeVisualizer.KeyStringProvider;
 
 /*
+TODO: remove System.err.println
+ */
+
+/*
 next:
 rotate+balance ist atomar.
 es werden alle syncs vorher erworben. von oben nach unten (+ von links nach rechts ?)
@@ -1878,6 +1882,23 @@ public final class AvlTree2mfr2 {
                 if (heightOf(leftRight) > heightOf(leftLeft) && leftRight == null) {
                     System.err.println("this never should be");
                 }
+                int ll2 = heightOf(leftLeft);
+                int lr2 = heightOf(leftRight);
+                /*
+Folgende Prüfung ist auf Balance beschränkt, denn
+Bei einem Knoten mit korrekter Balance, aber zu kleiner gespeicherter Höhe:
+Die Wahl zwischen Einfach- und Doppelrotation nutzt heightOf(rightLeft) > heightOf(rightRight) — also die Höhen der Kinder, nicht die des schweren Kindes selbst. Die Entscheidung ist davon unberührt.
+Nach der Rotation ruft rotateLeftLocked ohnehin right.recalculateHeightLocked() auf. Die veraltete Höhe wird dabei korrigiert.
+Eine zu kleine Höhe lässt balance in rebalanceWithLockedChildren weniger extrem erscheinen. Das führt höchstens dazu, dass eine nötige Rotation ausbleibt — konservativ, nicht gefährlich.
+Für diese Fälle abzusteigen wäre also unnötige Arbeit.
+                */
+                if (ll2 - lr2 > 1 || ll2 - lr2 < -1
+                // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
+                ) {
+                    //System.err.println("HEAVY-RECHECK-L left=" + left.key
+                    //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
+                    return left;
+                }
                 if (heightOf(leftRight) > heightOf(leftLeft) && leftRight != null) {
 
 
@@ -1909,6 +1930,10 @@ public final class AvlTree2mfr2 {
 
                     try {
 
+                        // Additionally checks stored height here: the inner
+                        // grandchild is the pivot and its subtrees are
+                        // redistributed onto current and the heavy child, so a
+                        // stale height can misplace them.
                         int gl = heightOf(leftRight.left);
                         int gr = heightOf(leftRight.right);
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
@@ -2061,6 +2086,20 @@ public final class AvlTree2mfr2 {
                 if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft == null) {
                     System.err.println("this never should be");
                 }
+                // Balance only: a stale (too small) stored height on the heavy
+                // child does not affect the single/double decision, which reads
+                // the children's heights, and recalculateHeightLocked() fixes it
+                // during the rotation. A balance violation, however, makes the
+                // rotation undefined.
+                int rl2 = heightOf(rightLeft);
+                int rr2 = heightOf(rightRight);
+                if (rl2 - rr2 > 1 || rl2 - rr2 < -1
+                // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
+                ) {
+                    //System.err.println("HEAVY-RECHECK-R right=" + right.key
+                    //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
+                    return right;
+                }
                 if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft != null) {
 
                     Node<K, V> innerLeft = rightLeft.left;
@@ -2089,7 +2128,10 @@ public final class AvlTree2mfr2 {
                     }
 
                     try {
-
+                        // Additionally checks stored height here: the inner
+                        // grandchild is the pivot and its subtrees are
+                        // redistributed onto current and the heavy child, so a
+                        // stale height can misplace them.
                         int gl = heightOf(rightLeft.left);
                         int gr = heightOf(rightLeft.right);
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {

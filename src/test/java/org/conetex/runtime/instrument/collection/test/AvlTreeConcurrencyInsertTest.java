@@ -880,11 +880,19 @@ public class AvlTreeConcurrencyInsertTest {
     }
 
     /**
-     * Checks AVL invariants at the only point where they are meaningful under
-     * concurrency: inside a rotation, while all participating nodes are still
-     * write-locked. A post-run validateTree() only sees violations that happen
-     * to survive until the end; most are repaired by a later repair and stay
-     * invisible. This detector sees all of them.
+     * Verifies that every rotation leaves each participating node with a stored
+     * height consistent with its children.
+     *
+     * Deliberately does NOT check balance. A single rotation may legitimately
+     * leave a node at |balance| >= 2 if it started at >= 3; the repair loop
+     * corrects this in a following iteration. No local predicate is currently
+     * known that separates such legal intermediate states from the KI-AVL-001
+     * failure class, which had a correct stored height but balance -2 and no
+     * remaining repair responsible for it.
+     *
+     * Checking inside the rotation is the only point where these values are
+     * consistent under concurrency: a post-run validateTree() sees only those
+     * violations that happen to survive until the end.
      */
     static final class RotationInvariantDetector {
 
