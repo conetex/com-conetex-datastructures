@@ -1204,7 +1204,10 @@ public final class AvlTree2mfr2 {
          * The delegated implementation manages its own repair-loop locks.
          * Callers must not assume a previously held parent lock is still held after return.
          */
-        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
+        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
+            // TODO visibility cleanup:
+            // public only for cross-module test instrumentation;
+            // replace with a narrower supported access design.
             rebalanceRepairWithWriteLocksParentUnlock(current);
             rebalanceRepairWithWriteLocksImpl(current);
         }
@@ -3251,22 +3254,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             super.deleteRecursiveNEW(keyToDelete);
         }
 
-        // Test helper: expose internal root node for testing/traversal
-        public AvlTree2mfr2.Node<K, V> getInternalRootForTest() {
-            return this.getRoot();
-        }
 
-        // Test helper: invoke Node.repairWithWriteLocks on an internal node
-        @SuppressWarnings({"rawtypes", "unchecked"})
-        public void repairNodeForTest(AvlTree2mfr2.AbstractNode<K, V> node) {
-            if (node == null) return;
-            if (node instanceof AvlTree2mfr2.Node) {
-                AvlTree2mfr2.Node<K, V> n = (AvlTree2mfr2.Node) node;
-
-                // call the private static method from Node (allowed within outer class)
-                ((Node<K, V>)n.parent).rebalanceRepairWithWriteLocks(n);
-            }
-        }
 
     }
 

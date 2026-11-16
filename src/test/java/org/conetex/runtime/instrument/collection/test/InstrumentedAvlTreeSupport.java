@@ -129,7 +129,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
+        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
             if (skipRepair) {
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
                 return;
@@ -287,7 +287,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(
+        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(
                 AvlTree2mfr2.Node<K, V> current) {
             if (skipRepair) {
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
@@ -354,6 +354,42 @@ public final class InstrumentedAvlTreeSupport {
         }
         protected TestMap(AvlTree2mfr2.RootRoot<K, V> rootroot) {
             super(rootroot);
+        }
+
+        // Test helper: expose internal root node for testing/traversal
+        public AvlTree2mfr2.Node<K, V> getInternalRootForTest() {
+            return super.getRoot();
+        }
+
+        // Starts the production repair path for an internal test node.
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        public static <K extends Comparable<K>, V> void repairNodeForTest(AvlTree2mfr2.AbstractNode<K, V> node) {
+            if (node == null) return;
+            if (node instanceof AvlTree2mfr2.Node n) {
+                // Start repair through the node's current parent, matching production repair entry semantics.
+                ((AvlTree2mfr2.Node<K, V>) n.parent).rebalanceRepairWithWriteLocks(n);
+
+                if (n.parent instanceof AvlTree2mfr2.Node p) {
+                    // Start repair through the node's current parent, matching production repair entry semantics.
+                    p.rebalanceRepairWithWriteLocks(n);
+                    return;
+                }
+
+                if (n.parent == null) {
+                    throw new IllegalArgumentException(
+                            "Expected AvlTree2mfr2.Node, got node.parent null");
+                }
+
+                throw new IllegalArgumentException(
+                            "Expected AvlTree2mfr2.Node, got node.parent "
+                                    + n.parent.getClass().getName());
+
+            }
+
+            throw new IllegalArgumentException(
+                        "Expected AvlTree2mfr2.Node, got "
+                                + node.getClass().getName());
+
         }
     }
 
