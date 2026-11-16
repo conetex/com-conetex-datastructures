@@ -132,7 +132,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
                         distributedRebalanceNodes, nextRebalanceNodeList);
             }
 
-            AvlTree2mfr2.Node.resetRotationCounters();
+            InstrumentedAvlTreeSupport.resetRotationCounters();
             int workerCount = insertThreads + unbalanceThreads + rebalanceThreads;
             final int keyRange = Math.max(Math.multiplyExact(Math.multiplyExact(insertThreads, operationsInsertPerThread), 2), 16);
             CountDownLatch start = new CountDownLatch(1);
@@ -272,10 +272,10 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
             List<AvlTreeConcurrencyRotationTest.IterationStats> rotationStats = new ArrayList<>();
             rotationStats.add(new AvlTreeConcurrencyRotationTest.IterationStats(
                     1,
-                    AvlTree2mfr2.Node.getRotateLeftLockedCount(),
-                    AvlTree2mfr2.Node.getRotateRightLockedCount(),
-                    AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
-                    AvlTree2mfr2.Node.getRotateRightLeftLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateLeftLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount(),
                     balanceAfter.get()));
             AvlTreeConcurrencyRotationTest.printStatisticsTable(rotationStats);
             // Check only the global BST ordering; imbalance and stale height metadata are allowed.

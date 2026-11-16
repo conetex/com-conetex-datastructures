@@ -1,9 +1,27 @@
 package org.conetex.runtime.instrument.collection.test;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
 
 /** Test-source-only node construction scaffold. Rotation callbacks and their repair IDs live entirely in test sources. */
 public final class InstrumentedAvlTreeSupport {
+    private static final AtomicInteger rotateLeftLockedCount = new AtomicInteger();
+    private static final AtomicInteger rotateRightLockedCount = new AtomicInteger();
+    private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger();
+    private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger();
+
+    public static void resetRotationCounters() {
+        rotateLeftLockedCount.set(0);
+        rotateRightLockedCount.set(0);
+        rotateLeftRightLockedCount.set(0);
+        rotateRightLeftLockedCount.set(0);
+    }
+
+    public static int getRotateLeftLockedCount() { return rotateLeftLockedCount.get(); }
+    public static int getRotateRightLockedCount() { return rotateRightLockedCount.get(); }
+    public static int getRotateLeftRightLockedCount() { return rotateLeftRightLockedCount.get(); }
+    public static int getRotateRightLeftLockedCount() { return rotateRightLeftLockedCount.get(); }
+
     private InstrumentedAvlTreeSupport() { }
 
     @FunctionalInterface
@@ -93,6 +111,10 @@ public final class InstrumentedAvlTreeSupport {
             super(parent, left, key, value, right, height);
         }
 
+        public void setHeightForTest(int height) {
+            this.height = height;
+        }
+
         @Override
         protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
             super.publishChildLocked(inserted, leftSide);
@@ -146,6 +168,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right) {
             AvlTree2mfr2.Node<A, B> result = super.rotateLeftLocked(parent, current, right);
+            rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
             return result;
         }
@@ -153,6 +176,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left) {
             AvlTree2mfr2.Node<A, B> result = super.rotateRightLocked(parent, current, left);
+            rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
             return result;
         }
@@ -160,6 +184,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left, AvlTree2mfr2.Node<A, B> leftRight) {
             AvlTree2mfr2.Node<A, B> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+            rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return result;
         }
@@ -167,6 +192,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right, AvlTree2mfr2.Node<A, B> rightLeft) {
             AvlTree2mfr2.Node<A, B> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+            rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return result;
         }
@@ -178,6 +204,10 @@ public final class InstrumentedAvlTreeSupport {
             super(null, null, null, null, null, 1);
         }
 
+        public void setHeightForTest(int height) {
+            this.height = height;
+        }
+
         @Override
         protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
             super.publishChildLocked(inserted, leftSide);
@@ -231,6 +261,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right) {
             AvlTree2mfr2.Node<A, B> result = super.rotateLeftLocked(parent, current, right);
+            rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
             return result;
         }
@@ -238,6 +269,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left) {
             AvlTree2mfr2.Node<A, B> result = super.rotateRightLocked(parent, current, left);
+            rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
             return result;
         }
@@ -245,6 +277,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left, AvlTree2mfr2.Node<A, B> leftRight) {
             AvlTree2mfr2.Node<A, B> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+            rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return result;
         }
@@ -252,6 +285,7 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right, AvlTree2mfr2.Node<A, B> rightLeft) {
             AvlTree2mfr2.Node<A, B> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+            rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return result;
         }

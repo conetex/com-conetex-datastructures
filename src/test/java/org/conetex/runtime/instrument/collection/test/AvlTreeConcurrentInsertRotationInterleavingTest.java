@@ -39,7 +39,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     @BeforeEach
     void setUp() {
         AvlTree2mfr2.Node.setSkipRepair(false);
-        AvlTree2mfr2.Node.resetRotationCounters();
+        InstrumentedAvlTreeSupport.resetRotationCounters();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
         InstrumentedAvlTreeSupport.clearRepairContinuationSelectedTestHook();
@@ -132,8 +132,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     if (attemptsAtCurrent.incrementAndGet() == 1) {
                         firstIncomingDirection.set(incomingRepairDirection);
                         rotationsAfterFirstAttempt.set(
-                                AvlTree2mfr2.Node.getRotateLeftLockedCount()
-                                        + AvlTree2mfr2.Node.getRotateRightLeftLockedCount());
+                                InstrumentedAvlTreeSupport.getRotateLeftLockedCount()
+                                        + InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount());
                     }
                 });
 
@@ -151,7 +151,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         + "on its first attempt");
         assertEquals(1, attemptsAtCurrent.get(),
                 "repair needed more than one attempt at key 30");
-        assertEquals(1, AvlTree2mfr2.Node.getRotateRightLeftLockedCount(),
+        assertEquals(1, InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount(),
                 "the chosen heavy-child shape should require one right-left rotation");
         assertEquals(8, map.size());
         assertEquals(List.of(20, 30, 33, 35, 40, 45, 50, 70), keysInOrder(map));
@@ -485,7 +485,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != null
                             && Integer.valueOf(20).equals(current.parent.key())
                             && ancestor.left == current.parent
-                            && AvlTree2mfr2.Node
+                            && InstrumentedAvlTreeSupport
                             .getRotateLeftRightLockedCount() >= 1) {
 
                         int staleRotationObservation =
@@ -509,7 +509,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                                         + " incomingDirection="
                                         + incomingRepairDirection
                                         + " leftRightRotations="
-                                        + AvlTree2mfr2.Node
+                                        + InstrumentedAvlTreeSupport
                                         .getRotateLeftRightLockedCount());
 
                         /*
@@ -558,7 +558,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != previousParent
                             && current.parent != null
                             && Integer.valueOf(5).equals(current.parent.key())
-                            && AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1) {
+                            && InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1) {
 
                         assertEquals(
                                 1,
@@ -587,7 +587,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
                     int attempt = ancestorAttemptCount.incrementAndGet();
                     int leftRotationCount =
-                            AvlTree2mfr2.Node.getRotateLeftLockedCount();
+                            InstrumentedAvlTreeSupport.getRotateLeftLockedCount();
 
                     if (attempt == 1) {
                         firstAncestorIncomingDirection.set(
@@ -995,7 +995,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != null
                             && Integer.valueOf(20).equals(current.parent.key())
                             && ancestor.left == current.parent
-                            && AvlTree2mfr2.Node
+                            && InstrumentedAvlTreeSupport
                             .getRotateLeftRightLockedCount() >= 1) {
 
                         assertEquals(
@@ -1027,7 +1027,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != previousParent
                             && current.parent != null
                             && Integer.valueOf(5).equals(current.parent.key())
-                            && AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1) {
+                            && InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1) {
 
                         assertEquals(
                                 1,
@@ -1227,11 +1227,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(-2, observedAncestorBalance.get());
 
         assertTrue(
-                AvlTree2mfr2.Node.getRotateLeftRightLockedCount() >= 1,
+                InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount() >= 1,
                 "expected the stale left-right double rotation");
 
         assertTrue(
-                AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1,
+                InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1,
                 "expected the lower right rotation from repair C");
 
         assertEquals(39, map.size());
@@ -1503,12 +1503,12 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
             assertEquals(
                     0,
-                    AvlTree2mfr2.Node.getRotateRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateRightLockedCount(),
                     "right rotation occurred before the insert was released");
 
             assertEquals(
                     0,
-                    AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount(),
                     "left-right rotation occurred before the insert was released");
 
             releaseFactory.countDown();
@@ -1563,11 +1563,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
         assertEquals(
                 1,
-                AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
+                InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount(),
                 "expected exactly one stale left-right rotation");
 
         assertTrue(
-                AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1,
+                InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1,
                 "expected the insert repair to perform the later lower right rotation");
 
         assertEquals(7, map.size());
@@ -1781,7 +1781,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         return;
                     }
 
-                    if (AvlTree2mfr2.Node.getRotateLeftLockedCount() < 1) {
+                    if (InstrumentedAvlTreeSupport.getRotateLeftLockedCount() < 1) {
                         return;
                     }
 
@@ -1994,7 +1994,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(1, postRotationHookCalls.get());
 
         assertTrue(
-                AvlTree2mfr2.Node.getRotateLeftLockedCount() >= 1,
+                InstrumentedAvlTreeSupport.getRotateLeftLockedCount() >= 1,
                 "expected at least one left rotation");
 
         assertEquals(8, map.size());
@@ -2201,7 +2201,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                                     + " incomingDirection="
                                     + incomingRepairDirection
                                     + " rightRotations="
-                                    + AvlTree2mfr2.Node
+                                    + InstrumentedAvlTreeSupport
                                     .getRotateRightLockedCount());
 
                     /*
@@ -2248,7 +2248,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         return;
                     }
 
-                    if (AvlTree2mfr2.Node.getRotateRightLockedCount() < 1) {
+                    if (InstrumentedAvlTreeSupport.getRotateRightLockedCount() < 1) {
                         return;
                     }
 
@@ -2374,7 +2374,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     "before waiting for foreign rotation:"
                             + " secondDone=" + secondInsertFuture.isDone()
                             + ", rightRotations="
-                            + AvlTree2mfr2.Node.getRotateRightLockedCount());
+                            + InstrumentedAvlTreeSupport.getRotateRightLockedCount());
 
             printNode(
                     "tree before waiting for foreign rotation:",
@@ -2487,7 +2487,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertEquals(1, postRotationHookCalls.get());
 
         assertTrue(
-                AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1,
+                InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1,
                 "expected at least one right rotation");
 
         assertEquals(8, map.size());
@@ -3628,7 +3628,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != null
                             && Integer.valueOf(35).equals(current.parent.key())
                             && map.rootroot.right == current.parent
-                            && AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1) {
+                            && InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1) {
                         assertEquals(
                                 1,
                                 observedForeignRightRotation.incrementAndGet(),
@@ -3874,7 +3874,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             + " curParent=" + (current.parent == null ? "null" : current.parent.key())
                             + " next=" + (nextToBalance == null ? "null" : nextToBalance.key())
                             + " dir=" + incomingDirection
-                            + " rightRot=" + AvlTree2mfr2.Node.getRotateRightLockedCount());
+                            + " rightRot=" + InstrumentedAvlTreeSupport.getRotateRightLockedCount());
 
                     if (Thread.currentThread() == repairAThread.get()
                             && current == repairRoot
@@ -3900,7 +3900,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             && current.parent != null
                             && Integer.valueOf(35).equals(current.parent.key())
                             && map.rootroot.right == current.parent
-                            && AvlTree2mfr2.Node.getRotateRightLockedCount() >= 1) {
+                            && InstrumentedAvlTreeSupport.getRotateRightLockedCount() >= 1) {
                         assertEquals(1, observedForeignRightRotation.incrementAndGet(),
                                 "foreign right rotation was observed more than once");
                         foreignRotationCompleted.countDown();

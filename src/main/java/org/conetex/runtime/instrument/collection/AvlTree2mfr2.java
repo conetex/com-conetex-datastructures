@@ -105,10 +105,6 @@ public final class AvlTree2mfr2 {
         private static final int REPAIR_FROM_RIGHT = 1;
 
         // Test mode: counters for rotation tracking
-        private static final AtomicInteger rotateLeftLockedCount = new AtomicInteger(0);
-        private static final AtomicInteger rotateRightLockedCount = new AtomicInteger(0);
-        private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger(0);
-        private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger(0);
         private static final AtomicInteger lockedRecheckDescendCount = new AtomicInteger(0);
 
         public static int getLockedRecheckDescendCount() {
@@ -190,11 +186,7 @@ public final class AvlTree2mfr2 {
                 int storedRightHeight,
                 int currentHeight,
                 long structureVersion,
-                int downRotationGeneration,
-                int rotateLeftCount,
-                int rotateRightCount,
-                int rotateLeftRightCount,
-                int rotateRightLeftCount
+                int downRotationGeneration
         ) {
         }
 
@@ -263,11 +255,7 @@ public final class AvlTree2mfr2 {
                     current == null ? 0 : heightOf(current.right),
                     current == null ? 0 : current.height,
                     current == null ? Long.MIN_VALUE : current.structureVersion,
-                    current == null ? Integer.MIN_VALUE : current.downRotationGeneration,
-                    rotateLeftLockedCount.get(),
-                    rotateRightLockedCount.get(),
-                    rotateLeftRightLockedCount.get(),
-                    rotateRightLeftLockedCount.get());
+                    current == null ? Integer.MIN_VALUE : current.downRotationGeneration);
             repairTrace.set((int) sequence & REPAIR_TRACE_MASK, event);
             traceTouch(event.currentKey(), event);
             traceTouch(event.parentKey(), event);
@@ -1232,31 +1220,6 @@ public final class AvlTree2mfr2 {
         }
 
         // Test utilities for rotation counting
-        public static void resetRotationCounters() {
-            rotateLeftLockedCount.set(0);
-            rotateRightLockedCount.set(0);
-            rotateLeftRightLockedCount.set(0);
-            rotateRightLeftLockedCount.set(0);
-        }
-
-        public static int getRotateLeftLockedCount() {
-            return rotateLeftLockedCount.get();
-        }
-
-        public static int getRotateRightLockedCount() {
-            return rotateRightLockedCount.get();
-        }
-
-        public static int getRotateLeftRightLockedCount() {
-            return rotateLeftRightLockedCount.get();
-        }
-
-        public static int getRotateRightLeftLockedCount() {
-            return rotateRightLeftLockedCount.get();
-        }
-
-
-
         /**
          * Repair entry wrapper.
          * May release a write lock currently held on {@code current.parent} before delegating
@@ -1359,6 +1322,8 @@ public final class AvlTree2mfr2 {
         protected record LocalRepairResult<A extends Comparable<A>, B>(
                 Node<A, B> nextToBalance, Node<A, B> previousParent,
                 boolean localRebalanceExecuted, boolean descending) { }
+        private record LocalRebalanceOutcome<A extends Comparable<A>, B>(
+                Node<A, B> descendTo, boolean rotated) { }
 
         /** Executes one repair iteration including relation retries.
          * Returns after iteration locks and monitors have been released.
@@ -1417,20 +1382,14 @@ public final class AvlTree2mfr2 {
                             previousParentAfterLocalRebalance = parent;
                             trace(RepairTracePhase.BEFORE_LOCAL_REBALANCE,
                                     current, parent, null, incomingRepairDirection);
-                            int rotationsBefore = rotateLeftLockedCount.get()
-                                    + rotateRightLockedCount.get()
-                                    + rotateLeftRightLockedCount.get()
-                                    + rotateRightLeftLockedCount.get();
-                            Node<A, B> descendTo = lockChildrenAndRebalance(
-                                    parent, current, incomingRepairDirection, "i");
-                            int rotationsAfter = rotateLeftLockedCount.get()
-                                    + rotateRightLockedCount.get()
-                                    + rotateLeftRightLockedCount.get()
-                                    + rotateRightLeftLockedCount.get();
+                            LocalRebalanceOutcome<A, B> rebalanceOutcome =
+                                    lockChildrenAndRebalance(
+                                            parent, current, incomingRepairDirection, "i");
+                            Node<A, B> descendTo = rebalanceOutcome.descendTo();
                             int leftHeightAfter = heightOf(current.left);
                             int rightHeightAfter = heightOf(current.right);
                             if (Math.abs(leftHeightAfter - rightHeightAfter) >= 2
-                                    && rotationsAfter == rotationsBefore) {
+                                    && !rebalanceOutcome.rotated()) {
                                 traceNodeDiagnostic(
                                         RepairTracePhase.UNBALANCED_WITHOUT_ROTATION,
                                         current, current.height, current.height, null,
@@ -1492,7 +1451,7 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
+        private static <K extends Comparable<K>, V> LocalRebalanceOutcome<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
 
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
@@ -1501,7 +1460,7 @@ public final class AvlTree2mfr2 {
 
                 if (left == null && right == null) {
                     current.recalculateHeightLocked();
-                    return null;
+                    return new LocalRebalanceOutcome<>(null, false);
                 }
 
                 if (left != null) {
@@ -1550,7 +1509,7 @@ public final class AvlTree2mfr2 {
          * {@code parent}/{@code current}/{@code left}/{@code right} locks.
          * Descendant locks required by heavy rebalance helpers are handled in those helpers.
          */
-        private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
+        private static <K extends Comparable<K>, V> LocalRebalanceOutcome<K, V> rebalanceWithLockedChildren(
                 Node<K, V> parent, Node<K, V> current, int incomingRepairDirection,
                 Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
@@ -1575,7 +1534,7 @@ public final class AvlTree2mfr2 {
                 ) {
                     // heavy child is itself invalid: rotating through it is undefined.
                     // repair it first, do not rotate here.
-                    return left;
+                    return new LocalRebalanceOutcome<>(left, false);
                 }
                 // not needed. helps it for performance?
                 /*if (lr > ll) {
@@ -1591,7 +1550,7 @@ public final class AvlTree2mfr2 {
                 int lhBefore = left.height;
                 Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
                 if (descendTo != null) {
-                    return descendTo;
+                    return new LocalRebalanceOutcome<>(descendTo, false);
                 }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
@@ -1614,7 +1573,7 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
-                return null;
+                return new LocalRebalanceOutcome<>(null, true);
             }
             else if (//incomingRepairDirection >= REPAIR_DIRECTION_NONE &&
                     right != null && heightOf(right) > 1 && balance < -1) {
@@ -1625,7 +1584,7 @@ public final class AvlTree2mfr2 {
                 ) {
                     // heavy child is itself invalid: rotating through it is undefined.
                     // repair it first, do not rotate here.
-                    return right;
+                    return new LocalRebalanceOutcome<>(right, false);
                 }
                 // not needed. helps it for performance?
                 /*if (rl > rr) {
@@ -1641,7 +1600,7 @@ public final class AvlTree2mfr2 {
                 int rhBefore = right.height;
                 Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
                 if (descendTo != null) {
-                    return descendTo;
+                    return new LocalRebalanceOutcome<>(descendTo, false);
                 }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
@@ -1664,9 +1623,9 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
-                return null;
+                return new LocalRebalanceOutcome<>(null, true);
             }
-            return null;
+            return new LocalRebalanceOutcome<>(null, false);
         }
 
 
@@ -2047,7 +2006,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          */
 
         protected <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
-            rotateLeftLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! right.isLockWrite()) {
                 System.err.println("not locked");
@@ -2093,7 +2051,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         protected <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
-            rotateRightLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! left.isLockWrite()) {
                 System.err.println("not locked");
@@ -2131,7 +2088,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         protected <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
-            rotateLeftRightLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_LEFT_RIGHT, current, parent, null, REPAIR_DIRECTION_NONE);
             if (! leftRight.isLockWrite()) {
                 System.err.println("not locked");
@@ -2189,7 +2145,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         protected <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
-            rotateRightLeftLockedCount.incrementAndGet();
             trace(RepairTracePhase.ROTATE_RIGHT_LEFT, current, parent, null, REPAIR_DIRECTION_NONE);
             traceRotation(
                     "RIGHT_LEFT",
@@ -2353,7 +2308,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         /**
          * Validates tree structure and counts balance errors (instead of printing them).
          * Used for test verification after repair operations.
-         * 
+         *
          * @param min minimum allowed key (or null)
          * @param max maximum allowed key (or null)
          * @param skipBalance if true, skip balance validation

@@ -71,7 +71,7 @@ public class AvlTreeConcurrencyRotationTest {
     void setUp() {
         // Ensure global state is clean before each test
         AvlTree2mfr2.Node.setSkipRepair(false);
-        AvlTree2mfr2.Node.resetRotationCounters();
+        InstrumentedAvlTreeSupport.resetRotationCounters();
     }
 
     @AfterEach
@@ -262,7 +262,7 @@ public class AvlTreeConcurrencyRotationTest {
         System.out.println("\n=== Test: Unbalanced Tree with Concurrent Repairs! at max " + maxNumOfIterations + " times: run " + numThreadsForRepair + " threads (each repairing " + repairsPerThread + " random ~" + repairProbability*100 + "% parent-nodes / ~" + (1 -repairProbability)*100 + "% leaf-nodes) on a tree sized " + numInserts + " === ");
 
 
-        final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> tree = new InstrumentedAvlTreeSupport.TestMap<>();
 
 
         // Phase 1: Build unbalanced tree with skipRepair=true
@@ -275,7 +275,7 @@ public class AvlTreeConcurrencyRotationTest {
             keys.add(i);
         }
         Collections.shuffle(keys, new Random(42)); // Deterministic shuffle for reproducibility
-        
+
         // Insert with skipRepair enabled
         AvlTree2mfr2.Node.setSkipRepair(true);
         try {
@@ -286,7 +286,7 @@ public class AvlTreeConcurrencyRotationTest {
         } finally {
             AvlTree2mfr2.Node.setSkipRepair(false);
         }
-        
+
         // Verify skipRepair flag is disabled
         assertFalse(AvlTree2mfr2.Node.getSkipRepair(), "skipRepair flag must be FALSE before repair phase");
         System.out.println("  skipRepair flag verified: " + AvlTree2mfr2.Node.getSkipRepair());
@@ -328,7 +328,7 @@ public class AvlTreeConcurrencyRotationTest {
             AtomicInteger threadsCompleted = new AtomicInteger(0);
 
             // Reset rotation counters before phase 2
-            AvlTree2mfr2.Node.resetRotationCounters();
+            InstrumentedAvlTreeSupport.resetRotationCounters();
 
             ExecutorService executor = Executors.newFixedThreadPool(numThreadsForRepair);
 
@@ -387,10 +387,10 @@ public class AvlTreeConcurrencyRotationTest {
 
             // Log rotation statistics from Phase 2
             //System.out.println("  Rotation statistics:");
-            //System.out.println("    rotateLeftLocked: " + AvlTree2mfr2.Node.getRotateLeftLockedCount());
-            //System.out.println("    rotateRightLocked: " + AvlTree2mfr2.Node.getRotateRightLockedCount());
-            //System.out.println("    rotateLeftRightLocked: " + AvlTree2mfr2.Node.getRotateLeftRightLockedCount());
-            //System.out.println("    rotateRightLeftLocked: " + AvlTree2mfr2.Node.getRotateRightLeftLockedCount());
+            //System.out.println("    rotateLeftLocked: " + InstrumentedAvlTreeSupport.getRotateLeftLockedCount());
+            //System.out.println("    rotateRightLocked: " + InstrumentedAvlTreeSupport.getRotateRightLockedCount());
+            //System.out.println("    rotateLeftRightLocked: " + InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount());
+            //System.out.println("    rotateRightLeftLocked: " + InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount());
 
             // Phase 3: Verify BST properties after all repairs
             //System.out.println("Phase 3: Validating BST properties...");
@@ -410,10 +410,10 @@ public class AvlTreeConcurrencyRotationTest {
             // Collect iteration statistics
             iterationStats.add(new IterationStats(
                     iteration + 1,
-                    AvlTree2mfr2.Node.getRotateLeftLockedCount(),
-                    AvlTree2mfr2.Node.getRotateRightLockedCount(),
-                    AvlTree2mfr2.Node.getRotateLeftRightLockedCount(),
-                    AvlTree2mfr2.Node.getRotateRightLeftLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateLeftLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount(),
+                    InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount(),
                     balanceErrorCount.get()
             ));
         }
@@ -649,7 +649,7 @@ public class AvlTreeConcurrencyRotationTest {
                                          int numThreads, int trancheCount, String strategyName, boolean doCalculateHeights) throws InterruptedException {
         System.out.println("\n=== Test: Systematic Repair (" + strategyName + ", " + numThreads + " threads in " + trancheCount + " tranches) on tree size " + numInserts + " === ");
 
-        final AvlTree2mfr2.Map<Integer, String> tree = new AvlTree2mfr2.Map<>();
+        final AvlTree2mfr2.Map<Integer, String> tree = new InstrumentedAvlTreeSupport.TestMap<>();
 
         List<Integer> keys = phase1(numInserts, tree, "tree", doCalculateHeights);
 
@@ -724,7 +724,7 @@ public class AvlTreeConcurrencyRotationTest {
         for (int trancheIndex = 0; trancheIndex < trancheCount; trancheIndex++) {
 
             // Reset rotation counters once before tranches (cumulative rotation counts)
-            AvlTree2mfr2.Node.resetRotationCounters();
+            InstrumentedAvlTreeSupport.resetRotationCounters();
 
             int start = trancheIndex * trancheSize;
             if (start >= numThreads) break; // no more threads to schedule
@@ -783,10 +783,10 @@ public class AvlTreeConcurrencyRotationTest {
             }
 
             // Read rotation counters (cumulative)
-            int rotL = AvlTree2mfr2.Node.getRotateLeftLockedCount();
-            int rotR = AvlTree2mfr2.Node.getRotateRightLockedCount();
-            int rotLR = AvlTree2mfr2.Node.getRotateLeftRightLockedCount();
-            int rotRL = AvlTree2mfr2.Node.getRotateRightLeftLockedCount();
+            int rotL = InstrumentedAvlTreeSupport.getRotateLeftLockedCount();
+            int rotR = InstrumentedAvlTreeSupport.getRotateRightLockedCount();
+            int rotLR = InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount();
+            int rotRL = InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount();
 
             iterationStats.add(new IterationStats(trancheIndex, rotL, rotR, rotLR, rotRL, balanceAfterCount));
         }
@@ -901,13 +901,21 @@ public class AvlTreeConcurrencyRotationTest {
         int newHeight = 1 + Math.max(leftHeight, rightHeight);
 
         // Set height using reflection (height field is private)
-        try {
+        if (node instanceof InstrumentedAvlTreeSupport.TestNode<Integer, String> testNode) {
+            testNode.setHeightForTest(newHeight);
+        } else if (node instanceof InstrumentedAvlTreeSupport.TestRootRoot<Integer, String> testRootRoot) {
+            testRootRoot.setHeightForTest(newHeight);
+        } else {
+            throw new IllegalStateException(
+                    "Expected instrumented AVL node, got " + node.getClass().getName());
+        }
+        /*try {
             Field heightField = node.getClass().getDeclaredField("height");
             heightField.setAccessible(true);
             heightField.setInt(node, newHeight);
         } catch (NoSuchFieldException | IllegalAccessException e) {
             System.err.println("Failed to set height via reflection: " + e.getMessage());
-        }
+        }*/
         counter.incrementAndGet();
 
         return newHeight;
@@ -1036,7 +1044,7 @@ key	tranche	at
         Field debugField = AvlTree2mfr2.Node.class.getDeclaredField("DEBUG_ROTATE");
         debugField.setAccessible(true);
         boolean originalDebug = debugField.getBoolean(null);
-        
+
         try {
             // Enable debug mode for this test
             debugField.setBoolean(null, true);
