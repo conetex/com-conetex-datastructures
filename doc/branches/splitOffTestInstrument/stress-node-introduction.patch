@@ -1,0 +1,399 @@
+diff --git a/src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java b/src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java
+index b684128..ca19d6d 100755
+--- a/src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java
++++ b/src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java
+@@ -834,7 +834,7 @@ public final class AvlTree2mfr2 {
+             }
+         }
+ 
+-        private boolean isLockWrite() {
++        boolean isLockWrite() {
+             return this.writeOwnerThread == Thread.currentThread();
+         }
+ 
+diff --git a/src/test/java/org/conetex/runtime/instrument/collection/RotationStressTreeSupport.java b/src/test/java/org/conetex/runtime/instrument/collection/RotationStressTreeSupport.java
+new file mode 100644
+index 0000000..6649567
+--- /dev/null
++++ b/src/test/java/org/conetex/runtime/instrument/collection/RotationStressTreeSupport.java
+@@ -0,0 +1,315 @@
++package org.conetex.runtime.instrument.collection;
++
++import org.conetex.runtime.instrument.collection.test.InstrumentedAvlTreeSupport;
++
++/** Test-only AVL family that can deliberately damage balance while reusing production rotations. */
++public final class RotationStressTreeSupport {
++    private RotationStressTreeSupport() { }
++
++    private enum LocalRebalanceStatus { ROTATED, BALANCED, BALANCED_HEIGHT_NOT_CHANGED }
++
++    public static final class StressNode<K extends Comparable<K>, V>
++            extends InstrumentedAvlTreeSupport.TestNode<K, V> {
++        public StressNode(AvlTree2mfr2.Node<K, V> parent,
++                AvlTree2mfr2.Node<K, V> left, K key, V value,
++                AvlTree2mfr2.Node<K, V> right, int height) {
++            super(parent, left, key, value, right, height);
++        }
++
++        @Override
++        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
++            return new StressNode<>(this, null, key, value, null, 1);
++        }
++
++        public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current, boolean goLeft, boolean doubleRotate) {
++
++            int guard = 0;
++            int currentIsLeft = 0;
++            while (current != null && !current.isOverRoot()) {
++                if (guard > 100_000) {
++                    System.err.println("AVL repair did not converge for key " + current.key);
++                }
++                if (++guard > 1_000_000) {
++                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
++                }
++                AvlTree2mfr2.Node<K, V> nextToBalance;
++                int retryCount = 0;
++                loopRetryBalanceCurrent:
++                while (true) {
++
++                    AvlTree2mfr2.Node<K, V> parent = (AvlTree2mfr2.Node<K, V>) current.parent;
++
++                    if(! parent.isLockWrite()){
++                        parent.lockWrite();
++                    }
++                    try {
++                        if (current.parent != parent || !isDirectChild(parent, current)) {
++                            continue loopRetryBalanceCurrent;
++                        }
++                        current.lockWrite();
++
++                        try {
++
++                            unbalanceAtLocked(parent, current, currentIsLeft, goLeft, doubleRotate);
++                            nextToBalance = null;
++                            break loopRetryBalanceCurrent;
++
++                        }
++                        finally {
++                            current.unlockWrite();
++                        }
++                    }
++                    finally {
++                        parent.unlockWrite();
++                    }
++                }
++
++                current = nextToBalance;
++
++            }
++        }
++
++        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, boolean goLeft, boolean doubleRotate) {
++
++            AvlTree2mfr2.Node<K, V> left = current.left;
++            AvlTree2mfr2.Node<K, V> right = current.right;
++            boolean leftLocked = false;
++            boolean rightLocked = false;
++
++            if (left == null && right == null) {
++                current.recalculateHeightLocked();
++                return;
++            }
++
++            if (left != null) {
++                left.lockWrite();
++                leftLocked = true;
++            }
++            if (right != null) {
++                right.lockWrite();
++                rightLocked = true;
++            }
++
++            // After acquiring locks, check if current's references changed
++            if (current.left != left || current.right != right) {
++                // Path changed - unlock what we locked and retry
++                if (rightLocked) {
++                    right.unlockWrite();
++                }
++                if (leftLocked) {
++                    left.unlockWrite();
++                }
++                System.err.println("this can not be, because current is locked");
++            }
++
++            try {
++
++                unbalanceAtLocked(parent, current, leftRightWasRepaired, left, right, goLeft, doubleRotate);
++
++            }
++            finally {
++                if (rightLocked) {
++                    right.unlockWrite();
++                }
++                if (leftLocked) {
++                    left.unlockWrite();
++                }
++            }
++        }
++
++        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> right, boolean goleft, boolean doubleRotate) {
++            current.recalculateHeightLocked();
++                if (goleft) {
++                    if(left != null){
++                        LocalRebalanceStatus re = unbalanceLeftHeavyLocked(parent, current, left, doubleRotate);
++                    }
++                    else if(right != null){
++                        LocalRebalanceStatus re = unbalanceRightHeavyLocked(parent, current, right, doubleRotate);
++                    }
++                }
++                else {
++                    if(right != null){
++                        LocalRebalanceStatus re = unbalanceRightHeavyLocked(parent, current, right, doubleRotate);
++                    }
++                    else if(left != null){
++                        LocalRebalanceStatus re = unbalanceLeftHeavyLocked(parent, current, left, doubleRotate);
++                    }
++                }
++
++        }
++
++        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceLeftHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, boolean doubleRotate) {
++
++            AvlTree2mfr2.Node<K, V> leftLeft = left.left;
++            AvlTree2mfr2.Node<K, V> leftRight = left.right;
++            boolean leftLeftLocked = false;
++            boolean leftRightLocked = false;
++            if (leftLeft != null) {
++                leftLeft.lockWrite();
++                leftLeftLocked = true;
++            }
++            if (leftRight != null) {
++                leftRight.lockWrite();
++                leftRightLocked = true;
++            }
++
++            // Check if left's children changed during locking
++            if (left.left != leftLeft || left.right != leftRight) {
++                // Unlock and retry
++                if (leftRightLocked) {
++                    leftRight.unlockWrite();
++                }
++                if (leftLeftLocked) {
++                    leftLeft.unlockWrite();
++                }
++                System.err.println("this can not be, because left is locked");
++            }
++
++            try {
++
++                if (doubleRotate && leftRight != null) {
++
++                    AvlTree2mfr2.Node<K, V> innerLeft = leftRight.left;
++                    AvlTree2mfr2.Node<K, V> innerRight = leftRight.right;
++                    boolean innerLeftLocked = false;
++                    boolean innerRightLocked = false;
++                    if (innerLeft != null) {
++                        innerLeft.lockWrite();
++                        innerLeftLocked = true;
++                    }
++                    if (innerRight != null) {
++                        innerRight.lockWrite();
++                        innerRightLocked = true;
++                    }
++
++                    // Check if leftRight's children changed during locking
++                    if (leftRight.left != innerLeft || leftRight.right != innerRight) {
++                        // Unlock and retry
++                        if (innerRightLocked) {
++                            innerRight.unlockWrite();
++                        }
++                        if (innerLeftLocked) {
++                            innerLeft.unlockWrite();
++                        }
++                        System.err.println("this can not be, because leftRight is locked");
++                    }
++
++                    try {
++                        current.rotateLeftRightLocked(parent, current, left, leftRight);
++                        return LocalRebalanceStatus.ROTATED;
++                    } finally {
++                        if (innerRightLocked) {
++                            innerRight.unlockWrite();
++                        }
++                        if (innerLeftLocked) {
++                            innerLeft.unlockWrite();
++                        }
++                    }
++                }
++                current.rotateRightLocked(parent, current, left);
++                return LocalRebalanceStatus.ROTATED;
++            } finally {
++                if (leftRightLocked) {
++                    leftRight.unlockWrite();
++                }
++                if (leftLeftLocked) {
++                    leftLeft.unlockWrite();
++                }
++            }
++
++        }
++
++        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceRightHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, boolean doubleRotate) {
++            AvlTree2mfr2.Node<K, V> rightLeft = right.left;
++            AvlTree2mfr2.Node<K, V> rightRight = right.right;
++            boolean rightLeftLocked = false;
++            boolean rightRightLocked = false;
++            if (rightLeft != null) {
++                rightLeft.lockWrite();
++                rightLeftLocked = true;
++            }
++            if (rightRight != null) {
++                rightRight.lockWrite();
++                rightRightLocked = true;
++            }
++
++            // Check if right's children changed during locking
++            if (right.left != rightLeft || right.right != rightRight) {
++                // Unlock and retry
++                if (rightRightLocked) {
++                    rightRight.unlockWrite();
++                }
++                if (rightLeftLocked) {
++                    rightLeft.unlockWrite();
++                }
++                System.err.println("this can not be, because right is locked");
++            }
++
++            try {
++
++                if (doubleRotate && rightLeft != null) {
++                    AvlTree2mfr2.Node<K, V> innerLeft = rightLeft.left;
++                    AvlTree2mfr2.Node<K, V> innerRight = rightLeft.right;
++                    boolean innerLeftLocked = false;
++                    boolean innerRightLocked = false;
++                    if (innerLeft != null) {
++                        innerLeft.lockWrite();
++                        innerLeftLocked = true;
++                    }
++                    if (innerRight != null) {
++                        innerRight.lockWrite();
++                        innerRightLocked = true;
++                    }
++
++                    // Check if rightLeft's children changed during locking
++                    if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
++                        // Unlock and retry
++                        if (innerRightLocked) {
++                            innerRight.unlockWrite();
++                        }
++                        if (innerLeftLocked) {
++                            innerLeft.unlockWrite();
++                        }
++                        System.err.println("this can not be, because rightLeft is locked");
++                    }
++
++                    try {
++                        current.rotateRightLeftLocked(parent, current, right, rightLeft);
++                        return LocalRebalanceStatus.ROTATED;
++                    } finally {
++                        if (innerRightLocked) {
++                            innerRight.unlockWrite();
++                        }
++                        if (innerLeftLocked) {
++                            innerLeft.unlockWrite();
++                        }
++                    }
++                }
++                current.rotateLeftLocked(parent, current, right);
++                return LocalRebalanceStatus.ROTATED;
++            } finally {
++                if (rightRightLocked) {
++                    rightRight.unlockWrite();
++                }
++                if (rightLeftLocked) {
++                    rightLeft.unlockWrite();
++                }
++            }
++        }
++    }
++
++    public static final class StressRootRoot<K extends Comparable<K>, V>
++            extends InstrumentedAvlTreeSupport.TestRootRoot<K, V> {
++        @Override
++        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
++            return new StressNode<>(this, null, key, value, null, 1);
++        }
++    }
++
++    public static final class StressMap<K extends Comparable<K>, V>
++            extends InstrumentedAvlTreeSupport.TestMap<K, V> {
++        public StressMap() {
++            super(new StressRootRoot<>());
++        }
++    }
++}
+diff --git a/src/test/java/org/conetex/runtime/instrument/collection/test/AvlTreeConcurrencyInsertWithRotationStressTest.java b/src/test/java/org/conetex/runtime/instrument/collection/test/AvlTreeConcurrencyInsertWithRotationStressTest.java
+index 7862542..e5375c5 100755
+--- a/src/test/java/org/conetex/runtime/instrument/collection/test/AvlTreeConcurrencyInsertWithRotationStressTest.java
++++ b/src/test/java/org/conetex/runtime/instrument/collection/test/AvlTreeConcurrencyInsertWithRotationStressTest.java
+@@ -1,6 +1,7 @@
+ package org.conetex.runtime.instrument.collection.test;
+ 
+ import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
++import org.conetex.runtime.instrument.collection.RotationStressTreeSupport;
+ import org.junit.jupiter.api.Test;
+ 
+ import java.util.IdentityHashMap;
+@@ -106,7 +107,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
+                 throw new IllegalArgumentException("At least one worker thread is required");
+             }
+ 
+-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
++            RotationStressTreeSupport.StressMap<Integer, String> map = new RotationStressTreeSupport.StressMap<>();
+             List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerUnbalanceThread = new ArrayList<>();
+             for (int i = 0; i < unbalanceThreads; i++) {
+                 nodeListsPerUnbalanceThread.add(Collections.synchronizedList(new ArrayList<>()));
+@@ -284,7 +285,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
+         }
+ 
+     private static void addNodeToNodeLists(
+-            AvlTree2mfr2.Map<Integer, String> map,
++            RotationStressTreeSupport.StressMap<Integer, String> map,
+             Integer key,
+             List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerThread,
+             Set<AvlTree2mfr2.Node<Integer, String>> distributedNodes,
+@@ -300,7 +301,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
+     }
+ 
+     private static AvlTree2mfr2.Node<Integer, String> findNodeByKeyInTree(
+-            AvlTree2mfr2.Map<Integer, String> tree, Integer key) {
++            RotationStressTreeSupport.StressMap<Integer, String> tree, Integer key) {
+         AvlTree2mfr2.Node<Integer, String> current = tree.getInternalRootForTest();
+         while (current != null && !current.isOverRoot()) {
+             int comparison = key.compareTo(current.key());
+@@ -315,7 +316,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
+         return null;
+     }
+ 
+-    private static void validateTree(AvlTree2mfr2.Map<Integer, String> map) {
++    private static void validateTree(RotationStressTreeSupport.StressMap<Integer, String> map) {
+         ArrayDeque<NodeBounds> pending = new ArrayDeque<>();
+         IdentityHashMap<AvlTree2mfr2.Node<Integer, String>, NodeBounds> visited = new IdentityHashMap<>();
+         AvlTree2mfr2.Node<Integer, String> root = map.getInternalRootForTest();
+diff --git a/src/test/java/org/conetex/runtime/instrument/collection/test/InstrumentedAvlTreeSupport.java b/src/test/java/org/conetex/runtime/instrument/collection/test/InstrumentedAvlTreeSupport.java
+index bd3fe76..bb3fcfe 100755
+--- a/src/test/java/org/conetex/runtime/instrument/collection/test/InstrumentedAvlTreeSupport.java
++++ b/src/test/java/org/conetex/runtime/instrument/collection/test/InstrumentedAvlTreeSupport.java
+@@ -260,7 +260,11 @@ public final class InstrumentedAvlTreeSupport {
+     public static class TestMap<K extends Comparable<K>, V>
+             extends AvlTree2mfr2.Map<K, V> {
+         public TestMap() {
+-            super(new TestRootRoot<>());
++            this(new TestRootRoot<>());
++        }
++
++        protected TestMap(AvlTree2mfr2.RootRoot<K, V> rootroot) {
++            super(rootroot);
+         }
+     }
+ 
