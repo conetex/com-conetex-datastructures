@@ -42,12 +42,12 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
         int prefillKeyCount = Integer.getInteger("avl.stress.prefill", DEFAULT_PREFILL_KEY_COUNT);
         long timeoutSeconds = Long.getLong("avl.stress.timeout.seconds", DEFAULT_TIMEOUT_SECONDS);
 
-        boolean skipRepairState = AvlTree2mfr2.Node.getSkipRepair();
-        AvlTree2mfr2.Node.setSkipRepair(true);
+        boolean skipRepairState = InstrumentedAvlTreeSupport.getSkipRepair();
+        InstrumentedAvlTreeSupport.setSkipRepair(true);
         try {
             runStressTest(insertThreads, unbalanceThreads, rebalanceThreads, operationsInsertPerThread, prefillKeyCount, timeoutSeconds);
         } finally {
-            AvlTree2mfr2.Node.setSkipRepair(skipRepairState);
+            InstrumentedAvlTreeSupport.setSkipRepair(skipRepairState);
         }
     }
 
@@ -87,11 +87,11 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
 
     void runStressTest(int insertThreads, int unbalanceThreads, int rebalanceThreads,
                        int operationsInsertPerThread, int prefillKeyCount, long timeoutSeconds) throws InterruptedException {
-        AvlTree2mfr2.Node.setSkipRepair(true);
+        InstrumentedAvlTreeSupport.setSkipRepair(true);
         try {
             runStressTestImpl(insertThreads, unbalanceThreads, rebalanceThreads, operationsInsertPerThread, prefillKeyCount, timeoutSeconds);
         } finally {
-            AvlTree2mfr2.Node.setSkipRepair(false);
+            InstrumentedAvlTreeSupport.setSkipRepair(false);
         }
     }
 

@@ -96,20 +96,10 @@ public final class AvlTree2mfr2 {
 
         private volatile int downRotationGeneration = Integer.MIN_VALUE;
 
-        // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
-        private static volatile boolean skipRepair = false;
-
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
         private static final int REPAIR_DIRECTION_NONE = 0;
         private static final int REPAIR_FROM_RIGHT = 1;
-
-        // Test mode: counters for rotation tracking
-        private static final AtomicInteger lockedRecheckDescendCount = new AtomicInteger(0);
-
-        public static int getLockedRecheckDescendCount() {
-            return lockedRecheckDescendCount.get();
-        }
 
         private static final boolean REPAIR_TRACE_ENABLED =
                 Boolean.parseBoolean(System.getProperty("avltree.repairTrace", "false"));
@@ -822,7 +812,7 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        private boolean isLockWrite() {
+        public boolean isLockWrite() {
             return this.writeOwnerThread == Thread.currentThread();
         }
 
@@ -918,7 +908,7 @@ public final class AvlTree2mfr2 {
         }
 
         /** Releases one write hold; final release clears ownership and ends structural-marked period if active. */
-        void unlockWrite() {
+        public void unlockWrite() {
             synchronized (this.nodeLock) {
                 if (this.writeOwnerThread != Thread.currentThread()) {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
@@ -1210,16 +1200,8 @@ public final class AvlTree2mfr2 {
             return current.rotateRightLeftLocked(parent, current, right, rightLeft);
         }
 
-        // Test utilities for building unbalanced trees
-        public static void setSkipRepair(boolean skip) {
-            skipRepair = skip;
-        }
 
-        public static boolean getSkipRepair() {
-            return skipRepair;
-        }
 
-        // Test utilities for rotation counting
         /**
          * Repair entry wrapper.
          * May release a write lock currently held on {@code current.parent} before delegating
@@ -1227,21 +1209,17 @@ public final class AvlTree2mfr2 {
          * The delegated implementation manages its own repair-loop locks.
          * Callers must not assume a previously held parent lock is still held after return.
          */
-        private <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
-            if (current.parent instanceof Node<K, V> parent) { // hier nur mal so
+        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
+            rebalanceRepairWithWriteLocksParentUnlock(current);
+            rebalanceRepairWithWriteLocksImpl(current);
+        }
+
+        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
+            if (current.parent instanceof Node<K, V> parent) {
                 if(parent.isLockWrite()){
                     parent.unlockWrite();
                 }
             }
-            if (skipRepair) {
-                if (current.parent instanceof Node<K, V> parent) {
-                    if(parent.isLockWrite()){
-                        parent.unlockWrite();
-                    }
-                }
-                return;
-            }
-            rebalanceRepairWithWriteLocksImpl(current);
         }
 
         /**
@@ -1734,7 +1712,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
                             //System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
                             //        + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
-                            lockedRecheckDescendCount.incrementAndGet();
                             return leftRight;
                         }
 
@@ -1853,7 +1830,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
 //                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
 //                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
-                            lockedRecheckDescendCount.incrementAndGet();
                             return rightLeft;
                         }
 

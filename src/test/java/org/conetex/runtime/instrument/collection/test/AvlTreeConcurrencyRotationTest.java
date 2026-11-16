@@ -70,14 +70,14 @@ public class AvlTreeConcurrencyRotationTest {
     @BeforeEach
     void setUp() {
         // Ensure global state is clean before each test
-        AvlTree2mfr2.Node.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setSkipRepair(false);
         InstrumentedAvlTreeSupport.resetRotationCounters();
     }
 
     @AfterEach
     void tearDown() {
         // Ensure global state is clean after each test
-        AvlTree2mfr2.Node.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setSkipRepair(false);
     }
 
     /**
@@ -812,17 +812,17 @@ public class AvlTreeConcurrencyRotationTest {
         Collections.shuffle(keys, new Random(42)); // Deterministic shuffle for reproducibility
 
         // Insert with skipRepair enabled
-        AvlTree2mfr2.Node.setSkipRepair(true);
+        InstrumentedAvlTreeSupport.setSkipRepair(true);
         try {
             for (int key : keys) {
                 tree.insertIntoTree(key, "value_" + key);
             }
         } finally {
-            AvlTree2mfr2.Node.setSkipRepair(false);
+            InstrumentedAvlTreeSupport.setSkipRepair(false);
         }
 
         // Verify skipRepair flag is disabled
-        assertFalse(AvlTree2mfr2.Node.getSkipRepair(), "skipRepair flag must be FALSE before repair phase");
+        assertFalse(InstrumentedAvlTreeSupport.getSkipRepair(), "skipRepair flag must be FALSE before repair phase");
 
         // Verify tree is built
         int treeSize = 0;

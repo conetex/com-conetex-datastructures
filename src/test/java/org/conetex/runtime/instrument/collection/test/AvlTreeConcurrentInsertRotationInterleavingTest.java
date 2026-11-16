@@ -4,7 +4,6 @@ import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
 import org.conetex.runtime.instrument.collection.AvlTreeValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -38,7 +37,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
     @BeforeEach
     void setUp() {
-        AvlTree2mfr2.Node.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setSkipRepair(false);
         InstrumentedAvlTreeSupport.resetRotationCounters();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
@@ -52,7 +51,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         InstrumentedAvlTreeSupport.clearRepairContinuationSelectedTestHook();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();
-        AvlTree2mfr2.Node.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setSkipRepair(false);
     }
 
     private static final class AbortAfterPublication extends RuntimeException {

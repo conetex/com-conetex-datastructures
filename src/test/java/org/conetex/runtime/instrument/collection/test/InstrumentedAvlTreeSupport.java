@@ -9,6 +9,8 @@ public final class InstrumentedAvlTreeSupport {
     private static final AtomicInteger rotateRightLockedCount = new AtomicInteger();
     private static final AtomicInteger rotateLeftRightLockedCount = new AtomicInteger();
     private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger();
+    // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
+    private static volatile boolean skipRepair = false;
 
     public static void resetRotationCounters() {
         rotateLeftLockedCount.set(0);
@@ -23,6 +25,15 @@ public final class InstrumentedAvlTreeSupport {
     public static int getRotateRightLeftLockedCount() { return rotateRightLeftLockedCount.get(); }
 
     private InstrumentedAvlTreeSupport() { }
+
+    // Test utilities for building unbalanced trees
+    public static void setSkipRepair(boolean skip) {
+        skipRepair = skip;
+    }
+
+    public static boolean getSkipRepair() {
+        return skipRepair;
+    }
 
     @FunctionalInterface
     public interface RotationCompletedTestHook {
@@ -106,9 +117,19 @@ public final class InstrumentedAvlTreeSupport {
     public static class TestNode<K extends Comparable<K>, V>
             extends AvlTree2mfr2.Node<K, V> {
         public TestNode(AvlTree2mfr2.Node<K, V> parent,
-                AvlTree2mfr2.Node<K, V> left, K key, V value,
-                AvlTree2mfr2.Node<K, V> right, int height) {
+                        AvlTree2mfr2.Node<K, V> left, K key, V value,
+                        AvlTree2mfr2.Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
+        }
+
+
+        @Override
+        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
+            if (skipRepair) {
+                super.rebalanceRepairWithWriteLocksParentUnlock(current);
+                return;
+            }
+            super.rebalanceRepairWithWriteLocks(current);
         }
 
         public void setHeightForTest(int height) {
@@ -243,6 +264,16 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
+        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(
+                AvlTree2mfr2.Node<K, V> current) {
+            if (skipRepair) {
+                super.rebalanceRepairWithWriteLocksParentUnlock(current);
+                return;
+            }
+            super.rebalanceRepairWithWriteLocks(current);
+        }
+
+        @Override
         public <A extends Comparable<A>, B> void rebalanceRepairWithWriteLocksImpl(
                 AvlTree2mfr2.Node<A, B> current) {
             long previous = ACTIVE_REPAIR_ID.get();
@@ -290,6 +321,8 @@ public final class InstrumentedAvlTreeSupport {
             return result;
         }
     }
+
+
 
     public static class TestMap<K extends Comparable<K>, V>
             extends AvlTree2mfr2.Map<K, V> {
