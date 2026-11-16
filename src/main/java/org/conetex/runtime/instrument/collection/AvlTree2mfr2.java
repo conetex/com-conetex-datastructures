@@ -85,8 +85,6 @@ public final class AvlTree2mfr2 {
 
     public static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
-        // Debug mode for rotate operations (controlled by AVLTREE_DEBUG env variable)
-        public static volatile boolean DEBUG_ROTATE = Boolean.parseBoolean(System.getenv("AVLTREE_DEBUG"));
 
         public volatile int height = 1;
 
@@ -1951,18 +1949,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
 
 
-        /** Helper method to print tree state during rotations in debug mode */
-        private static <K extends Comparable<K>, V> void debugPrintRotation(String rotationType, Node<K, V> parent, Node<K, V> current, KeyStringProvider<K, V> keyStringProvider) {
-            if (!DEBUG_ROTATE) {
-                return;
-            }
-            Node<K,V> root = parent;
-            while(root.parent instanceof Node<K,V> p && p != p.parent){
-                root = p;
-            }
-            System.out.println("------------------- " + rotationType + " " + current.key);
-            System.out.println( printNodes(root, 9, "", "A", keyStringProvider) );
-        }
 
         /** rotateLeftNEW
          * Left rotation returns the new root r
@@ -2006,7 +1992,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             current.recalculateHeightLocked();
             right.recalculateHeightLocked();
 
-            //debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             return right;
         }
 
@@ -2051,7 +2036,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             current.recalculateHeightLocked();
             left.recalculateHeightLocked();
 
-            //debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             return left;
         }
 
@@ -2108,7 +2092,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             current.recalculateHeightLocked();
             leftRight.recalculateHeightLocked();
 
-            //debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
             return leftRight;
         }
 
@@ -2173,7 +2156,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             right.recalculateHeightLocked();
             rightLeft.recalculateHeightLocked();
 
-            //debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
 
             traceRotation(
                     "RIGHT_LEFT",

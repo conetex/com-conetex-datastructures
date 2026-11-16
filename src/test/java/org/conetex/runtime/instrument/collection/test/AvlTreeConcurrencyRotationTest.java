@@ -1041,7 +1041,7 @@ key	tranche	at
     void smallExample1() throws InterruptedException, NoSuchFieldException, IllegalAccessException {
 
         // Get reference to DEBUG_ROTATE field and save original value
-        Field debugField = AvlTree2mfr2.Node.class.getDeclaredField("DEBUG_ROTATE");
+        Field debugField = InstrumentedAvlTreeSupport.class.getDeclaredField("DEBUG_ROTATE");
         debugField.setAccessible(true);
         boolean originalDebug = debugField.getBoolean(null);
 
@@ -1189,7 +1189,7 @@ key	tranche	at
     void smallExample2() throws InterruptedException, NoSuchFieldException, IllegalAccessException {
 
         // Get reference to DEBUG_ROTATE field and save original value
-        Field debugField = AvlTree2mfr2.Node.class.getDeclaredField("DEBUG_ROTATE");
+        Field debugField = InstrumentedAvlTreeSupport.class.getDeclaredField("DEBUG_ROTATE");
         debugField.setAccessible(true);
         boolean originalDebug = debugField.getBoolean(null);
 
@@ -1296,7 +1296,7 @@ key	tranche	at
     void smallExample2bkp() throws InterruptedException, NoSuchFieldException, IllegalAccessException {
 
         // Get reference to DEBUG_ROTATE field and save original value
-        Field debugField = AvlTree2mfr2.Node.class.getDeclaredField("DEBUG_ROTATE");
+        Field debugField = InstrumentedAvlTreeSupport.class.getDeclaredField("DEBUG_ROTATE");
         debugField.setAccessible(true);
         boolean originalDebug = debugField.getBoolean(null);
 
