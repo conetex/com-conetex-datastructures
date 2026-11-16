@@ -13,9 +13,6 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 
-import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
-import org.conetex.runtime.instrument.collection.AvlTreeVisualizer.KeyStringProvider;
-
 /*
 TODO: remove System.err.println
  */
@@ -2452,42 +2449,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return useOptimisticInsert;
         }
 
-
-
-        // Utility functions for traversal
-        public void preOrder(AbstractNode<K, V> node) {
-            if (node != null) {
-                System.out.print(node.key + " ");
-                preOrder(node.left());
-                preOrder(node.right());
-            }
-        }
-
-        public void inOrder(AbstractNode<K, V> node) {
-            if (node != null) {
-                inOrder(node.left());
-                System.out.print(node.key + " ");
-                inOrder(node.right());
-            }
-        }
-
-
-
-        public void reverseOrder(AbstractNode<K, V> node) {
-            if (node != null) {
-                reverseOrder(node.right());
-                System.out.print(node.key + " ");
-                reverseOrder(node.left());
-            }
-        }
-
-        public void postOrder(AbstractNode<K, V> node) {
-            if (node != null) {
-                postOrder(node.left());
-                postOrder(node.right());
-                System.out.print(node.key + " ");
-            }
-        }
 
 
 

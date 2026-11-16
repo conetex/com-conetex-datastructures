@@ -13,6 +13,44 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AvlTreeTest {
 
+
+    // Utility functions for traversal
+    public static <K extends Comparable<K>, V> void printPreOrder(AvlTree2mfr2.AbstractNode<K, V> node) {
+        if (node != null) {
+            System.out.print(node.key + " ");
+            printPreOrder(node.left());
+            printPreOrder(node.right());
+        }
+    }
+
+    public static <K extends Comparable<K>, V> void printInOrder(AvlTree2mfr2.AbstractNode<K, V> node) {
+        if (node != null) {
+            printInOrder(node.left());
+            System.out.print(node.key + " ");
+            printInOrder(node.right());
+        }
+    }
+
+
+
+    public static <K extends Comparable<K>, V> void printReverseOrder(AvlTree2mfr2.AbstractNode<K, V> node) {
+        if (node != null) {
+            printReverseOrder(node.right());
+            System.out.print(node.key + " ");
+            printReverseOrder(node.left());
+        }
+    }
+
+    public static <K extends Comparable<K>, V> void printPostOrder(AvlTree2mfr2.AbstractNode<K, V> node) {
+        if (node != null) {
+            printPostOrder(node.left());
+            printPostOrder(node.right());
+            System.out.print(node.key + " ");
+        }
+    }
+
+
+
     // Hilfsmethode: liest das private Feld 'root' via Reflection
     private Object getRootObject(AvlTree2mfr2.Set<?> tree) throws Exception {
         Field rootField = AvlTree2mfr2.Set.class.getDeclaredField("root");
@@ -48,11 +86,10 @@ class AvlTreeTest {
     // Hilfsmethode: ruft die package-private Traversal-Methoden via Reflection auf (um deren Code zu decken)
     private <X extends Comparable<X>> void invokeTraversals(AvlTree2mfr2.Set<X> tree) throws Exception {
         // Aufruf (gibt Ausgaben auf stdout, wir rufen nur auf, um die Codezeilen zu decken)
-        tree.preOrder(tree.getRoot());
+        printPreOrder(tree.getRoot());
         System.out.println(" - preOrder");
 
-        tree.inOrder(tree.getRoot());
-        System.out.println(" - inOrder");
+        printInOrder(tree.getRoot());        System.out.println(" - inOrder");
 
         Iterator<X> i = tree.iterator();
         while(i.hasNext()){
@@ -64,7 +101,7 @@ class AvlTreeTest {
         }
         System.out.println(" - inOrderIterator B");
 
-        tree.reverseOrder(tree.getRoot());
+        printReverseOrder(tree.getRoot());
         System.out.println(" - reverseOrder");
 
         for (Iterator<X> ir = tree.reverseIterator(); ir.hasNext(); ) {
@@ -77,7 +114,7 @@ class AvlTreeTest {
         System.out.println(" - reverseOrderIterator B");
 
 
-        tree.postOrder(tree.getRoot());
+        printPostOrder(tree.getRoot());
         System.out.println(" - postOrder");
     }
 
@@ -443,15 +480,15 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
-        tree.preOrder(tree.getRoot());
+        printPreOrder(tree.getRoot());
         System.out.println();
 
         System.out.println("Inorder traversal of constructed AVL tree is : ");
-        tree.inOrder(tree.getRoot());
+        printInOrder(tree.getRoot());
         System.out.println();
 
         System.out.println("Postorder traversal of constructed AVL tree is : ");
-        tree.postOrder(tree.getRoot());
+        printPostOrder(tree.getRoot());
         System.out.println();
 
         tree.deleteFromTree(19);
@@ -468,15 +505,15 @@ class AvlTreeTest {
         AvlTreeValidator.validateTree(tree);
 
         System.out.println("Preorder traversal of constructed AVL tree is : ");
-        tree.preOrder(tree.getRoot());
+        printPreOrder(tree.getRoot());
         System.out.println();
 
         System.out.println("Inorder traversal of constructed AVL tree is : ");
-        tree.inOrder(tree.getRoot());
+        printInOrder(tree.getRoot());
         System.out.println();
 
         System.out.println("Postorder traversal of constructed AVL tree is : ");
-        tree.postOrder(tree.getRoot());
+        printPostOrder(tree.getRoot());
         System.out.println();
 
     }
