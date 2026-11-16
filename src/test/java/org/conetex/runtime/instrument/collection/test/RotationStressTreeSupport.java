@@ -1,0 +1,312 @@
+package org.conetex.runtime.instrument.collection.test;
+
+import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+
+/** Test-only AVL family for deliberate rotation stress. */
+public final class RotationStressTreeSupport {
+    private RotationStressTreeSupport() { }
+
+    public static final class StressNode<K extends Comparable<K>, V>
+            extends InstrumentedAvlTreeSupport.TestNode<K, V> {
+        private enum LocalRebalanceStatus { ROTATED, BALANCED, BALANCED_HEIGHT_NOT_CHANGED }
+
+        public StressNode(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> left,
+                K key, V value, AvlTree2mfr2.Node<K, V> right, int height) {
+            super(parent, left, key, value, right, height);
+        }
+
+        @Override
+        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+            return new StressNode<>(this, null, key, value, null, 1);
+        }
+
+        public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current, boolean goLeft, boolean doubleRotate) {
+
+            int guard = 0;
+            int currentIsLeft = 0;
+            while (current != null && !current.isOverRoot()) {
+                if (guard > 100_000) {
+                    System.err.println("AVL repair did not converge for key " + current.key);
+                }
+                if (++guard > 1_000_000) {
+                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
+                }
+                AvlTree2mfr2.Node<K, V> nextToBalance;
+                int retryCount = 0;
+                loopRetryBalanceCurrent:
+                while (true) {
+
+                    AvlTree2mfr2.Node<K, V> parent = (AvlTree2mfr2.Node<K, V>) current.parent;
+
+                    if(! subclassIsWriteLocked(parent)){
+                        subclassLockWrite(parent);
+                    }
+                    try {
+                        if (current.parent != parent || !subclassIsDirectChild(parent, current)) {
+                            continue loopRetryBalanceCurrent;
+                        }
+                        subclassLockWrite(current);
+
+                        try {
+
+                            unbalanceAtLocked(parent, current, currentIsLeft, goLeft, doubleRotate);
+                            nextToBalance = null;
+                            break loopRetryBalanceCurrent;
+
+                        }
+                        finally {
+                            subclassUnlockWrite(current);
+                        }
+                    }
+                    finally {
+                        subclassUnlockWrite(parent);
+                    }
+                }
+
+                current = nextToBalance;
+
+            }
+        }
+
+        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, boolean goLeft, boolean doubleRotate) {
+
+            AvlTree2mfr2.Node<K, V> left = current.left;
+            AvlTree2mfr2.Node<K, V> right = current.right;
+            boolean leftLocked = false;
+            boolean rightLocked = false;
+
+            if (left == null && right == null) {
+                subclassRecalculateHeight(current);
+                return;
+            }
+
+            if (left != null) {
+                subclassLockWrite(left);
+                leftLocked = true;
+            }
+            if (right != null) {
+                subclassLockWrite(right);
+                rightLocked = true;
+            }
+
+            // After acquiring locks, check if current's references changed
+            if (current.left != left || current.right != right) {
+                // Path changed - unlock what we locked and retry
+                if (rightLocked) {
+                    subclassUnlockWrite(right);
+                }
+                if (leftLocked) {
+                    subclassUnlockWrite(left);
+                }
+                System.err.println("this can not be, because current is locked");
+            }
+
+            try {
+
+                unbalanceAtLocked(parent, current, leftRightWasRepaired, left, right, goLeft, doubleRotate);
+
+            }
+            finally {
+                if (rightLocked) {
+                    subclassUnlockWrite(right);
+                }
+                if (leftLocked) {
+                    subclassUnlockWrite(left);
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> right, boolean goleft, boolean doubleRotate) {
+            subclassRecalculateHeight(current);
+                if (goleft) {
+                    if(left != null){
+                        LocalRebalanceStatus re = unbalanceLeftHeavyLocked(parent, current, left, doubleRotate);
+                    }
+                    else if(right != null){
+                        LocalRebalanceStatus re = unbalanceRightHeavyLocked(parent, current, right, doubleRotate);
+                    }
+                }
+                else {
+                    if(right != null){
+                        LocalRebalanceStatus re = unbalanceRightHeavyLocked(parent, current, right, doubleRotate);
+                    }
+                    else if(left != null){
+                        LocalRebalanceStatus re = unbalanceLeftHeavyLocked(parent, current, left, doubleRotate);
+                    }
+                }
+
+        }
+
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceLeftHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, boolean doubleRotate) {
+
+            AvlTree2mfr2.Node<K, V> leftLeft = left.left;
+            AvlTree2mfr2.Node<K, V> leftRight = left.right;
+            boolean leftLeftLocked = false;
+            boolean leftRightLocked = false;
+            if (leftLeft != null) {
+                subclassLockWrite(leftLeft);
+                leftLeftLocked = true;
+            }
+            if (leftRight != null) {
+                subclassLockWrite(leftRight);
+                leftRightLocked = true;
+            }
+
+            // Check if left's children changed during locking
+            if (left.left != leftLeft || left.right != leftRight) {
+                // Unlock and retry
+                if (leftRightLocked) {
+                    subclassUnlockWrite(leftRight);
+                }
+                if (leftLeftLocked) {
+                    subclassUnlockWrite(leftLeft);
+                }
+                System.err.println("this can not be, because left is locked");
+            }
+
+            try {
+
+                if (doubleRotate && leftRight != null) {
+
+                    AvlTree2mfr2.Node<K, V> innerLeft = leftRight.left;
+                    AvlTree2mfr2.Node<K, V> innerRight = leftRight.right;
+                    boolean innerLeftLocked = false;
+                    boolean innerRightLocked = false;
+                    if (innerLeft != null) {
+                        subclassLockWrite(innerLeft);
+                        innerLeftLocked = true;
+                    }
+                    if (innerRight != null) {
+                        subclassLockWrite(innerRight);
+                        innerRightLocked = true;
+                    }
+
+                    // Check if leftRight's children changed during locking
+                    if (leftRight.left != innerLeft || leftRight.right != innerRight) {
+                        // Unlock and retry
+                        if (innerRightLocked) {
+                            subclassUnlockWrite(innerRight);
+                        }
+                        if (innerLeftLocked) {
+                            subclassUnlockWrite(innerLeft);
+                        }
+                        System.err.println("this can not be, because leftRight is locked");
+                    }
+
+                    try {
+                        subclassRotateLeftRight(parent, current, left, leftRight);
+                        return LocalRebalanceStatus.ROTATED;
+                    } finally {
+                        if (innerRightLocked) {
+                            subclassUnlockWrite(innerRight);
+                        }
+                        if (innerLeftLocked) {
+                            subclassUnlockWrite(innerLeft);
+                        }
+                    }
+                }
+                subclassRotateRight(parent, current, left);
+                return LocalRebalanceStatus.ROTATED;
+            } finally {
+                if (leftRightLocked) {
+                    subclassUnlockWrite(leftRight);
+                }
+                if (leftLeftLocked) {
+                    subclassUnlockWrite(leftLeft);
+                }
+            }
+
+        }
+
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceRightHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, boolean doubleRotate) {
+            AvlTree2mfr2.Node<K, V> rightLeft = right.left;
+            AvlTree2mfr2.Node<K, V> rightRight = right.right;
+            boolean rightLeftLocked = false;
+            boolean rightRightLocked = false;
+            if (rightLeft != null) {
+                subclassLockWrite(rightLeft);
+                rightLeftLocked = true;
+            }
+            if (rightRight != null) {
+                subclassLockWrite(rightRight);
+                rightRightLocked = true;
+            }
+
+            // Check if right's children changed during locking
+            if (right.left != rightLeft || right.right != rightRight) {
+                // Unlock and retry
+                if (rightRightLocked) {
+                    subclassUnlockWrite(rightRight);
+                }
+                if (rightLeftLocked) {
+                    subclassUnlockWrite(rightLeft);
+                }
+                System.err.println("this can not be, because right is locked");
+            }
+
+            try {
+
+                if (doubleRotate && rightLeft != null) {
+                    AvlTree2mfr2.Node<K, V> innerLeft = rightLeft.left;
+                    AvlTree2mfr2.Node<K, V> innerRight = rightLeft.right;
+                    boolean innerLeftLocked = false;
+                    boolean innerRightLocked = false;
+                    if (innerLeft != null) {
+                        subclassLockWrite(innerLeft);
+                        innerLeftLocked = true;
+                    }
+                    if (innerRight != null) {
+                        subclassLockWrite(innerRight);
+                        innerRightLocked = true;
+                    }
+
+                    // Check if rightLeft's children changed during locking
+                    if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
+                        // Unlock and retry
+                        if (innerRightLocked) {
+                            subclassUnlockWrite(innerRight);
+                        }
+                        if (innerLeftLocked) {
+                            subclassUnlockWrite(innerLeft);
+                        }
+                        System.err.println("this can not be, because rightLeft is locked");
+                    }
+
+                    try {
+                        subclassRotateRightLeft(parent, current, right, rightLeft);
+                        return LocalRebalanceStatus.ROTATED;
+                    } finally {
+                        if (innerRightLocked) {
+                            subclassUnlockWrite(innerRight);
+                        }
+                        if (innerLeftLocked) {
+                            subclassUnlockWrite(innerLeft);
+                        }
+                    }
+                }
+                subclassRotateLeft(parent, current, right);
+                return LocalRebalanceStatus.ROTATED;
+            } finally {
+                if (rightRightLocked) {
+                    subclassUnlockWrite(rightRight);
+                }
+                if (rightLeftLocked) {
+                    subclassUnlockWrite(rightLeft);
+                }
+            }
+        }
+    }
+
+    public static final class StressRootRoot<K extends Comparable<K>, V>
+            extends InstrumentedAvlTreeSupport.TestRootRoot<K, V> {
+        @Override
+        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+            return new StressNode<>(this, null, key, value, null, 1);
+        }
+    }
+
+    public static final class StressMap<K extends Comparable<K>, V>
+            extends InstrumentedAvlTreeSupport.TestMap<K, V> {
+        public StressMap() { super(new StressRootRoot<>()); }
+    }
+}

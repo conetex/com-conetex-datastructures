@@ -260,7 +260,10 @@ public final class InstrumentedAvlTreeSupport {
     public static class TestMap<K extends Comparable<K>, V>
             extends AvlTree2mfr2.Map<K, V> {
         public TestMap() {
-            super(new TestRootRoot<>());
+            this(new TestRootRoot<>());
+        }
+        protected TestMap(AvlTree2mfr2.RootRoot<K, V> rootroot) {
+            super(rootroot);
         }
     }
 

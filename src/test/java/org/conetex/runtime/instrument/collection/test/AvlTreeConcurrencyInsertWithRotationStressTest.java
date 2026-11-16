@@ -106,7 +106,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
                 throw new IllegalArgumentException("At least one worker thread is required");
             }
 
-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+            RotationStressTreeSupport.StressMap<Integer, String> map = new RotationStressTreeSupport.StressMap<>();
             List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerUnbalanceThread = new ArrayList<>();
             for (int i = 0; i < unbalanceThreads; i++) {
                 nodeListsPerUnbalanceThread.add(Collections.synchronizedList(new ArrayList<>()));
@@ -201,8 +201,8 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
                                     node = nodeList.get(cursor++);
                                 }
                             }
-                            if (node != null && node.parent instanceof AvlTree2mfr2.Node<?, ?>) {
-                                node.unbalanceRepairWithWriteLocks(node,
+                            if (node != null && node.parent instanceof AvlTree2mfr2.Node<?, ?> || node.parent instanceof RotationStressTreeSupport.StressNode<?, ?>) {
+                                ((RotationStressTreeSupport.StressNode<Integer, String>) node).unbalanceRepairWithWriteLocks(node,
                                         random.nextBoolean(), random.nextBoolean());
                             } else {
                                 Thread.yield();
@@ -284,7 +284,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
         }
 
     private static void addNodeToNodeLists(
-            AvlTree2mfr2.Map<Integer, String> map,
+            RotationStressTreeSupport.StressMap<Integer, String> map,
             Integer key,
             List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerThread,
             Set<AvlTree2mfr2.Node<Integer, String>> distributedNodes,
@@ -300,7 +300,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
     }
 
     private static AvlTree2mfr2.Node<Integer, String> findNodeByKeyInTree(
-            AvlTree2mfr2.Map<Integer, String> tree, Integer key) {
+            RotationStressTreeSupport.StressMap<Integer, String> tree, Integer key) {
         AvlTree2mfr2.Node<Integer, String> current = tree.getInternalRootForTest();
         while (current != null && !current.isOverRoot()) {
             int comparison = key.compareTo(current.key());
@@ -315,7 +315,7 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
         return null;
     }
 
-    private static void validateTree(AvlTree2mfr2.Map<Integer, String> map) {
+    private static void validateTree(RotationStressTreeSupport.StressMap<Integer, String> map) {
         ArrayDeque<NodeBounds> pending = new ArrayDeque<>();
         IdentityHashMap<AvlTree2mfr2.Node<Integer, String>, NodeBounds> visited = new IdentityHashMap<>();
         AvlTree2mfr2.Node<Integer, String> root = map.getInternalRootForTest();
