@@ -42,14 +42,14 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         AvlTree2mfr2.Node.resetRotationCounters();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
-        AvlTree2mfr2.Node.clearRepairContinuationSelectedTestHook();
+        InstrumentedAvlTreeSupport.clearRepairContinuationSelectedTestHook();
         InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();
     }
 
     @AfterEach
     void tearDown() {
         InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
-        AvlTree2mfr2.Node.clearRepairContinuationSelectedTestHook();
+        InstrumentedAvlTreeSupport.clearRepairContinuationSelectedTestHook();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();
         AvlTree2mfr2.Node.setSkipRepair(false);
@@ -3649,7 +3649,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     }
                 });
 
-        AvlTree2mfr2.Node.setRepairContinuationSelectedTestHook(
+        InstrumentedAvlTreeSupport.setRepairContinuationSelectedTestHook(
                 (previousCurrent, nextCurrent, incomingDirection) -> {
                     if (Thread.currentThread() == repairCThread.get()
                             && nextCurrent == outerParent) {
@@ -4075,7 +4075,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     }
                 });
 
-        AvlTree2mfr2.Node.setRepairContinuationSelectedTestHook(
+        InstrumentedAvlTreeSupport.setRepairContinuationSelectedTestHook(
                 (previousCurrent, nextCurrent, incomingDirection) -> {
                     if (Thread.currentThread() == repairBThread.get()
                             && nextCurrent == outerParent) {

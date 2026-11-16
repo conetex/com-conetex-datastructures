@@ -45,13 +45,6 @@ repair on next level muss warte auf insert.
 public final class AvlTree2mfr2 {
 
 
-    @FunctionalInterface
-    public interface RepairContinuationSelectedTestHook {
-        void afterContinuationSelected(
-                Node<?, ?> previousCurrent,
-                Node<?, ?> nextCurrent,
-                int nextIncomingRepairDirection);
-    }
 
 
 
@@ -105,8 +98,6 @@ public final class AvlTree2mfr2 {
 
         // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
         private static volatile boolean skipRepair = false;
-        private static volatile RepairContinuationSelectedTestHook
-                repairContinuationSelectedTestHook;
 
         // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
         private static final int REPAIR_FROM_LEFT = -1;
@@ -633,32 +624,6 @@ public final class AvlTree2mfr2 {
             else this.right = inserted;
             trace(RepairTracePhase.CHILD_PUBLISHED,
                     inserted, nodeParent(inserted), null, REPAIR_DIRECTION_NONE);
-        }
-
-        public static void setRepairContinuationSelectedTestHook(
-                RepairContinuationSelectedTestHook hook
-        ) {
-            repairContinuationSelectedTestHook = hook;
-        }
-
-        public static void clearRepairContinuationSelectedTestHook() {
-            repairContinuationSelectedTestHook = null;
-        }
-
-        private static void notifyRepairContinuationSelectedForTest(
-                Node<?, ?> previousCurrent,
-                Node<?, ?> nextCurrent,
-                int nextIncomingRepairDirection
-        ) {
-            RepairContinuationSelectedTestHook hook =
-                    repairContinuationSelectedTestHook;
-
-            if (hook != null) {
-                hook.afterContinuationSelected(
-                        previousCurrent,
-                        nextCurrent,
-                        nextIncomingRepairDirection);
-            }
         }
 
         public int height() {
@@ -1324,21 +1289,8 @@ public final class AvlTree2mfr2 {
                     Node<K, V> nextToBalance = step.nextToBalance();
                     Node<K, V> previousParentAfterLocalRebalance = step.previousParent();
                     boolean descending = step.descending();
-                    if (descending) {
-                        incomingRepairDirection = REPAIR_DIRECTION_NONE;
-                    } else if (nextToBalance != null) {
-                        if (current == nextToBalance.left) {
-                            incomingRepairDirection = REPAIR_FROM_LEFT;
-                        } else if (current == nextToBalance.right) {
-                            incomingRepairDirection = REPAIR_FROM_RIGHT;
-                        } else if (nextToBalance == current) {
-                            incomingRepairDirection = REPAIR_DIRECTION_NONE;
-                        }
-                    }
-                    notifyRepairContinuationSelectedForTest(
-                            current,
-                            nextToBalance,
-                            incomingRepairDirection);
+                    incomingRepairDirection = selectRepairContinuationDirection(
+                            current, nextToBalance, descending, incomingRepairDirection);
                     trace(RepairTracePhase.CONTINUATION_SELECTED,
                             current, previousParentAfterLocalRebalance, nextToBalance, incomingRepairDirection);
                     current = nextToBalance;
@@ -1351,6 +1303,27 @@ public final class AvlTree2mfr2 {
                     activeRepairId.set(previousRepairId);
                 }
             }
+        }
+
+        /** Selects the incoming direction for the next repair cursor.
+         * Uses live child relations after local iteration locks have been released.
+         * Preserves the incoming direction for null or unexpected relations.
+         */
+        protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
+                Node<A, B> current, Node<A, B> nextToBalance,
+                boolean descending, int incomingRepairDirection) {
+            if (descending) {
+                incomingRepairDirection = REPAIR_DIRECTION_NONE;
+            } else if (nextToBalance != null) {
+                if (current == nextToBalance.left) {
+                    incomingRepairDirection = REPAIR_FROM_LEFT;
+                } else if (current == nextToBalance.right) {
+                    incomingRepairDirection = REPAIR_FROM_RIGHT;
+                } else if (nextToBalance == current) {
+                    incomingRepairDirection = REPAIR_DIRECTION_NONE;
+                }
+            }
+            return incomingRepairDirection;
         }
 
         protected record LocalRepairResult<A extends Comparable<A>, B>(
