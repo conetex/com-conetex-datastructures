@@ -1,16 +1,7 @@
 package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicLongArray;
-import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 
 /*
@@ -709,7 +700,6 @@ public final class AvlTree2mfr2 {
                 }
                 LocalRepairResult<K, V> step = repairLocalIteration(current, incomingRepairDirection);
                 Node<K, V> nextToBalance = step.nextToBalance();
-                Node<K, V> previousParentAfterLocalRebalance = step.previousParent();
                 boolean descending = step.descending();
                 incomingRepairDirection = selectRepairContinuationDirection(
                         current, nextToBalance, descending, incomingRepairDirection);
@@ -741,8 +731,6 @@ public final class AvlTree2mfr2 {
         protected record LocalRepairResult<A extends Comparable<A>, B>(
                 Node<A, B> nextToBalance, Node<A, B> previousParent,
                 boolean localRebalanceExecuted, boolean descending) { }
-        private record LocalRebalanceOutcome<A extends Comparable<A>, B>(
-                Node<A, B> descendTo, boolean rotated) { }
 
         /** Executes one repair iteration including relation retries.
          * Returns after iteration locks and monitors have been released.
@@ -795,10 +783,10 @@ public final class AvlTree2mfr2 {
                             parent.lockedMarkStructureOn();
                             current.lockedMarkStructureOn();
                             previousParentAfterLocalRebalance = parent;
-                            LocalRebalanceOutcome<A, B> rebalanceOutcome =
+                            Node<A, B> rebalanceOutcome =
                                     lockChildrenAndRebalance(
                                             parent, current, incomingRepairDirection, "i");
-                            Node<A, B> descendTo = rebalanceOutcome.descendTo();
+                            Node<A, B> descendTo = rebalanceOutcome;//.descendTo();
 
                             localRebalanceWasExecuted = true;
                             current.lockedMarkStructureOff();
@@ -852,7 +840,7 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> LocalRebalanceOutcome<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
+        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
 
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
@@ -861,7 +849,7 @@ public final class AvlTree2mfr2 {
 
                 if (left == null && right == null) {
                     current.recalculateHeightLocked();
-                    return new LocalRebalanceOutcome<>(null, false);
+                    return null;
                 }
 
                 if (left != null) {
@@ -910,7 +898,7 @@ public final class AvlTree2mfr2 {
          * {@code parent}/{@code current}/{@code left}/{@code right} locks.
          * Descendant locks required by heavy rebalance helpers are handled in those helpers.
          */
-        private static <K extends Comparable<K>, V> LocalRebalanceOutcome<K, V> rebalanceWithLockedChildren(
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
                 Node<K, V> parent, Node<K, V> current, int incomingRepairDirection,
                 Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
@@ -935,7 +923,7 @@ public final class AvlTree2mfr2 {
                 ) {
                     // heavy child is itself invalid: rotating through it is undefined.
                     // repair it first, do not rotate here.
-                    return new LocalRebalanceOutcome<>(left, false);
+                    return left;
                 }
                 // not needed. helps it for performance?
                 /*if (lr > ll) {
@@ -951,7 +939,7 @@ public final class AvlTree2mfr2 {
                 int lhBefore = left.height;
                 Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
                 if (descendTo != null) {
-                    return new LocalRebalanceOutcome<>(descendTo, false);
+                    return descendTo;
                 }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
@@ -974,7 +962,7 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
-                return new LocalRebalanceOutcome<>(null, true);
+                return null;
             }
             else if (//incomingRepairDirection >= REPAIR_DIRECTION_NONE &&
                     right != null && heightOf(right) > 1 && balance < -1) {
@@ -985,7 +973,7 @@ public final class AvlTree2mfr2 {
                 ) {
                     // heavy child is itself invalid: rotating through it is undefined.
                     // repair it first, do not rotate here.
-                    return new LocalRebalanceOutcome<>(right, false);
+                    return right;
                 }
                 // not needed. helps it for performance?
                 /*if (rl > rr) {
@@ -1001,7 +989,7 @@ public final class AvlTree2mfr2 {
                 int rhBefore = right.height;
                 Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
                 if (descendTo != null) {
-                    return new LocalRebalanceOutcome<>(descendTo, false);
+                    return descendTo;
                 }
                 int after = Math.abs(heightOf(current.left) - heightOf(current.right));
                 if (after > before) {
@@ -1024,9 +1012,9 @@ public final class AvlTree2mfr2 {
                         System.err.println("Hey did we not rotate? this can not be");
                     }
                 }
-                return new LocalRebalanceOutcome<>(null, true);
+                return null;
             }
-            return new LocalRebalanceOutcome<>(null, false);
+            return null;
         }
 
 
