@@ -38,14 +38,20 @@ public final class RotationStressTreeSupport {
 
                     AvlTree2mfr2.Node<K, V> parent = (AvlTree2mfr2.Node<K, V>) current.parent;
 
-                    if(! subclassIsWriteLocked(parent)){
-                        subclassLockWrite(parent);
+                    if(! parent.isLockWrite() //! subclassIsWriteLocked(parent)
+                    ){
+                        //subclassLockWrite(parent);
+                        parent.lockWrite();
                     }
                     try {
-                        if (current.parent != parent || !subclassIsDirectChild(parent, current)) {
+                        if (current.parent != parent ||
+                                !isDirectChild(parent, current)
+                                //!subclassIsDirectChild(parent, current)
+                        ) {
                             continue loopRetryBalanceCurrent;
                         }
-                        subclassLockWrite(current);
+                        //subclassLockWrite(current);
+                        current.lockWrite();
 
                         try {
 
@@ -55,11 +61,13 @@ public final class RotationStressTreeSupport {
 
                         }
                         finally {
-                            subclassUnlockWrite(current);
+                            //subclassUnlockWrite(current);
+                            current.unlockWrite();
                         }
                     }
                     finally {
-                        subclassUnlockWrite(parent);
+                        //subclassUnlockWrite(parent);
+                        parent.unlockWrite();
                     }
                 }
 
@@ -76,16 +84,19 @@ public final class RotationStressTreeSupport {
             boolean rightLocked = false;
 
             if (left == null && right == null) {
-                subclassRecalculateHeight(current);
+                //subclassRecalculateHeight(current);
+                current.recalculateHeightLocked();
                 return;
             }
 
             if (left != null) {
-                subclassLockWrite(left);
+                //subclassLockWrite(left);
+                left.lockWrite();
                 leftLocked = true;
             }
             if (right != null) {
-                subclassLockWrite(right);
+                //subclassLockWrite(right);
+                right.lockWrite();
                 rightLocked = true;
             }
 
@@ -93,10 +104,12 @@ public final class RotationStressTreeSupport {
             if (current.left != left || current.right != right) {
                 // Path changed - unlock what we locked and retry
                 if (rightLocked) {
-                    subclassUnlockWrite(right);
+                    //subclassUnlockWrite(right);
+                    right.unlockWrite();
                 }
                 if (leftLocked) {
-                    subclassUnlockWrite(left);
+                    //subclassUnlockWrite(left);
+                    left.unlockWrite();
                 }
                 System.err.println("this can not be, because current is locked");
             }
@@ -108,16 +121,19 @@ public final class RotationStressTreeSupport {
             }
             finally {
                 if (rightLocked) {
-                    subclassUnlockWrite(right);
+                    //subclassUnlockWrite(right);
+                    right.unlockWrite();
                 }
                 if (leftLocked) {
-                    subclassUnlockWrite(left);
+                    //subclassUnlockWrite(left);
+                    left.unlockWrite();
                 }
             }
         }
 
         private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> right, boolean goleft, boolean doubleRotate) {
-            subclassRecalculateHeight(current);
+            //subclassRecalculateHeight(current);
+            current.recalculateHeightLocked();
                 if (goleft) {
                     if(left != null){
                         LocalRebalanceStatus re = unbalanceLeftHeavyLocked(parent, current, left, doubleRotate);
@@ -144,11 +160,13 @@ public final class RotationStressTreeSupport {
             boolean leftLeftLocked = false;
             boolean leftRightLocked = false;
             if (leftLeft != null) {
-                subclassLockWrite(leftLeft);
+                //subclassLockWrite(leftLeft);
+                leftLeft.lockWrite();
                 leftLeftLocked = true;
             }
             if (leftRight != null) {
-                subclassLockWrite(leftRight);
+                //subclassLockWrite(leftRight);
+                leftRight.lockWrite();
                 leftRightLocked = true;
             }
 
@@ -156,10 +174,12 @@ public final class RotationStressTreeSupport {
             if (left.left != leftLeft || left.right != leftRight) {
                 // Unlock and retry
                 if (leftRightLocked) {
-                    subclassUnlockWrite(leftRight);
+                    //subclassUnlockWrite(leftRight);
+                    leftRight.unlockWrite();
                 }
                 if (leftLeftLocked) {
-                    subclassUnlockWrite(leftLeft);
+                    //subclassUnlockWrite(leftLeft);
+                    leftLeft.unlockWrite();
                 }
                 System.err.println("this can not be, because left is locked");
             }
@@ -173,11 +193,13 @@ public final class RotationStressTreeSupport {
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
-                        subclassLockWrite(innerLeft);
+                        //subclassLockWrite(innerLeft);
+                        innerLeft.lockWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
-                        subclassLockWrite(innerRight);
+                        //subclassLockWrite(innerRight);
+                        innerRight.lockWrite();
                         innerRightLocked = true;
                     }
 
@@ -185,34 +207,42 @@ public final class RotationStressTreeSupport {
                     if (leftRight.left != innerLeft || leftRight.right != innerRight) {
                         // Unlock and retry
                         if (innerRightLocked) {
-                            subclassUnlockWrite(innerRight);
+                            //subclassUnlockWrite(innerRight);
+                            innerRight.unlockWrite();
                         }
                         if (innerLeftLocked) {
-                            subclassUnlockWrite(innerLeft);
+                            //subclassUnlockWrite(innerLeft);
+                            innerLeft.unlockWrite();
                         }
                         System.err.println("this can not be, because leftRight is locked");
                     }
 
                     try {
-                        subclassRotateLeftRight(parent, current, left, leftRight);
+                        //subclassRotateLeftRight(parent, current, left, leftRight);
+                        current.rotateLeftRightLocked(parent, current, left, leftRight);
                         return LocalRebalanceStatus.ROTATED;
                     } finally {
                         if (innerRightLocked) {
-                            subclassUnlockWrite(innerRight);
+                            //subclassUnlockWrite(innerRight);
+                            innerRight.unlockWrite();
                         }
                         if (innerLeftLocked) {
-                            subclassUnlockWrite(innerLeft);
+                            //subclassUnlockWrite(innerLeft);
+                            innerLeft.unlockWrite();
                         }
                     }
                 }
-                subclassRotateRight(parent, current, left);
+                //subclassRotateRight(parent, current, left);
+                current.rotateRightLocked(parent, current, left);
                 return LocalRebalanceStatus.ROTATED;
             } finally {
                 if (leftRightLocked) {
-                    subclassUnlockWrite(leftRight);
+                    //subclassUnlockWrite(leftRight);
+                    leftRight.unlockWrite();
                 }
                 if (leftLeftLocked) {
-                    subclassUnlockWrite(leftLeft);
+                    //subclassUnlockWrite(leftLeft);
+                    leftLeft.unlockWrite();
                 }
             }
 
@@ -224,11 +254,13 @@ public final class RotationStressTreeSupport {
             boolean rightLeftLocked = false;
             boolean rightRightLocked = false;
             if (rightLeft != null) {
-                subclassLockWrite(rightLeft);
+                //subclassLockWrite(rightLeft);
+                rightLeft.lockWrite();
                 rightLeftLocked = true;
             }
             if (rightRight != null) {
-                subclassLockWrite(rightRight);
+                //subclassLockWrite(rightRight);
+                rightRight.lockWrite();
                 rightRightLocked = true;
             }
 
@@ -236,10 +268,12 @@ public final class RotationStressTreeSupport {
             if (right.left != rightLeft || right.right != rightRight) {
                 // Unlock and retry
                 if (rightRightLocked) {
-                    subclassUnlockWrite(rightRight);
+                    //subclassUnlockWrite(rightRight);
+                    rightRight.unlockWrite();
                 }
                 if (rightLeftLocked) {
-                    subclassUnlockWrite(rightLeft);
+                    //subclassUnlockWrite(rightLeft);
+                    rightLeft.unlockWrite();
                 }
                 System.err.println("this can not be, because right is locked");
             }
@@ -252,11 +286,13 @@ public final class RotationStressTreeSupport {
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
-                        subclassLockWrite(innerLeft);
+                        //subclassLockWrite(innerLeft);
+                        innerLeft.lockWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
-                        subclassLockWrite(innerRight);
+                        //subclassLockWrite(innerRight);
+                        innerRight.lockWrite();
                         innerRightLocked = true;
                     }
 
@@ -264,34 +300,42 @@ public final class RotationStressTreeSupport {
                     if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
                         // Unlock and retry
                         if (innerRightLocked) {
-                            subclassUnlockWrite(innerRight);
+                            //subclassUnlockWrite(innerRight);
+                            innerRight.unlockWrite();
                         }
                         if (innerLeftLocked) {
-                            subclassUnlockWrite(innerLeft);
+                            //subclassUnlockWrite(innerLeft);
+                            innerLeft.unlockWrite();
                         }
                         System.err.println("this can not be, because rightLeft is locked");
                     }
 
                     try {
-                        subclassRotateRightLeft(parent, current, right, rightLeft);
+                        //subclassRotateRightLeft(parent, current, right, rightLeft);
+                        current.rotateRightLeftLocked(parent, current, right, rightLeft);
                         return LocalRebalanceStatus.ROTATED;
                     } finally {
                         if (innerRightLocked) {
-                            subclassUnlockWrite(innerRight);
+                            //subclassUnlockWrite(innerRight);
+                            innerRight.unlockWrite();
                         }
                         if (innerLeftLocked) {
-                            subclassUnlockWrite(innerLeft);
+                            //subclassUnlockWrite(innerLeft);
+                            innerLeft.unlockWrite();
                         }
                     }
                 }
-                subclassRotateLeft(parent, current, right);
+                //subclassRotateLeft(parent, current, right);
+                current.rotateLeftLocked(parent, current, right);
                 return LocalRebalanceStatus.ROTATED;
             } finally {
                 if (rightRightLocked) {
-                    subclassUnlockWrite(rightRight);
+                    //subclassUnlockWrite(rightRight);
+                    rightRight.unlockWrite();
                 }
                 if (rightLeftLocked) {
-                    subclassUnlockWrite(rightLeft);
+                    //subclassUnlockWrite(rightLeft);
+                    rightLeft.unlockWrite();
                 }
             }
         }

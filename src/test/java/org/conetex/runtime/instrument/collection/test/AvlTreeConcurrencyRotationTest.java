@@ -428,12 +428,58 @@ public class AvlTreeConcurrencyRotationTest {
         return countBalanceErrors(tree, false);
     }
 
+    /**
+     * Validates tree structure and counts balance errors (instead of printing them).
+     * Used for test verification after repair operations.
+     *
+     * @param min minimum allowed key (or null)
+     * @param max maximum allowed key (or null)
+     * @param skipBalance if true, skip balance validation
+     * @param errorCounter AtomicInteger to increment on each error found
+     * @return calculated height of this subtree
+     */
+    public static <K extends Comparable<K>, V> int validateNodeCountingErrors(AvlTree2mfr2.AbstractNode<K,V> thiz, K min, K max, boolean skipBalance, AtomicInteger errorCounter, boolean printErrors) {
+        AvlTree2mfr2.AbstractNode<K, V> left = thiz.left();
+        AvlTree2mfr2.AbstractNode<K, V> right = thiz.right();
+        K key = thiz.key;
+        int storedHeight = thiz.height();
+
+        if (left != null && key != null && left.compareThisKeyTo(key) <= 0) {
+            errorCounter.incrementAndGet();
+        }
+        if (right != null && key != null && right.compareThisKeyTo(key) >= 0) {
+            errorCounter.incrementAndGet();
+        }
+        if (min != null && key.compareTo(min) <= 0) {
+            errorCounter.incrementAndGet();
+        }
+        if (max != null && key.compareTo(max) >= 0) {
+            errorCounter.incrementAndGet();
+        }
+
+        int leftHeight = left != null ? validateNodeCountingErrors(left, min, key, false, errorCounter, printErrors) : 0;
+        int rightHeight = right != null ? validateNodeCountingErrors(right, key, max, false, errorCounter, printErrors) : 0;
+        int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
+        int diff = Math.abs(leftHeight - rightHeight);
+
+        if (!skipBalance && diff > 1) {
+
+            if(printErrors) System.out.println((leftHeight == 0 || rightHeight == 0 ? "leaf " : "") + "balance at k " + key + ", min " + min + ", max " + max + ", h " + thiz.height() + ", lh " + leftHeight + ", rh " + rightHeight);
+            errorCounter.incrementAndGet();
+        }
+        if (!skipBalance && calculatedHeight != storedHeight) {
+            errorCounter.incrementAndGet();
+        }
+
+        return calculatedHeight;
+    }
+
     private static AtomicInteger countBalanceErrors(InstrumentedAvlTreeSupport.TestMap<Integer, String> tree, boolean printErrors) {
         AtomicInteger balanceErrorCount;
         balanceErrorCount = new AtomicInteger(0);
         AvlTree2mfr2.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
         if (root != null) {
-            root.validateNodeCountingErrors(null, null, false, balanceErrorCount, printErrors);
+            validateNodeCountingErrors(root, null, null, false, balanceErrorCount, printErrors);
         }
         return balanceErrorCount;
     }
@@ -900,7 +946,7 @@ public class AvlTreeConcurrencyRotationTest {
 
         int newHeight = 1 + Math.max(leftHeight, rightHeight);
 
-        // Set height using reflection (height field is private)
+        // Set height
         if (node instanceof InstrumentedAvlTreeSupport.TestNode<?, ?> testNode) {
             testNode.setHeightForTest(newHeight);
         } else if (node instanceof InstrumentedAvlTreeSupport.TestRootRoot<?, ?> testRootRoot) {
