@@ -12,7 +12,7 @@ Prepared against the manually uploaded current `AvlTree2mfr2.java`, `Instrumente
 - Copies deliberate imbalance orchestration into `StressNode`, reusing real production rotations.
 - Migrates the stress test to `StressMap` and `StressNode`.
 - Adds a protected root-accepting `TestMap` constructor.
-- Changes only `Node.isLockWrite()` from private to package-private. Placement in the production package avoids broader public/protected exposure while the class still exists only in `src/test`.
+- Changes only `Node.isLockWrite()` from private to package-private. Placement in the production package avoids broader public/protected exposure while the class still exists only in `../../../src/test`.
 
 ## Apply
 ```powershell

@@ -35,7 +35,7 @@ The final `git grep` should return no matches.
 git apply -R C:\Users\cb3fias\Downloads\production-unbalance-removal.patch
 git apply -R C:\Users\cb3fias\Downloads\stress-node-introduction.patch
 ```
-Do not use `git reset --hard` while `.gitignore` has an unrelated local modification.
+Do not use `git reset --hard` while `../../../.gitignore` has an unrelated local modification.
 
 ## Preparation validation
 Sequential `git apply --check` and whitespace checks passed. A full Maven build was not run in the isolated preparation environment.
