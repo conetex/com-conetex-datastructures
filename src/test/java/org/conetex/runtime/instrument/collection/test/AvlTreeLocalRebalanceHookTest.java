@@ -1,12 +1,11 @@
 package org.conetex.runtime.instrument.collection.test;
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
-class AvlTreeLocalRebalanceHookMigrationTest {
+class AvlTreeLocalRebalanceHookTest {
  @org.junit.jupiter.api.Test
  void callbacksRunOutsideIterationMonitorsAndOnlyForTestTrees() {
-  boolean previous=AvlTree2mfr2.AbstractTree.isUseOptimisticInsert();
   try {
-  for(boolean mode:new boolean[]{true,false}) {
-   AvlTree2mfr2.AbstractTree.setUseOptimisticInsert(mode);int[] calls={0};
+
+   int[] calls={0};
    InstrumentedAvlTreeSupport.setLocalRebalanceCompletedTestHook((current,parent,next,direction)->{
     if(Thread.holdsLock(current)||Thread.holdsLock(parent))throw new AssertionError("locks retained");
     calls[0]++;
@@ -18,10 +17,8 @@ class AvlTreeLocalRebalanceHookMigrationTest {
    for(int i=0;i<200;i++)ordinary.insertIntoTree(i,"v"+i);
    ordinary.validateTree();if(calls[0]!=before)throw new AssertionError("production callback");
    InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
-  }
   } finally {
    InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
-   AvlTree2mfr2.AbstractTree.setUseOptimisticInsert(previous);
   }
  }
 }

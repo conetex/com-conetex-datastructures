@@ -3,7 +3,7 @@ package org.conetex.runtime.instrument.collection.test;
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
 import org.junit.jupiter.api.Test;
 
-class AvlTreeRepairContinuationHookMigrationTest {
+class AvlTreeRepairContinuationHookTest {
     private static class ExposedNode extends InstrumentedAvlTreeSupport.TestNode<Integer, String> {
         ExposedNode() { super(null, null, 1, "v", null, 1); }
         int select(AvlTree2mfr2.Node<Integer, String> current,
@@ -44,10 +44,8 @@ class AvlTreeRepairContinuationHookMigrationTest {
 
     @Test
     void callbacksRunOutsideIterationMonitorsAndProductionTreesStayIsolated() {
-        boolean previousMode = AvlTree2mfr2.AbstractTree.isUseOptimisticInsert();
         try {
-            for (boolean mode : new boolean[]{true, false}) {
-                AvlTree2mfr2.AbstractTree.setUseOptimisticInsert(mode);
+
                 int[] calls = {0};
                 InstrumentedAvlTreeSupport.setRepairContinuationSelectedTestHook((current, next, direction) -> {
                     if (Thread.holdsLock(current) || (next != null && Thread.holdsLock(next))) {
@@ -65,10 +63,9 @@ class AvlTreeRepairContinuationHookMigrationTest {
                 for (int i = 0; i < 200; i++) ordinary.insertIntoTree(i, "v" + i);
                 ordinary.validateTree();
                 if (calls[0] != before) throw new AssertionError("production callback");
-            }
+
         } finally {
             InstrumentedAvlTreeSupport.clearRepairContinuationSelectedTestHook();
-            AvlTree2mfr2.AbstractTree.setUseOptimisticInsert(previousMode);
         }
     }
 
