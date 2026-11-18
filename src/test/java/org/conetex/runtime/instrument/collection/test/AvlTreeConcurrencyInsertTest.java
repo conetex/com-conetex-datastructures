@@ -124,10 +124,10 @@ public class AvlTreeConcurrencyInsertTest {
             };
         }
 
-        map.getRoot().validateNode(null, null, false);
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
 
         // Kriterium 2: Ist der Baum trotz des Chaos sauber sortiert und balanciert?
-        int height = map.validateTree();
+        int height = AvlTreeValidator.validateTree(map);
 
 
 //        assertEquals(expectedSize,avlMapSize, "Die Anzahl der überlebenden Knoten in der Map ist falsch!");
@@ -180,7 +180,7 @@ public class AvlTreeConcurrencyInsertTest {
         for (int key = 0; key < expectedSize; key++) {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
-        map.validateTree();
+        AvlTreeValidator.validateTree(map);
     }
 
     @Test
@@ -222,13 +222,13 @@ public class AvlTreeConcurrencyInsertTest {
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
-        map.getRoot().validateNode(null, null, false);
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
 
         for (int key = 0; key < expectedSize; key++) {
             assertNotNull(map.findInTree(key), "missing " + key);
         }
 
-        map.validateTree();
+        AvlTreeValidator.validateTree(map);
 
     }
 
@@ -279,8 +279,8 @@ public class AvlTreeConcurrencyInsertTest {
         int expectedSize = numThreads * keysPerThread;
         assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
 
-        map.getRoot().validateNode(null, null, false);
-        map.validateTree();
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
+        AvlTreeValidator.validateTree(map);
 
     }
 
@@ -364,8 +364,8 @@ public class AvlTreeConcurrencyInsertTest {
             assertNotNull(map.findInTree(key), "mfr missing " + key);
         }
 
-        map.getRoot().validateNode(null, null, false);
-        map.validateTree();
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
+        AvlTreeValidator.validateTree(map);
 
     }
 
@@ -433,8 +433,8 @@ public class AvlTreeConcurrencyInsertTest {
             assertNotNull(map.findInTree(key), "mfr missing " + key);
         }
 
-        map.getRoot().validateNode(null, null, false);
-        map.validateTree();
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
+        AvlTreeValidator.validateTree(map);
 
     }
 
@@ -572,8 +572,8 @@ public class AvlTreeConcurrencyInsertTest {
             assertNotNull(map.findInTree(key), "alternating missing " + key);
         }
 
-        map.getRoot().validateNode(null, null, false);
-        map.validateTree();
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
+        AvlTreeValidator.validateTree(map);
 
     }
 
@@ -676,8 +676,8 @@ public class AvlTreeConcurrencyInsertTest {
             }
         }
 
-        map.getRoot().validateNode(null, null, false);
-        map.validateTree();
+        AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
+        AvlTreeValidator.validateTree(map);
         detector.assertNoViolations();
 
         for (int key = 0; key < totalKeys; key++) {
@@ -875,7 +875,7 @@ public class AvlTreeConcurrencyInsertTest {
             assertNotNull(map.findInTree(key), "missing key " + key + " (seed=" + seed + ")");
         }
         assertEquals(inserted.size(), map.size(), "lost or duplicated keys (seed=" + seed + ")");
-        map.validateTree();
+        AvlTreeValidator.validateTree(map);
         detector.assertNoViolations();
     }
 

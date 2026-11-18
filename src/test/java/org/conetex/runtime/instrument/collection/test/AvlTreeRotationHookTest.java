@@ -17,7 +17,7 @@ class AvlTreeRotationHookTest {
    for(int[] shape:new int[][]{{1,2,3},{3,2,1},{3,1,2},{1,3,2}}) {
     InstrumentedAvlTreeSupport.TestMap<Integer,String> map=new InstrumentedAvlTreeSupport.TestMap<>();
     for(int key:shape) map.insertIntoTree(key,"v"+key);
-    map.validateTree();
+    AvlTreeValidator.validateTree(map);
    }
 
   if(calls[0]!=4 || types.size()!=4) throw new AssertionError("coverage: calls=" + calls[0] + ", types=" + types);;

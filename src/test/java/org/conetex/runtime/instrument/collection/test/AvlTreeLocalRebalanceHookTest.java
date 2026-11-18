@@ -12,10 +12,10 @@ class AvlTreeLocalRebalanceHookTest {
    });
    var map=new InstrumentedAvlTreeSupport.TestMap<Integer,String>();
    for(int i=0;i<200;i++)map.insertIntoTree(i,"v"+i);
-   map.validateTree();if(calls[0]==0)throw new AssertionError("no callbacks");
+   AvlTreeValidator.validateTree(map);if(calls[0]==0)throw new AssertionError("no callbacks");
    int before=calls[0];var ordinary=new AvlTree2mfr2.Map<Integer,String>();
    for(int i=0;i<200;i++)ordinary.insertIntoTree(i,"v"+i);
-   ordinary.validateTree();if(calls[0]!=before)throw new AssertionError("production callback");
+   AvlTreeValidator.validateTree(ordinary);if(calls[0]!=before)throw new AssertionError("production callback");
    InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
   } finally {
    InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();

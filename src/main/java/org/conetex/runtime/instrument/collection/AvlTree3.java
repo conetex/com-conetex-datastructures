@@ -513,7 +513,7 @@ public final class AvlTree3 {
             inOrder(node.right, entries);
         }
 
-        int validateTree() {
+        public int validateTree() {
             return validateNode(this.rootAnchor.right, null, null);
         }
 
@@ -545,7 +545,7 @@ public final class AvlTree3 {
             return calculatedHeight;
         }
 
-        int size() {
+        public int size() {
             return snapshotEntries().size();
         }
 

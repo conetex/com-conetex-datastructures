@@ -18,7 +18,7 @@ class AvlTreeChildPublicationHookTest {
    if(!seen.equals(expected))throw new AssertionError(seen.toString());
    map.insertIntoTree(10,"updated");
    if(!seen.equals(expected))throw new AssertionError("update callback");
-   map.validateTree();
+   AvlTreeValidator.validateTree(map);
    var ordinary=new AvlTree2mfr2.Map<Integer,String>();ordinary.insertIntoTree(1,"a");ordinary.insertIntoTree(2,"b");
    if(!seen.equals(expected))throw new AssertionError("production callback");
    InstrumentedAvlTreeSupport.clearChildPublishedTestHook();

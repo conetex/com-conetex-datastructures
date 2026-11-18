@@ -14,7 +14,7 @@ class AvlTreeTestNodeConstructionTest {
         assertEquals(AvlTree2mfr2.RootRoot.class, map.rootroot.getClass());
         assertEquals(AvlTree2mfr2.Node.class, map.getRoot().getClass());
         assertEquals(AvlTree2mfr2.Node.class, map.getRoot().left.getClass());
-        map.validateTree();
+        AvlTreeValidator.validateTree(map);
     }
 
     @Test
@@ -35,7 +35,7 @@ class AvlTreeTestNodeConstructionTest {
             assertEquals(3, factoryCalls.get());
             assertTestNodes(map.getRoot(), map.rootroot);
             assertEquals(3, map.size());
-            map.validateTree();
+            AvlTreeValidator.validateTree(map);
         }
     }
 
@@ -46,7 +46,7 @@ class AvlTreeTestNodeConstructionTest {
         for (int key : new int[]{3, 1, 2, 4, 5}) set.insertIntoTree(key);
         assertTestNodes(set.getRoot(), set.rootroot);
         assertEquals(5, set.size());
-        set.validateTree();
+        AvlTreeValidator.validateTree(set);
     }
 
     private static <K extends Comparable<K>, V> void assertTestNodes(

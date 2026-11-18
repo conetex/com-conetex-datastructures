@@ -222,7 +222,7 @@ class AvlTreeTest {
             }
             assertEquals(keys.length, count, "unexpected key count after rotation case");
 
-            map.validateTree();
+            AvlTreeValidator.validateTree(map);
 
         }
     }

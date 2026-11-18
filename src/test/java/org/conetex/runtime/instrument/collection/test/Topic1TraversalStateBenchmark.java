@@ -1,7 +1,6 @@
 package org.conetex.runtime.instrument.collection.test;
 
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
-import org.conetex.runtime.instrument.collection.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

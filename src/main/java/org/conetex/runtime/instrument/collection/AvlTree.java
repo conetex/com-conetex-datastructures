@@ -1,5 +1,7 @@
 package org.conetex.runtime.instrument.collection;
 
+
+
 import java.util.Iterator;
 
 /**
@@ -69,27 +71,27 @@ public class AvlTree {
          *
          * @return the key of this entry
          */
-        K key();
+        public K key();
 
         /**
          * Returns the value associated with this entry.
          *
          * @return the value of this entry
          */
-        V value();
+        public V value();
 
     }
 
-    static abstract class AbstractNode<K extends Comparable<K>, V> implements AvlTree.Entry<K, V>, NodeBuilder<K, V>
+    public static abstract class AbstractNode<K extends Comparable<K>, V> implements AvlTree.Entry<K, V>, NodeBuilder<K, V>
     {
 
         AbstractNode(){}
 
-        abstract int height();
+        public abstract int height();
 
-        abstract AvlTree.AbstractNode<K,V> left();
+        public abstract AvlTree.AbstractNode<K,V> left();
 
-        abstract AvlTree.AbstractNode<K,V> right();
+        public abstract AvlTree.AbstractNode<K,V> right();
 
         abstract AbstractNodeBuilder<K,V> insert(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u);
 
@@ -231,7 +233,7 @@ public class AvlTree {
             this.right = right;
             this.key = key;
             this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right());
-            AvlTreeValidator.checkNode(this, null, null);
+            //AvlTreeValidator.checkNode(this, null, null);
         }
 
         private AbstractBalancedNode(AvlTree.AbstractNode<K,V> left, K key, AvlTree.AbstractNode<K,V> right, int height) {
@@ -242,11 +244,11 @@ public class AvlTree {
                 System.out.println("hä?");
             }
             this.height = height;
-            AvlTreeValidator.checkNode(this, null, null);
+            //AvlTreeValidator.checkNode(this, null, null);
         }
 
         @Override
-        final int height() {
+        public final int height() {
             return this.height;
         }
 
@@ -287,12 +289,12 @@ public class AvlTree {
         }
 
         @Override
-        synchronized AbstractNode<K,V> left() {
+        synchronized public AbstractNode<K,V> left() {
             return this.left;
         }
 
         @Override
-        synchronized AvlTree.AbstractNode<K,V> right() {
+        synchronized public AvlTree.AbstractNode<K,V> right() {
             return this.right;
         }
 
@@ -376,7 +378,7 @@ public class AvlTree {
                                     return this.newBuilder(newLeftBuild, this.right());
                                 }
                                 this.left = newLeftBuild;
-                                AvlTreeValidator.checkNode(this, null, null);
+                                //AvlTreeValidator.checkNode(this, null, null);
                                 return null;
                             }
                         }
@@ -428,7 +430,7 @@ public class AvlTree {
                                     return this.newBuilder(this.left(), newRightBuild);
                                 }
                                 this.right = newRightBuild;
-                                AvlTreeValidator.checkNode(this, null, null);
+                                //AvlTreeValidator.checkNode(this, null, null);
                                 return null;
                             }
 
@@ -656,7 +658,7 @@ public class AvlTree {
                         }
 
                         this.left = newLeftBuild;
-                        AvlTreeValidator.checkNode(this, null, null);
+                        //AvlTreeValidator.checkNode(this, null, null);
 
                         return null;
                         //return new SetNodeFactoryN<>(newLeft, this.key, this.right());
@@ -889,17 +891,17 @@ public class AvlTree {
         }
 
         @Override
-        AvlTree.AbstractNode<K,V> left() {
+        public AvlTree.AbstractNode<K,V> left() {
             return null;
         }
 
         @Override
-        AvlTree.AbstractNode<K,V> right() {
+        public AvlTree.AbstractNode<K,V> right() {
             return null;
         }
 
         @Override
-        int height() {
+        public int height() {
             return 1;
         }
 
@@ -934,7 +936,7 @@ public class AvlTree {
 
         private AvlTree.AbstractNode<K,V> root = null;
 
-        AvlTree.AbstractNode<K,V> getRoot(){
+        public AvlTree.AbstractNode<K,V> getRoot(){
             return this.root;
         }
 

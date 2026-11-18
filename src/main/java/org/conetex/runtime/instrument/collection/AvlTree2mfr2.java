@@ -107,7 +107,7 @@ public final class AvlTree2mfr2 {
             return this.left;
         }
 
-        private final AtomicInteger blockedByInsert = new AtomicInteger(0);
+        public final AtomicInteger blockedByInsert = new AtomicInteger(0);
         /*
          * Node-local custom reentrant read/write protocol:
          * - per-thread read ownership tracking
@@ -1099,7 +1099,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return keyToInsert.compareTo(this.key);
         }
 
-        private final AtomicInteger blockedByBalance = new AtomicInteger(0);
+        public final AtomicInteger blockedByBalance = new AtomicInteger(0);
 
         public int deleteRecursiveNEW(Assigment<K, V> unblockParent, K keyToDelete) {
             return 1;
@@ -1352,79 +1352,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             this.key = key;
             this.value = value;
 
-        }
-
-        public int validateNode(K min, K max, boolean skipBalance) {
-            try {
-                AbstractNode<K, V> node = this;
-
-                AbstractNode<K, V> left;
-                AbstractNode<K, V> right;
-                K key;
-                int storedHeight;
-                left = node.left();
-                right = node.right();
-                key = node.key;
-                storedHeight = node.height();
-
-                boolean skipBalanceChilds = false;
-
-                if (this instanceof Node<K, V> thiz) {
-                    if (thiz.blockedByBalance.get() > 0) {
-                        System.err.println("found blocker: Key " + key + " thiz.blockedByBalance.get() " + thiz.blockedByBalance.get());
-                    }
-                    if (thiz.blockedByInsert.get() > 0) {
-                        System.err.println("found blocker: Key " + key + " thiz.blockedByInsert.get() " + thiz.blockedByInsert.get());
-                    }
-                }
-
-                if (left != null && key != null &&  left.compareThisKeyTo(key) <= 0) {
-                    System.err.println("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
-                }
-                if (right != null && key != null &&  right.compareThisKeyTo(key) >= 0) {
-                    System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
-                }
-
-                if (min != null && key.compareTo(min) <= 0) {
-                    System.err.println("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
-                }
-                if (max != null && key.compareTo(max) >= 0) {
-                    System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
-                }
-
-                int leftHeightN = left != null ? left.height() : 0;
-                int rightHeightN = right != null ? right.height() : 0;
-
-                int leftHeight = left != null ? left.validateNode(min, key, false) : 0;
-                int rightHeight = right != null ? right.validateNode(key, max, false) : 0;
-                int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
-                int diff = Math.abs(leftHeight - rightHeight);
-
-                if (!skipBalanceChilds && diff > 1) {
-                    System.err.println("AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
-                }
-                if (!skipBalanceChilds && calculatedHeight != storedHeight) {
-                    //System.err.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
-                    System.err.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight + " (stored) -> Linke Höhe = " + leftHeight + " (" + leftHeightN + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightN + " stored)");
-                }
-
-                int leftHeightS = left != null ? left.height() : 0;
-                int rightHeightS = right != null ? right.height() : 0;
-                int calculatedHeightS = Math.max(leftHeightS, rightHeightS) + 1;
-                int diffS = Math.abs(leftHeightS - rightHeightS);
-                if (!skipBalance && diffS > 1) {
-                    System.err.println("2 AVL-Balance-Fehler bei Knoten " + key + ": Linke Höhe = " + leftHeight + ", Rechte Höhe = " + rightHeight);
-                }
-                if (!skipBalance && calculatedHeightS != storedHeight) {
-                    //System.err.println("2 Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight);
-                    System.err.println("2 Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight + " (stored) -> Linke Höhe = " + leftHeight + " (" + leftHeightS + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightS + " stored)");
-                }
-
-                return skipBalanceChilds ? storedHeight : calculatedHeight;
-            } catch (Exception e) {
-                System.err.println("schau an " + e.getMessage());
-                throw e;
-            }
         }
 
         public abstract int height();
@@ -2007,60 +1934,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return re;
             }
             return inOrder(node.right(), stopAtKey, consumer);
-        }
-
-        public int validateTree() {
-            return validateNode(this.rootroot.right, null, null);
-        }
-
-        private int validateNode(AbstractNode<K, V> node, K min, K max) {
-            try {
-                if (node == null) {
-                    return 0;
-                }
-
-                AbstractNode<K, V> left;
-                AbstractNode<K, V> right;
-                K key;
-                int storedHeight;
-                left = node.left();
-                right = node.right();
-                key = node.key;
-                storedHeight = node.height();
-
-
-                if (left != null && left.key != null && key.compareTo(left.key) <= 0) {
-                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als left.key " + left.key);
-                }
-                if (right != null && right.key != null && key.compareTo(right.key) >= 0) {
-                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als right.key " + right.key);
-                }
-
-                if (min != null && key.compareTo(min) <= 0) {
-                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht größer als das erlaubte Minimum " + min);
-                }
-                if (max != null && key.compareTo(max) >= 0) {
-                    throw new RuntimeException("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
-                }
-                int leftHeightN = left != null ? left.height() : 0;
-                int rightHeightN =  right != null ? right.height() : 0;
-
-                int leftHeight = validateNode(left, min, key);
-                int rightHeight = validateNode(right, key, max);
-                int calculatedHeight = Math.max(leftHeight, rightHeight) + 1;
-                int diff = Math.abs(leftHeight - rightHeight);
-
-                if (calculatedHeight != storedHeight) {
-                    throw new RuntimeException("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + storedHeight + " (stored) -> Linke Höhe = " + leftHeight + " (" + leftHeightN + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightN + " stored)");
-                }
-                if (diff > 1) {
-                    throw new RuntimeException("AVL-Balance-Fehler bei Knoten " + key + "(" + node.height() + ") : Linke Höhe = " + leftHeight + " (" + leftHeightN + " stored), Rechte Höhe = " + rightHeight + " (" + rightHeightN + " stored)");
-                }
-
-                return calculatedHeight;
-            } catch (Exception e) {
-                throw e;
-            }
         }
 
         public int size() {

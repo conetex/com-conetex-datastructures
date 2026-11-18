@@ -19,7 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.conetex.runtime.instrument.collection.test.AvlTreeConcurrencyRotationTest.countBalanceErrors;
+import static org.conetex.runtime.instrument.collection.test.AvlTreeConcurrencyRotationAnalyse.countBalanceErrors;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AvlTreeConcurrencyInsertWithRotationStressTest {
@@ -269,15 +269,15 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
             assertTrue(finished, "Worker threads are still running after cancellation; tree will not be validated");
 
             AtomicInteger balanceAfter = countBalanceErrors(map);
-            List<AvlTreeConcurrencyRotationTest.IterationStats> rotationStats = new ArrayList<>();
-            rotationStats.add(new AvlTreeConcurrencyRotationTest.IterationStats(
+            List<AvlTreeConcurrencyRotationAnalyse.IterationStats> rotationStats = new ArrayList<>();
+            rotationStats.add(new AvlTreeConcurrencyRotationAnalyse.IterationStats(
                     1,
                     InstrumentedAvlTreeSupport.getRotateLeftLockedCount(),
                     InstrumentedAvlTreeSupport.getRotateRightLockedCount(),
                     InstrumentedAvlTreeSupport.getRotateLeftRightLockedCount(),
                     InstrumentedAvlTreeSupport.getRotateRightLeftLockedCount(),
                     balanceAfter.get()));
-            AvlTreeConcurrencyRotationTest.printStatisticsTable(rotationStats);
+            AvlTreeConcurrencyRotationAnalyse.printStatisticsTable(rotationStats);
             // Check only the global BST ordering; imbalance and stale height metadata are allowed.
             validateTree(map);
             assertTrue(failures.isEmpty(), () -> "Worker failed: " + failures.peek());
