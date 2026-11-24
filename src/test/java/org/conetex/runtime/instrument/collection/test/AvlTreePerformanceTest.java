@@ -1,6 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 
 import org.conetex.runtime.instrument.collection.*;
+import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;

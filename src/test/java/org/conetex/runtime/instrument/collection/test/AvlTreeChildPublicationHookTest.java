@@ -1,5 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
+
 import java.util.*;
 class AvlTreeChildPublicationHookTest {
  @org.junit.jupiter.api.Test

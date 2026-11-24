@@ -3,7 +3,7 @@ package org.conetex.runtime.instrument.collection.test;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
-final class ExecutorTestSupport {
+public final class ExecutorTestSupport {
 
     private static final long FORCED_SHUTDOWN_WAIT_SECONDS = 30;
 
@@ -14,7 +14,7 @@ final class ExecutorTestSupport {
      * Gracefully shuts down an executor, then interrupts its workers and waits again if needed.
      * Returns false when workers remain active; callers must not inspect shared test state then.
      */
-    static boolean shutdownAndAwaitTermination(
+    public static boolean shutdownAndAwaitTermination(
             ExecutorService executor, long timeout, TimeUnit unit) throws InterruptedException {
         executor.shutdown();
         try {

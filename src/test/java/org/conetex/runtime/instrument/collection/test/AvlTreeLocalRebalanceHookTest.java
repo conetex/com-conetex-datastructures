@@ -1,5 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
+
 class AvlTreeLocalRebalanceHookTest {
  @org.junit.jupiter.api.Test
  void callbacksRunOutsideIterationMonitorsAndOnlyForTestTrees() {

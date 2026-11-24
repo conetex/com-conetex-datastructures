@@ -1,6 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -30,10 +31,10 @@ public class Topic1TraversalStateBenchmark {
     private static final String PROP_BASE_SEED = "topic1.baseSeed";
     private static final String PROP_SCENARIOS = "topic1.scenarios";
 
-    private static final long DEFAULT_OPERATIONS = 4_000_000L;
-    private static final long DEFAULT_WARMUP_OPERATIONS = 1_000_000L;
-    private static final int DEFAULT_WARMUP_ITERATIONS = 1;
-    private static final int DEFAULT_MEASUREMENT_ITERATIONS = 1;
+    private static final long DEFAULT_OPERATIONS = 8_000_000L;
+    private static final long DEFAULT_WARMUP_OPERATIONS = 2_000_000L;
+    private static final int DEFAULT_WARMUP_ITERATIONS = 2;
+    private static final int DEFAULT_MEASUREMENT_ITERATIONS = 5;
     private static final long DEFAULT_BASE_SEED = 12_345L;
 
     private static final long MAX_OPERATIONS = 100_000_000L;
@@ -237,7 +238,9 @@ public class Topic1TraversalStateBenchmark {
                 keyRange,
                 prefillSize,
                 elapsedNanos,
+//                elapsedNanos / 1_000_000_000.0d,
                 opsPerSecond,
+//                executedOps > 0L ? (double) elapsedNanos / executedOps : Double.NaN,
                 finalSize,
                 invariantOk,
                 timeout,
@@ -495,7 +498,7 @@ public class Topic1TraversalStateBenchmark {
     ) {
         String line = String.format(
                 Locale.ROOT,
-                "TOPIC1_BENCH scenario=%s iteration=%d threads=%d requestedOps=%d executedOps=%d keyRange=%d prefillSize=%d elapsedNanos=%d opsPerSecond=%.3f finalSize=%d invariantOk=%s timeout=%s exception=%s",
+                "TOPIC1_BENCH scenario=%s iteration=%d threads=%d requestedOps=%d executedOps=%d keyRange=%d prefillSize=%d elapsedNanos=%d elapsedSeconds=%.9f opsPerSecond=%.3f nanosPerOp=%.3f finalSize=%d invariantOk=%s timeout=%s exception=%s",
                 scenario,
                 iteration,
                 threads,
@@ -504,7 +507,9 @@ public class Topic1TraversalStateBenchmark {
                 keyRange,
                 prefillSize,
                 elapsedNanos,
+                elapsedNanos / 1_000_000_000.0d,
                 opsPerSecond,
+                executedOps > 0L ? (double) elapsedNanos / executedOps : Double.NaN,
                 finalSize,
                 Boolean.toString(invariantOk),
                 Boolean.toString(timeout),
