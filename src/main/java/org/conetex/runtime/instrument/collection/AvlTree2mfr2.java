@@ -117,11 +117,7 @@ public final class AvlTree2mfr2 {
          * - structureVersion parity for optimistic traversal validation
          */
         private final Object nodeLock = new Object();
-        private Thread firstReader;
-        private int firstReaderHoldCount;
-        private java.util.IdentityHashMap<Thread, Integer> readerHolds;
-        /** Counts total read holds (including reentrant holds), not distinct reader threads. */
-        private int activeReadHolds;
+
         /** Counts reentrant write holds; does not distinguish value-only from structural holds. */
         private int writeHoldCount;
         /** Waiting non-upgrade write requests; fresh readers defer while this is positive per read-acquire predicate. */
@@ -140,66 +136,6 @@ public final class AvlTree2mfr2 {
         private boolean writeLockMarksStructure;
 
         /**
-         * Returns the number of read holds owned by {@code thread}.
-         *
-         * <p>The caller must hold {@link #nodeLock}. The count includes reentrant holds and checks
-         * the first-reader fast path before consulting the identity-based overflow map.</p>
-         *
-         * @param thread thread whose node-local read ownership is queried
-         * @return the number of read holds owned by {@code thread}
-         */
-        private int readHoldCountLocked(Thread thread) {
-            if (this.firstReader == thread) {
-                return this.firstReaderHoldCount;
-            }
-            if (this.readerHolds == null) {
-                return 0;
-            }
-            Integer count = this.readerHolds.get(thread);
-            return count == null ? 0 : count;
-        }
-
-        /**
-         * Removes one node-local read hold owned by {@code thread}.
-         *
-         * <p>The caller must hold {@link #nodeLock}. This updates both the per-thread bookkeeping
-         * and {@link #activeReadHolds}; it does not notify waiting threads.</p>
-         *
-         * @param thread thread releasing the read hold
-         * @throws IllegalMonitorStateException if {@code thread} owns no read hold
-         */
-        private void removeReadHoldLocked(Thread thread) {
-            int count = this.readHoldCountLocked(thread);
-            if (count < 1) {
-                throw new IllegalMonitorStateException("current thread does not hold a read lock");
-            }
-            if (this.firstReader == thread) {
-                if (--this.firstReaderHoldCount == 0) {
-                    this.firstReader = null;
-                }
-            }
-            else if (count == 1) {
-                this.readerHolds.remove(thread);
-                if (this.readerHolds.isEmpty()) {
-                    this.readerHolds = null;
-                }
-            }
-            else {
-                this.readerHolds.put(thread, count - 1);
-            }
-            this.activeReadHolds--;
-        }
-
-        /**
-         * Acquires structurally marked write ownership, either as a fresh writer or by upgrading.
-         *
-         * @param upgrade whether one read hold of the current thread is consumed before waiting
-         */
-        private void waitForWriteLock(boolean upgrade) {
-            this.waitForWriteLock(upgrade, true);
-        }
-
-        /**
          * Waits until the current thread can acquire a node-local write hold.
          *
          * <p>Fresh writers increment {@link #waitingWriters}; upgrades increment
@@ -211,37 +147,18 @@ public final class AvlTree2mfr2 {
          * <p>Interruption does not abort acquisition; interrupt status is restored after ownership
          * has been obtained.</p>
          *
-         * @param upgrade whether to convert one read hold of the current thread into write ownership
          * @param markStructure whether this write ownership participates in structural-version marking
          * @throws IllegalMonitorStateException if an upgrade is requested without a current read hold
          */
-        private void waitForWriteLock(boolean upgrade, boolean markStructure) {
+        private void waitForWriteLock(boolean markStructure) {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
             synchronized (this.nodeLock) {
-                if (upgrade) {
-                    this.waitingUpgraders++;
-                    int count = this.readHoldCountLocked(current);
-                    if (count > 1) {
-                        System.err.println("ey mann du hast das mehrfach gelock!");
-                    }
-                    if (count < 1) {
-                        System.err.println("ey mann du hast das garnich gelock!");
-                        this.waitingUpgraders--;
-                        this.nodeLock.notifyAll();
-                        throw new IllegalMonitorStateException("current thread does not hold a read lock");
-                    }
-                    this.removeReadHoldLocked(current);
-                    if (this.readHoldCountLocked(current) != 0) {
-                        System.err.println("ey mann du hast das nicht freigegeben!");
-                    }
-                }
-                else {
-                    this.waitingWriters++;
-                }
+
+                this.waitingWriters++;
 
                 while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
-                        || this.activeReadHolds > 0) {
+                ) {
                     try {
                         this.nodeLock.wait();
                     }
@@ -250,12 +167,8 @@ public final class AvlTree2mfr2 {
                     }
                 }
 
-                if (upgrade) {
-                    this.waitingUpgraders--;
-                }
-                else {
-                    this.waitingWriters--;
-                }
+                this.waitingWriters--;
+
                 boolean outermostWriteLock = this.writeOwnerThread == null;
                 this.writeOwnerThread = current;
                 this.writeHoldCount++;
@@ -295,7 +208,7 @@ public final class AvlTree2mfr2 {
          * Interruption does not cancel acquisition.</p>
          */
         public void lockWrite() {
-            this.waitForWriteLock(false);
+            this.waitForWriteLock(true);
         }
 
         /**
@@ -307,7 +220,7 @@ public final class AvlTree2mfr2 {
          * {@link #lockedMarkStructureOn()}.</p>
          */
         private void lockValueWrite() {
-            this.waitForWriteLock(false, false);
+            this.waitForWriteLock(false);
         }
 
         /**
