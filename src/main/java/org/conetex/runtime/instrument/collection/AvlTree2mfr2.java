@@ -160,32 +160,6 @@ public final class AvlTree2mfr2 {
         }
 
         /**
-         * Adds one node-local read hold for {@code thread} and increments the aggregate hold count.
-         *
-         * <p>The caller must hold {@link #nodeLock}. The first active reader is stored separately;
-         * additional reader identities are tracked in {@link #readerHolds}.</p>
-         *
-         * @param thread thread receiving the read hold
-         */
-        private void addReadHoldLocked(Thread thread) {
-            if (this.activeReadHolds == 0) {
-                this.firstReader = thread;
-                this.firstReaderHoldCount = 1;
-            }
-            else if (this.firstReader == thread) {
-                this.firstReaderHoldCount++;
-            }
-            else {
-                int count = this.readHoldCountLocked(thread);
-                if (this.readerHolds == null) {
-                    this.readerHolds = new java.util.IdentityHashMap<>();
-                }
-                this.readerHolds.put(thread, count + 1);
-            }
-            this.activeReadHolds++;
-        }
-
-        /**
          * Removes one node-local read hold owned by {@code thread}.
          *
          * <p>The caller must hold {@link #nodeLock}. This updates both the per-thread bookkeeping
@@ -214,40 +188,6 @@ public final class AvlTree2mfr2 {
                 this.readerHolds.put(thread, count - 1);
             }
             this.activeReadHolds--;
-        }
-
-        /**
-         * Waits until the current thread can acquire a node-local read hold, then records that hold.
-         *
-         * <p>A foreign write owner always blocks acquisition. Unless {@code ignoreWriterRequests}
-         * is set, a fresh reader also waits behind queued writers and upgraders; reentrant readers
-         * and the current write owner may proceed. Spurious wakeups are handled by rechecking the
-         * predicate. Interruption does not abort acquisition; interrupt status is restored after
-         * the hold has been acquired.</p>
-         *
-         * @param ignoreWriterRequests whether queued writers and upgraders may be bypassed
-         */
-        private void waitForReadLock(boolean ignoreWriterRequests) {
-            Thread current = Thread.currentThread();
-            boolean interrupted = false;
-            synchronized (this.nodeLock) {
-                while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
-                        || (!ignoreWriterRequests
-                            && this.writeOwnerThread != current
-                            && this.readHoldCountLocked(current) == 0
-                            && (this.waitingWriters > 0 || this.waitingUpgraders > 0))) {
-                    try {
-                        this.nodeLock.wait();
-                    }
-                    catch (InterruptedException e) {
-                        interrupted = true;
-                    }
-                }
-                this.addReadHoldLocked(current);
-            }
-            if (interrupted) {
-                current.interrupt();
-            }
         }
 
         /**
@@ -336,44 +276,6 @@ public final class AvlTree2mfr2 {
         }
 
         /**
-         * Acquires a reentrant read hold for the current thread.
-         *
-         * <p>A fresh reader waits behind both a foreign write owner and queued writers or
-         * upgraders. Interruption does not cancel acquisition.</p>
-         */
-        void lockRead() {
-            this.waitForReadLock(false);
-        }
-
-        /**
-         * Releases one read hold owned by the current thread and wakes lock waiters.
-         *
-         * @throws IllegalMonitorStateException if the current thread owns no read hold
-         */
-        void unlockRead() {
-            this.unlockReadImpl();
-        }
-
-        /**
-         * Implements read release while serializing ownership bookkeeping on {@link #nodeLock}.
-         *
-         * @throws IllegalMonitorStateException if the current thread owns no read hold
-         */
-        private void unlockReadImpl() {
-            synchronized (this.nodeLock) {
-                int count = this.readHoldCountLocked(Thread.currentThread());
-                if (count > 1) {
-                    System.err.println("ey mann du hast das mehrfach gelock!");
-                }
-                if (count < 1) {
-                    System.err.println("ey mann du hast das garnich gelock!");
-                }
-                this.removeReadHoldLocked(Thread.currentThread());
-                this.nodeLock.notifyAll();
-            }
-        }
-
-        /**
          * Tests whether the current thread owns this node's write lock.
          *
          * <p>This is an ownership query, not a general locked-state query: it returns {@code false}
@@ -383,43 +285,6 @@ public final class AvlTree2mfr2 {
          */
         public boolean isLockWrite() {
             return this.writeOwnerThread == Thread.currentThread();
-        }
-
-        /**
-         * Attempts to acquire a reentrant read hold without waiting for lock availability.
-         *
-         * <p>The attempt defers to any queued writer or upgrader. A foreign write owner also causes
-         * failure; the current write owner may acquire a read hold.</p>
-         *
-         * @return {@code true} if the read hold was acquired; {@code false} otherwise
-         */
-        boolean tryLockRead() {
-            return this.tryLockReadImpl();
-        }
-
-        /**
-         * Performs the atomic availability check and read-ownership update for
-         * {@link #tryLockRead()} while holding {@link #nodeLock}.
-         *
-         * @return {@code true} if a read hold was recorded; {@code false} if fairness or write
-         *         ownership prevents immediate acquisition
-         */
-        private boolean tryLockReadImpl() {
-            Thread current = Thread.currentThread();
-            synchronized (this.nodeLock) {
-                if (this.waitingWriters > 0 || this.waitingUpgraders > 0) {
-                    return false;
-                }
-                int count = this.readHoldCountLocked(current);
-                if (count > 0) {
-                    System.err.println("ey mann du hast das schon gelock!");
-                }
-                if (this.writeOwnerThread != null && this.writeOwnerThread != current) {
-                    return false;
-                }
-                this.addReadHoldLocked(current);
-                return true;
-            }
         }
 
         /**
@@ -468,81 +333,6 @@ public final class AvlTree2mfr2 {
         private void lockedMarkStructureOff() {
             this.structureVersion++;
             this.writeLockMarksStructure = false;
-        }
-
-
-        /**
-         * Acquires a repair read hold while temporarily advertising writer intent.
-         *
-         * <p>The temporary {@link #waitingWriters} increment prevents fresh ordinary readers from
-         * entering while this method waits, but {@code waitForReadLock(true)} itself ignores queued
-         * writer and upgrader counts. The resulting hold is a read hold and must be released with
-         * {@link #unlockRead()}.</p>
-         */
-        void lockRepair() {
-            synchronized (this.nodeLock) {
-                this.waitingWriters++;
-            }
-            this.waitForReadLock(true);
-            synchronized (this.nodeLock) {
-                this.waitingWriters--;
-                this.nodeLock.notifyAll();
-            }
-        }
-
-        /**
-         * Converts one read hold of the current thread into a structural write hold.
-         *
-         * <p>The read hold is removed before waiting, so the transition is not atomic. Callers must
-         * not retain another read hold on this node, because that hold would prevent the upgrade
-         * from completing.</p>
-         *
-         * @throws IllegalMonitorStateException if the current thread owns no read hold
-         */
-        void lockUpgrade() {
-            this.waitForWriteLock(true);
-        }
-
-        /**
-         * Replaces one write hold with a read hold by releasing write ownership first.
-         *
-         * <p>The transition is deliberately non-atomic: another thread may acquire or mutate the
-         * node between {@link #unlockWrite()} and {@link #lockRead()}.</p>
-         */
-        void lockDowngrade() {
-            this.unlockWrite();
-            this.lockRead();
-        }
-
-        /**
-         * Attempts to acquire a reentrant structural write hold without waiting.
-         *
-         * <p>Immediate acquisition fails while any read hold exists or a foreign thread owns the
-         * write lock. Queued writers and upgraders do not block the attempt. A successful outermost
-         * acquire starts an odd structural-version period; a reentrant acquire promotes an existing
-         * value-only period to structural mode when necessary.</p>
-         *
-         * @return {@code true} if the write hold was acquired; {@code false} otherwise
-         */
-        boolean tryLockWrite() {
-            Thread current = Thread.currentThread();
-            synchronized (this.nodeLock) {
-                if ((this.writeOwnerThread != null && this.writeOwnerThread != current) || this.activeReadHolds > 0) {
-                    return false;
-                }
-                boolean outermostWriteLock = this.writeOwnerThread == null;
-                this.writeOwnerThread = current;
-                this.writeHoldCount++;
-                if (outermostWriteLock) {
-                    this.writeLockMarksStructure = true;
-                    this.structureVersion++;
-                }
-                else if (!this.writeLockMarksStructure) {
-                    this.writeLockMarksStructure = true;
-                    this.structureVersion++;
-                }
-                return true;
-            }
         }
 
         /**
@@ -2010,47 +1800,16 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return 0;
         }
 
-
         public V findInTree(K keyToFind) {
-            int retryCount = 0;
-            if (keyToFind == null) {
-                return null;
-            }
-            Node<K, V> current = this.rootroot;
-            while (!current.tryLockRead()) {
-                Node.retryBackoff(++retryCount);
-            }
-            try {
-                Node<K, V> root = this.rootroot.right;
-                if (root == null) {
-                    return null;
+            Node<K, V> selectedChild = this.rootroot.right;
+            while (selectedChild != null) {
+                int cmp = keyToFind.compareTo(selectedChild.key);
+                if (cmp == 0) {
+                    return selectedChild.value;
                 }
-                while (!root.tryLockRead()) {
-                    Node.retryBackoff(++retryCount);
-                }
-
-                current.unlockRead();
-                current = root;
-
-                while (true) {
-                    int cmp = keyToFind.compareTo(current.key);
-                    if (cmp == 0) {
-                        return current.value;
-                    }
-                    Node<K, V> next = cmp < 0 ? current.left : current.right;
-                    if (next == null) {
-                        return null;
-                    }
-                    while (!next.tryLockRead()) {
-                        Node.retryBackoff(++retryCount);
-                    }
-                    current.unlockRead();
-                    current = next;
-                }
+                selectedChild = cmp < 0 ? selectedChild.left : cmp > 0 ? selectedChild.right : null;
             }
-            finally {
-                current.unlockRead();
-            }
+            return null;
         }
 
         EntryChain<K, V> snapshotEntries() {
