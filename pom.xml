@@ -13,6 +13,9 @@
         <maven.compiler.target>18</maven.compiler.target>
         <maven.compiler.release>18</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!-- customized.build.directory is used in build. you are able to override it in your profile -->
+        <customized.build.directory>${project.basedir}/target</customized.build.directory>
     </properties>
 
     <name>collection for instrument</name>
@@ -28,6 +31,7 @@
     </dependencies>
 
     <build>
+        <directory>${customized.build.directory}</directory>
         <plugins>
             <!-- ======== BASICS ========================== -->
             <!-- JAR (deploy-to-central depends on it)      -->
