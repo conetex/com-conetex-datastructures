@@ -1,197 +1,133 @@
-@startuml node_lock_state
+@startuml write_state
 !theme plain
-title AvlTree2mfr2 node-local lock state
+title Node-local write ownership
 hide empty description
-state "Unlocked\nowner=null, reads=0" as U
-state "Read-held\nactiveReadHolds > 0" as R
-state "Value write\nowner=current\nstructural=false" as VW
-state "Structural write\nowner=current\nversion odd" as SW
-state "Waiting writer/upgrader" as Q
-
-U --> R : lockRead / tryLockRead\nadd read hold
-R --> R : reentrant read acquire/release
-R --> U : final unlockRead\nnotifyAll
-U --> VW : lockValueWrite
-VW --> VW : reentrant value write
-VW --> SW : lockWrite or lockedMarkStructureOn\nversion++
-U --> SW : lockWrite / tryLockWrite\nversion++
-SW --> SW : reentrant write
-SW --> VW : lockedMarkStructureOff\nversion++
-VW --> U : final unlockWrite\nclear owner, notifyAll
-SW --> U : final unlockWrite\nversion++, clear owner, notifyAll
-R --> Q : lockUpgrade\nremove one read hold
-U --> Q : writer registers intent
-Q --> SW : reads=0 and no foreign writer
-SW --> U : lockDowngrade: unlock phase
-U --> R : lockDowngrade: later read acquire
-note bottom of U
-Upgrade and downgrade are not atomic.
-tryLockRead fails when any writer/upgrader waits.
-tryLockWrite ignores waiter counts.
+state "Unowned\nowner=null, holds=0\nversion even" as U
+state "Value-only write\nowner=current\nholds>0, version unchanged" as V
+state "Structural write\nowner=current\nholds>0, version odd" as S
+U --> V : lockValueWrite
+U --> S : lockWrite / version++
+V --> V : reentrant value acquire/release
+S --> S : reentrant write acquire/release
+V --> S : lockWrite or lockedMarkStructureOn\nversion++
+S --> V : lockedMarkStructureOff\nversion++
+V --> U : final unlockWrite\nclear owner, notifyAll
+S --> U : final unlockWrite\nversion++, clear owner, notifyAll
+note bottom
+A foreign owner waits on nodeLock.
+There is no read-lock state.
 end note
 @enduml
 
-@startuml lookup_vs_rotation
+@startuml optimistic_commit
 !theme plain
-title Hand-over-hand lookup versus rotation
-actor Lookup
-participant "node A" as A
-participant "node B" as B
-actor Rotation
-
-Lookup -> A : tryLockRead()
-activate A
-Lookup -> A : read selected child B
-Lookup -> B : tryLockRead()
-activate B
-Rotation -> A : lockWrite()
-note right: waits while A is read-held
-Lookup -> A : unlockRead()
-deactivate A
-Rotation -> A : acquires only after release
-Lookup -> B : compare/read next edge or value
-Lookup -> B : unlockRead()
-deactivate B
-note over Lookup,Rotation
-Lookup protects an edge by overlapping endpoint read holds.
-Rotation exclusion, not structureVersion, protects this traversal.
-end note
-@enduml
-
-@startuml optimistic_insert_vs_rotation
-!theme plain
-title Optimistic insertion traversal versus rotation
-actor Insert
-participant Parent
-participant Current
-participant "Rotation thread" as Rot
-
-Insert -> Parent : read parentVersion (even)
-Insert -> Current : read currentVersion (even), key, child
-Rot -> Parent : structural write acquire\nversion becomes odd
-Rot -> Current : structural write acquire\nversion becomes odd
-Rot -> Parent : rewire parent-child edge
-Rot -> Current : increment downRotationGeneration\nfor nodes moved down
-Rot -> Current : structural release\nversion becomes even, numerically changed
-Rot -> Parent : structural release\nversion becomes even, numerically changed
-Insert -> Current : re-read currentVersion
-alt version/relation/generation changed
-  Insert -> Insert : select validated recovery anchor\nor restart at root
-else snapshot still valid
-  Insert -> Insert : continue traversal
-end
-note over Insert,Rot
-Even parity alone is insufficient. Equality checks and generation checks
-must detect a complete rotation that began and ended between observations.
-end note
-@enduml
-
-@startuml insert_commit_vs_repair
-!theme plain
-title Leaf insertion commit versus repair rotation
+title Optimistic insert and commit-time validation
 actor Inserter
-actor Repair
 participant Parent
 participant Current
-participant Child
-
-Inserter -> Current : optimistic read: empty child edge
-Repair -> Parent : monitor + value write
-Repair -> Current : monitor + value write
-Repair -> Parent : lockedMarkStructureOn()
-Repair -> Current : lockedMarkStructureOn()
-Repair -> Child : lock required neighborhood
-Repair -> Parent : rotate / rewire
-Repair -> Current : generation and height updates
-Repair -> Child : unlock neighborhood
-Repair -> Current : lockedMarkStructureOff()
-Repair -> Parent : lockedMarkStructureOff()
-Inserter -> Current : lockWrite()
-Inserter -> Current : validate oldVersion + 1
-Inserter -> Parent : validate expected relation/version
+actor ConcurrentMutation
+Inserter -> Parent : read even parent version
+Inserter -> Current : read even version, key, child edge
+Inserter -> Current : recheck version and relation
+ConcurrentMutation -> Current : structural write acquire\nversion becomes odd
+ConcurrentMutation -> Current : mutate / release\nversion becomes next even value
+Inserter -> Current : lockWrite()\nversion becomes odd
+Inserter -> Current : expect observedVersion + 1
+Inserter -> Parent : validate version and relation
 alt overlap detected
-  Inserter -> Inserter : recover or restart; do not publish
-else validations pass
-  Inserter -> Current : publishChildLocked()
+ Inserter -> Inserter : recover locally or restart
+else stable candidate
+ Inserter -> Current : publish child
 end
 Inserter -> Current : unlockWrite()
 @enduml
 
-@startuml value_update
+@startuml update
 !theme plain
-title Value-only update relative to traversals
-actor Update
-actor "Optimistic insert traversal" as Opt
-actor "Read-locked lookup" as Read
+title Existing-key value update
+actor Inserter
 participant Node
-
-Update -> Node : lockValueWrite()
-activate Node
-note right: exclusive ownership; structureVersion unchanged
-Opt -> Node : read even structureVersion and topology
-note right: allowed because topology is unchanged
-Read -> Node : tryLockRead()
-Node --> Read : false while value writer owns node
-Update -> Node : volatile value assignment
-Update -> Node : unlockWrite()
-deactivate Node
-Read -> Node : tryLockRead() succeeds later
-Read -> Node : read value while read-held
+Inserter -> Node : optimistic traversal finds key
+Inserter -> Node : lockValueWrite()
+note right: exclusive owner; structureVersion unchanged
+Inserter -> Node : value = valueUpdate(value)
+Inserter -> Node : unlockWrite()
 @enduml
 
-@startuml upgrade_interleaving
+@startuml repair_rotation
 !theme plain
-title Two read-to-write upgrades
-actor T1
-actor T2
-participant Node
-
-T1 -> Node : owns one read hold
-T2 -> Node : owns one read hold
-T1 -> Node : lockUpgrade()\nwaitingUpgraders++, remove read
-T2 -> Node : lockUpgrade()\nwaitingUpgraders++, remove read
-note right: activeReadHolds becomes 0
-T1 -> Node : acquire structural write
-T2 -> Node : waits for foreign writer
-T1 -> Node : unlockWrite()
-T2 -> Node : acquire structural write
-note over T1,Node
-If T1 had two read holds, removing only one leaves an active self-owned
-read hold. T1 then waits for a condition it cannot satisfy: review point.
-end note
+title Insert-triggered repair and rotation
+actor Inserter
+participant Parent
+participant Current
+participant Children
+Inserter -> Parent : synchronized(parent)
+Inserter -> Parent : lockValueWrite()
+Inserter -> Current : synchronized(current)
+Inserter -> Current : lockValueWrite()
+Inserter -> Parent : revalidate relation
+alt topology change required
+ Inserter -> Parent : lockedMarkStructureOn()
+ Inserter -> Current : lockedMarkStructureOn()
+ Inserter -> Children : lock direct children and descendants
+ Inserter -> Parent : rotate / rewrite links
+ Inserter -> Current : recalculate heights and generations
+ Inserter -> Children : unlock descendants
+ Inserter -> Current : lockedMarkStructureOff()
+ Inserter -> Parent : lockedMarkStructureOff()
+else height-only repair
+ Inserter -> Current : recalculateHeightLocked()
+end
+Inserter -> Current : unlockWrite(), exit monitor
+Inserter -> Parent : unlockWrite(), exit monitor
 @enduml
 
-@startuml rotation_lock_order
+@startuml rotation_overlap
 !theme plain
-title Observed repair and rotation acquisition order
+title Rotation overlapping another optimistic insert
+actor Traversal
+actor Repair
+participant Parent
+participant Current
+Traversal -> Parent : sample even version and relation
+Traversal -> Current : sample even version and generation
+Repair -> Parent : mark structural (odd)
+Repair -> Current : mark structural (odd)
+Repair -> Current : lock neighborhood and rotate
+Repair -> Current : increment downRotationGeneration\nfor downward movement
+Repair -> Current : unmark structural (even, changed)
+Repair -> Parent : unmark structural (even, changed)
+Traversal -> Parent : revalidate version/relation
+Traversal -> Current : revalidate version/generation
+alt any validation changed
+ Traversal -> Traversal : recover or restart
+else snapshot valid
+ Traversal -> Traversal : continue
+end
+@enduml
+
+@startuml acquisition_order
+!theme plain
+title Repair acquisition order
 start
 :monitor(parent);
-:value-write lock(parent);
-:validate current.parent relation;
+:value-write(parent);
 :monitor(current);
-:value-write lock(current);
-:revalidate relation and local state;
-if (rotation required?) then (yes)
-  :mark parent structural;
-  :mark current structural;
-  :write-lock left child;
-  :write-lock right child;
-  :write-lock heavy-child descendants\nin local left-to-right order;
-  :optionally lock inner-pivot children;
-  :rewire volatile links;
-  :recalculate heights;
-  :increment downRotationGeneration\nfor downward moves;
-  :unlock descendants in reverse/local finally order;
-  :unmark current structural;
-  :unmark parent structural;
+:value-write(current);
+if (structural work?) then (yes)
+ :mark parent/current structural;
+ :write-lock direct children;
+ :write-lock heavy-side descendants;
+ :optionally lock inner-pivot descendants;
+ :rotate and update metadata;
+ :unlock descendants;
+ :unmark current/parent;
 endif
-:unlock write(current);
-:exit monitor(current);
-:unlock write(parent);
-:exit monitor(parent);
+:unlock current; exit current monitor;
+:unlock parent; exit parent monitor;
 stop
 note right
-The Java object monitor and nodeLock-based write ownership
-are distinct resources. New paths must preserve an acyclic order.
+Object monitors and nodeLock ownership are distinct.
+New paths must not introduce reverse-order cycles.
 end note
 @enduml

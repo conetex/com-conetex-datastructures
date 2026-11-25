@@ -2,6 +2,7 @@ package org.conetex.runtime.instrument.collection.benchmark;
 
 import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -162,7 +163,7 @@ public class AvlTreeScenario {
             this.scenarios = scenarios;
         }
 
-        static BenchmarkConfig fromSystemProperties() {
+        static BenchmarkConfig fromSystemProperties(boolean allowDefaultScenario) {
             int measurementIterations = readPositiveIntProperty(
                     PROP_MEASUREMENT_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS, MAX_ITERATIONS);
             if (System.getProperty("benchmark.operations") != null
@@ -172,12 +173,18 @@ public class AvlTreeScenario {
                     || System.getProperty("benchmark.baseSeed") != null) {
                 throw new IllegalArgumentException("Workload, JVM preparation, sampling and seed belong in scenario profiles");
             }
-            return new BenchmarkConfig(measurementIterations, readScenariosProperty());
+            return new BenchmarkConfig(measurementIterations, readScenariosProperty(allowDefaultScenario));
         }
 
-        private static List<Scenario> readScenariosProperty() {
+        private static List<Scenario> readScenariosProperty(boolean allowDefaultScenario) {
             String raw = System.getProperty(PROP_SCENARIOS);
-            if (raw == null || raw.isBlank()) throw new IllegalArgumentException("benchmark.scenarios requires .properties paths");
+            if (raw == null || raw.isBlank()) {
+                if (allowDefaultScenario) {
+                    return List.of(new Scenario("built-in-debug", 2, 400, false, 1_600,
+                            12_345, 10, 1, 4, 1, 5.0d));
+                }
+                throw new IllegalArgumentException("benchmark.scenarios requires .properties paths");
+            }
             List<Scenario> scenarios = new ArrayList<>();
             Set<String> names = new HashSet<>();
             for (String filename : raw.split(",", -1)) {
@@ -201,7 +208,7 @@ public class AvlTreeScenario {
     }
 
     public static void main(String[] args) {
-        BenchmarkConfig config=BenchmarkConfig.fromSystemProperties();
+        BenchmarkConfig config=BenchmarkConfig.fromSystemProperties(false);
         for (Scenario scenario:config.scenarios) {
             System.out.printf(Locale.ROOT,
                     "BENCHMARK_CONFIG scenario=%s threads=%d keyRange=%d prefilled=%s operations=%d baseSeed=%d operationsPerJvmWarmupIteration=%d jvmWarmupIterations=%d rounds=%d preconditioningRuns=%d minimumRelevantEffectPercent=%.6f measurementIterations=%d%n",
@@ -211,8 +218,9 @@ public class AvlTreeScenario {
     }
 
     @Test
+    @EnabledIfSystemProperty(named = PROP_SCENARIOS, matches = ".*\\S.*")
     void runTraversalStateBenchmark() throws Exception {
-        BenchmarkConfig config = BenchmarkConfig.fromSystemProperties();
+        BenchmarkConfig config = BenchmarkConfig.fromSystemProperties(true);
 
         for (Scenario scenario : config.scenarios) {
             System.out.printf(

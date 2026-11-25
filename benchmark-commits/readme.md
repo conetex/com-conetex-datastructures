@@ -30,6 +30,8 @@ A successful Maven run returns to the prompt without an error.
 
 The smoke profile verifies parsing, cloning, compilation, scheduling, measurement collection, MRE propagation, summary generation, and cleanup. Its timings are intentionally short. High CV or an `inconclusive` effect is not a smoke-test failure.
 
+The JUnit benchmark is skipped when `benchmark.scenarios` is absent or blank. If a debugger invokes the test despite that condition, it uses the small built-in `built-in-debug` scenario instead; its timings are not suitable for performance comparisons. Explicit scenario paths are still validated, and the runner's preflight requires a profile.
+
 Expected console phases resemble:
 
 ```text

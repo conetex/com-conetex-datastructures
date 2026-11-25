@@ -120,10 +120,7 @@ public final class AvlTree2mfr2 {
 
         /** Counts reentrant write holds; does not distinguish value-only from structural holds. */
         private int writeHoldCount;
-        /** Waiting non-upgrade write requests; fresh readers defer while this is positive per read-acquire predicate. */
-        private volatile int waitingWriters;
-        /** Waiting read-to-write upgrade requests. */
-        private volatile int waitingUpgraders;
+
         /** Current write-lock owner thread, if any. */
         private volatile Thread writeOwnerThread;
         /**
@@ -138,8 +135,7 @@ public final class AvlTree2mfr2 {
         /**
          * Waits until the current thread can acquire a node-local write hold.
          *
-         * <p>Fresh writers increment {@link #waitingWriters}; upgrades increment
-         * {@link #waitingUpgraders} and consume exactly one read hold before waiting. Acquisition
+         * <p>Fresh writers consume exactly one read hold before waiting. Acquisition
          * waits for all read holds and any foreign write owner to disappear. Write ownership is
          * reentrant. Entering structural mode changes {@link #structureVersion} from even to odd;
          * a value-only owner can be promoted to structural mode by a nested structural acquire.</p>
@@ -155,8 +151,6 @@ public final class AvlTree2mfr2 {
             boolean interrupted = false;
             synchronized (this.nodeLock) {
 
-                this.waitingWriters++;
-
                 while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
                 ) {
                     try {
@@ -166,8 +160,6 @@ public final class AvlTree2mfr2 {
                         interrupted = true;
                     }
                 }
-
-                this.waitingWriters--;
 
                 boolean outermostWriteLock = this.writeOwnerThread == null;
                 this.writeOwnerThread = current;
