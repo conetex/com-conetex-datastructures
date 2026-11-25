@@ -280,7 +280,7 @@ try {
         $scenarioDir = Join-Path $dir 'benchmark-scenarios-snapshot'
         New-Item -ItemType Directory -Force $scenarioDir | Out-Null
         foreach ($scenario in $scenarioItems) { Copy-Item -LiteralPath $scenario.Snapshot -Destination $scenarioDir -Force }
-        & mvn -q -f (Join-Path $dir 'pom.xml') -DskipTests test-compile
+        & mvn -q -f (Join-Path $dir 'pom.xml') '-DskipTests' '-Dcustomized.build.directory=target' test-compile
         if ($LASTEXITCODE) { throw "Build failed for '$c'." }
         $classpath = (Join-Path $dir 'target/test-classes') + [IO.Path]::PathSeparator + (Join-Path $dir 'target/classes')
         foreach ($scenario in $scenarioItems) {
