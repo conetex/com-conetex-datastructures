@@ -350,7 +350,7 @@ try {
     $summarizer = Join-Path $PSScriptRoot 'summarize.ps1'
     if (-not (Test-Path $summarizer)) { throw "PowerShell summarizer not found next to runner: $summarizer" }
     $ResultRoot = [IO.Path]::GetFullPath($ResultRoot)
-    $published = Join-Path $ResultRoot ('benchmark-commits\results-' + $stamp)
+    $published = Join-Path $ResultRoot ('benchmark-commits\target\' + $stamp)
     New-Item -ItemType Directory -Force $published | Out-Null
     $publishedCsv = Join-Path $published 'measurements.csv'
     Copy-Item -LiteralPath $csv -Destination $publishedCsv -Force

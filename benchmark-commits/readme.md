@@ -44,9 +44,9 @@ scenario 01 | round 1/3 | position 1/2 | commit 01 | HEAD | measured
 After completion, inspect:
 
 ```text
-benchmark-commits/results-<timestamp>/summary.md
-benchmark-commits/results-<timestamp>/summary.csv
-benchmark-commits/results-<timestamp>/measurements.csv
+benchmark-commits/target/<timestamp>/summary.md
+benchmark-commits/target/<timestamp>/summary.csv
+benchmark-commits/target/<timestamp>/measurements.csv
 ```
 
 ## Prerequisites

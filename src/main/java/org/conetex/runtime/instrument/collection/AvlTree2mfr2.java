@@ -109,12 +109,13 @@ public final class AvlTree2mfr2 {
 
         public final AtomicInteger blockedByInsert = new AtomicInteger(0);
         /*
-         * Node-local custom reentrant read/write protocol:
-         * - per-thread read ownership tracking
-         * - reentrant write ownership
-         * - value-only and structural write modes
-         * - read-to-write upgrade and write-to-read downgrade
+         * Node-local reentrant write-ownership protocol:
+         * - one owning thread with a reentrant hold count
+         * - value-only and structurally marked write modes
          * - structureVersion parity for optimistic traversal validation
+         *
+         * There is no read-lock mode. Optimistic traversal validates volatile structural state;
+         * the write protocol exclusively protects mutation and repair work on this node.
          */
         private final Object nodeLock = new Object();
 
@@ -133,18 +134,18 @@ public final class AvlTree2mfr2 {
         private boolean writeLockMarksStructure;
 
         /**
-         * Waits until the current thread can acquire a node-local write hold.
+         * Waits until the current thread can acquire a node-local reentrant write hold.
          *
-         * <p>Fresh writers consume exactly one read hold before waiting. Acquisition
-         * waits for all read holds and any foreign write owner to disappear. Write ownership is
-         * reentrant. Entering structural mode changes {@link #structureVersion} from even to odd;
-         * a value-only owner can be promoted to structural mode by a nested structural acquire.</p>
+         * <p>Acquisition waits only for a foreign write owner. On outermost acquisition,
+         * {@code markStructure} selects value-only or structurally marked ownership. Entering
+         * structural mode increments {@link #structureVersion} from even to odd. A reentrant
+         * structural acquisition can promote existing value-only ownership and increments the
+         * version exactly once for that promotion.</p>
          *
-         * <p>Interruption does not abort acquisition; interrupt status is restored after ownership
+         * <p>Interruption does not abort acquisition. Interrupt status is restored after ownership
          * has been obtained.</p>
          *
-         * @param markStructure whether this write ownership participates in structural-version marking
-         * @throws IllegalMonitorStateException if an upgrade is requested without a current read hold
+         * @param markStructure whether this acquisition must mark structural mutation
          */
         private void waitForWriteLock(boolean markStructure) {
             Thread current = Thread.currentThread();
@@ -196,8 +197,8 @@ public final class AvlTree2mfr2 {
          * Acquires a reentrant structural write hold for the current thread.
          *
          * <p>The outermost structural acquisition starts an odd {@link #structureVersion} period.
-         * Final release returns the version to even. Readers and foreign writers are excluded.
-         * Interruption does not cancel acquisition.</p>
+         * Final release returns the version to even. Foreign writers are excluded. Interruption
+         * does not cancel acquisition.</p>
          */
         public void lockWrite() {
             this.waitForWriteLock(true);
@@ -206,10 +207,9 @@ public final class AvlTree2mfr2 {
         /**
          * Acquires reentrant write ownership without initially marking a structural mutation.
          *
-         * <p>This mode excludes readers and foreign writers but leaves {@link #structureVersion}
-         * unchanged, allowing value replacement without invalidating optimistic structural
-         * snapshots. The owner may later enter structural mode with
-         * {@link #lockedMarkStructureOn()}.</p>
+         * <p>This mode excludes foreign writers but leaves {@link #structureVersion} unchanged,
+         * allowing value replacement without invalidating optimistic structural snapshots. The
+         * owner may later enter structural mode with {@link #lockedMarkStructureOn()}.</p>
          */
         private void lockValueWrite() {
             this.waitForWriteLock(false);
