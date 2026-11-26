@@ -1,128 +1,91 @@
-# `AvlTree2mfr2` write-locking protocol
+# `AvlTree2mfr2` concurrency protocol
 
 ## Source pin
 
 - Source: `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
-- SHA-256: `317a79e6ffb14e1b37a3dcf5ac52da53b5227784462d20582800fc5bf18697be`
-- Line endings: CRLF
-- Analysis date: 2026-11-25
+- SHA-256: `16e40218f315a611701d042cd7cff63de5e787eadd7dc5fab03f73161c6dbabd`
+- Analysis date: 2026-11-26
 
-This revision no longer has a read-lock mode. `findInTree()` is a naive single-thread helper. Concurrent insertion uses optimistic traversal plus exclusive node-local write ownership for mutation and repair.
+## Two independent node-local domains
 
-## Synchronization layers
+Each node has two independent monitors:
 
-1. **`nodeLock` monitor** protects write-owner bookkeeping.
-2. **Node-local write ownership** excludes foreign writers on one node.
-3. **`structureVersion`** invalidates optimistic structural snapshots.
-4. **`downRotationGeneration`** detects downward node movement across completed rotations.
-5. **`synchronized(node)` monitors** coordinate repair separately from `nodeLock`.
-6. **Volatile links and metadata** publish topology, value, height, version, and generation changes.
+| Domain | Monitor | Purpose |
+|---|---|---|
+| Value | `nodeValueLock` | Serializes `valueUpdate.update(existingValue)` for the same node. |
+| Structure | `nodeStructureLock` | Provides non-reentrant exclusive ownership of links and structural metadata. |
 
-The Java object monitor and `nodeLock` are distinct resources.
+A value update and structural repair/rotation on the same node may overlap. This is intentional: rotations preserve node identity and do not access `value`; deletion is not implemented.
 
-## Node-local ownership state
-
-| Field | Meaning |
-|---|---|
-| `nodeLock` | Monitor serializing owner and hold-count changes. |
-| `writeOwnerThread` | Current owner, or `null`; volatile for ownership queries. |
-| `writeHoldCount` | Reentrant depth of the current owner. |
-| `writeLockMarksStructure` | Whether current ownership is structurally marked. |
-| `structureVersion` | Even outside structural mutation; odd during a marked period. |
-
-Intended invariants:
-
-- `writeOwnerThread == null` iff `writeHoldCount == 0`.
-- Only the owner may release.
-- Value-only ownership leaves `structureVersion` unchanged.
-- Structural entry increments even to odd; structural exit increments odd to even.
-- Promotion from value-only to structural mode increments exactly once.
-
-## Acquisition modes
-
-### Structural write: `lockWrite()`
-
-`waitForWriteLock(true)` waits only while another thread owns the node. Ownership is reentrant. Outermost acquisition sets structural mode and increments `structureVersion`. Reentrant structural acquisition does not increment again unless it promotes an existing value-only period.
-
-### Value-only write: `lockValueWrite()`
-
-`waitForWriteLock(false)` obtains the same exclusive ownership without initially changing `structureVersion`. It is used for value replacement and the first stage of repair, where topology may not need to change.
-
-### Structural promotion
-
-`lockedMarkStructureOn()` converts already-held value-only ownership into a visible structural mutation period. `lockedMarkStructureOff()` ends that period while retaining ownership. Both rely on caller discipline and perform no ownership or state validation.
-
-### Interruption
-
-Blocking acquisition remembers `InterruptedException`, continues waiting until ownership is acquired, then restores the thread's interrupt status. Acquisition is not cancellable through interruption.
-
-## Release
-
-`unlockWrite()` decrements the reentrant count. Final release:
-
-1. ends structural marking if active by incrementing `structureVersion`;
-2. clears the structural flag;
-3. clears the owner;
-4. calls `notifyAll()` on `nodeLock`.
-
-## Optimistic validation
-
-Insert traversal does not own locks. It validates:
-
-- even `structureVersion` values;
-- unchanged numeric versions;
-- bidirectional parent-child relations;
-- expected child direction;
-- `downRotationGeneration` for recovery candidates.
-
-Even parity alone is insufficient: a complete mutation can begin and end between observations. Numeric equality detects that completed interval.
-
-`downRotationGeneration` is complementary. A node moved down by rotation may later have a stable even version yet be an invalid old recovery anchor.
-
-## Repair and rotation lock order
-
-A repair iteration observes this order:
+## Structure ownership states
 
 ```text
-monitor(parent)
-→ value-write(parent)
-→ monitor(current)
-→ value-write(current)
-→ mark parent/current structural when needed
-→ write-lock direct children
-→ write-lock heavy-child descendants
-→ optionally write-lock inner-pivot descendants
+UNOWNED
+  ├─ lockStructureStable() → STABLE_EXCLUSIVE
+  │                           └─ lockedMarkStructureOn() → STRUCTURAL_MUTATION
+  └─ lockStructureWrite() → STRUCTURAL_MUTATION
+
+STABLE_EXCLUSIVE     ─ unlockStructure() → UNOWNED
+STRUCTURAL_MUTATION  ─ lockedMarkStructureOff() → STABLE_EXCLUSIVE
+STRUCTURAL_MUTATION  ─ unlockStructure() → UNOWNED, restoring even version
 ```
 
-Rotation methods acquire no locks. Their callers must hold the complete mutation neighborhood. Descendant locks are released by enclosing `finally` blocks; parent/current remain owned by the repair iteration until its cleanup.
+Structure ownership is non-reentrant. Acquiring a node already owned by the current thread throws `IllegalMonitorStateException`.
 
-## Publication and linearization candidates
+### Stable ownership
 
-- Existing-key update: volatile `value` assignment under value-only ownership.
-- New child: assignment to `left` or `right` under structural ownership after commit-time validation.
-- Empty tree: assignment to `rootroot.right` under sentinel structural ownership.
-- Rotation: a multi-field transition, not one obvious Java-level atomic write; safety comes from ownership plus optimistic invalidation.
+`lockStructureStable()` excludes every other structure owner but does not change `structureVersion`. Repair uses it to stabilize parent/current links and heights before deciding whether topology must change.
 
-## Progress properties
+### Structurally marked ownership
 
-Established:
+`lockStructureWrite()` acquires exclusive ownership and makes `structureVersion` odd. Stable ownership can be promoted with `lockedMarkStructureOn()` and returned to stable ownership with `lockedMarkStructureOff()`.
 
-- foreign-owner waits recheck the predicate after wakeup;
-- ownership is reentrant;
-- final release wakes all waiters;
-- optimistic retry uses `Thread.onSpinWait()` and yields every 64 retries.
+Mark-on/off validate ownership and marking state. Incorrect state transitions fail immediately.
 
-Not established:
+## Optimistic traversal
 
-- FIFO fairness;
-- starvation freedom;
-- bounded optimistic retries;
-- global deadlock freedom across object monitors and node locks;
-- lock-free or wait-free progress.
+Insert traversal takes neither lock. It validates:
 
-## Current boundaries
+- even and unchanged `structureVersion`;
+- expected parent-child direction and reverse parent pointer;
+- `downRotationGeneration` for recovery candidates.
 
-- No protocol-level read lock remains.
-- `findInTree()` is not concurrent-safe and is outside the insert protocol.
-- Delete remains outside the implemented concurrency design.
-- General correctness depends on every topology mutation participating in structural versioning and generation maintenance.
+`structureVersion` identifies structural mutation intervals. `downRotationGeneration` detects that a candidate moved downward across a completed rotation.
+
+Before publishing a child, insert acquires structurally marked ownership and repeats version/relation/edge validation.
+
+## Value updates
+
+For an existing key:
+
+```java
+synchronized (node.nodeValueLock) {
+    node.value = valueUpdate.update(node.value);
+}
+```
+
+This preserves exactly-once callback execution and prevents lost updates on the same node. It does not block structural ownership and does not change `structureVersion`.
+
+## Repair and rotation
+
+Repair retains its admission monitors and acquires resources in this order:
+
+```text
+synchronized(parent)
+→ stable structure ownership(parent)
+→ synchronized(current)
+→ stable structure ownership(current)
+→ mark parent/current structural when topology may change
+→ structurally lock descendants required by rotation
+```
+
+The outer object monitors are retained because measurement showed they provide beneficial admission control before contenders enter the `nodeStructureLock` wait/notify protocol.
+
+Rotation methods acquire no locks. Callers must own the complete structure neighborhood whose links or heights are modified.
+
+## Progress and visibility
+
+- Structural exclusion uses `wait()`/`notifyAll()` on `nodeStructureLock`.
+- Interruption does not cancel acquisition; interrupt status is restored after acquisition.
+- Value and topology fields are volatile for publication.
+- No FIFO, starvation-freedom, bounded-retry, lock-free, or wait-free guarantee is established.

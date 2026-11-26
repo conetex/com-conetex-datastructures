@@ -38,10 +38,10 @@ public final class RotationStressTreeSupport {
 
                     AvlTree2mfr2.Node<K, V> parent = (AvlTree2mfr2.Node<K, V>) current.parent;
 
-                    if(! parent.isLockWrite() //! subclassIsWriteLocked(parent)
+                    if(! parent.isStructureLockedByCurrentThread() //! subclassIsWriteLocked(parent)
                     ){
                         //subclassLockWrite(parent);
-                        parent.lockWrite();
+                        parent.lockStructureWrite();
                     }
                     try {
                         if (current.parent != parent ||
@@ -51,7 +51,7 @@ public final class RotationStressTreeSupport {
                             continue loopRetryBalanceCurrent;
                         }
                         //subclassLockWrite(current);
-                        current.lockWrite();
+                        current.lockStructureWrite();
 
                         try {
 
@@ -62,12 +62,12 @@ public final class RotationStressTreeSupport {
                         }
                         finally {
                             //subclassUnlockWrite(current);
-                            current.unlockWrite();
+                            current.unlockStructure();
                         }
                     }
                     finally {
                         //subclassUnlockWrite(parent);
-                        parent.unlockWrite();
+                        parent.unlockStructure();
                     }
                 }
 
@@ -91,12 +91,12 @@ public final class RotationStressTreeSupport {
 
             if (left != null) {
                 //subclassLockWrite(left);
-                left.lockWrite();
+                left.lockStructureWrite();
                 leftLocked = true;
             }
             if (right != null) {
                 //subclassLockWrite(right);
-                right.lockWrite();
+                right.lockStructureWrite();
                 rightLocked = true;
             }
 
@@ -105,11 +105,11 @@ public final class RotationStressTreeSupport {
                 // Path changed - unlock what we locked and retry
                 if (rightLocked) {
                     //subclassUnlockWrite(right);
-                    right.unlockWrite();
+                    right.unlockStructure();
                 }
                 if (leftLocked) {
                     //subclassUnlockWrite(left);
-                    left.unlockWrite();
+                    left.unlockStructure();
                 }
                 System.err.println("this can not be, because current is locked");
             }
@@ -122,11 +122,11 @@ public final class RotationStressTreeSupport {
             finally {
                 if (rightLocked) {
                     //subclassUnlockWrite(right);
-                    right.unlockWrite();
+                    right.unlockStructure();
                 }
                 if (leftLocked) {
                     //subclassUnlockWrite(left);
-                    left.unlockWrite();
+                    left.unlockStructure();
                 }
             }
         }
@@ -161,12 +161,12 @@ public final class RotationStressTreeSupport {
             boolean leftRightLocked = false;
             if (leftLeft != null) {
                 //subclassLockWrite(leftLeft);
-                leftLeft.lockWrite();
+                leftLeft.lockStructureWrite();
                 leftLeftLocked = true;
             }
             if (leftRight != null) {
                 //subclassLockWrite(leftRight);
-                leftRight.lockWrite();
+                leftRight.lockStructureWrite();
                 leftRightLocked = true;
             }
 
@@ -175,11 +175,11 @@ public final class RotationStressTreeSupport {
                 // Unlock and retry
                 if (leftRightLocked) {
                     //subclassUnlockWrite(leftRight);
-                    leftRight.unlockWrite();
+                    leftRight.unlockStructure();
                 }
                 if (leftLeftLocked) {
                     //subclassUnlockWrite(leftLeft);
-                    leftLeft.unlockWrite();
+                    leftLeft.unlockStructure();
                 }
                 System.err.println("this can not be, because left is locked");
             }
@@ -194,12 +194,12 @@ public final class RotationStressTreeSupport {
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
                         //subclassLockWrite(innerLeft);
-                        innerLeft.lockWrite();
+                        innerLeft.lockStructureWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
                         //subclassLockWrite(innerRight);
-                        innerRight.lockWrite();
+                        innerRight.lockStructureWrite();
                         innerRightLocked = true;
                     }
 
@@ -208,11 +208,11 @@ public final class RotationStressTreeSupport {
                         // Unlock and retry
                         if (innerRightLocked) {
                             //subclassUnlockWrite(innerRight);
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
                             //subclassUnlockWrite(innerLeft);
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                         System.err.println("this can not be, because leftRight is locked");
                     }
@@ -224,11 +224,11 @@ public final class RotationStressTreeSupport {
                     } finally {
                         if (innerRightLocked) {
                             //subclassUnlockWrite(innerRight);
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
                             //subclassUnlockWrite(innerLeft);
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                     }
                 }
@@ -238,11 +238,11 @@ public final class RotationStressTreeSupport {
             } finally {
                 if (leftRightLocked) {
                     //subclassUnlockWrite(leftRight);
-                    leftRight.unlockWrite();
+                    leftRight.unlockStructure();
                 }
                 if (leftLeftLocked) {
                     //subclassUnlockWrite(leftLeft);
-                    leftLeft.unlockWrite();
+                    leftLeft.unlockStructure();
                 }
             }
 
@@ -255,12 +255,12 @@ public final class RotationStressTreeSupport {
             boolean rightRightLocked = false;
             if (rightLeft != null) {
                 //subclassLockWrite(rightLeft);
-                rightLeft.lockWrite();
+                rightLeft.lockStructureWrite();
                 rightLeftLocked = true;
             }
             if (rightRight != null) {
                 //subclassLockWrite(rightRight);
-                rightRight.lockWrite();
+                rightRight.lockStructureWrite();
                 rightRightLocked = true;
             }
 
@@ -269,11 +269,11 @@ public final class RotationStressTreeSupport {
                 // Unlock and retry
                 if (rightRightLocked) {
                     //subclassUnlockWrite(rightRight);
-                    rightRight.unlockWrite();
+                    rightRight.unlockStructure();
                 }
                 if (rightLeftLocked) {
                     //subclassUnlockWrite(rightLeft);
-                    rightLeft.unlockWrite();
+                    rightLeft.unlockStructure();
                 }
                 System.err.println("this can not be, because right is locked");
             }
@@ -287,12 +287,12 @@ public final class RotationStressTreeSupport {
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
                         //subclassLockWrite(innerLeft);
-                        innerLeft.lockWrite();
+                        innerLeft.lockStructureWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
                         //subclassLockWrite(innerRight);
-                        innerRight.lockWrite();
+                        innerRight.lockStructureWrite();
                         innerRightLocked = true;
                     }
 
@@ -301,11 +301,11 @@ public final class RotationStressTreeSupport {
                         // Unlock and retry
                         if (innerRightLocked) {
                             //subclassUnlockWrite(innerRight);
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
                             //subclassUnlockWrite(innerLeft);
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                         System.err.println("this can not be, because rightLeft is locked");
                     }
@@ -317,11 +317,11 @@ public final class RotationStressTreeSupport {
                     } finally {
                         if (innerRightLocked) {
                             //subclassUnlockWrite(innerRight);
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
                             //subclassUnlockWrite(innerLeft);
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                     }
                 }
@@ -331,11 +331,11 @@ public final class RotationStressTreeSupport {
             } finally {
                 if (rightRightLocked) {
                     //subclassUnlockWrite(rightRight);
-                    rightRight.unlockWrite();
+                    rightRight.unlockStructure();
                 }
                 if (rightLeftLocked) {
                     //subclassUnlockWrite(rightLeft);
-                    rightLeft.unlockWrite();
+                    rightLeft.unlockStructure();
                 }
             }
         }

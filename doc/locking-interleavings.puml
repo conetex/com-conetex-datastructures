@@ -1,133 +1,82 @@
-@startuml write_state
+@startuml structure_state
 !theme plain
-title Node-local write ownership
+title Non-reentrant structure ownership
 hide empty description
-state "Unowned\nowner=null, holds=0\nversion even" as U
-state "Value-only write\nowner=current\nholds>0, version unchanged" as V
-state "Structural write\nowner=current\nholds>0, version odd" as S
-U --> V : lockValueWrite
-U --> S : lockWrite / version++
-V --> V : reentrant value acquire/release
-S --> S : reentrant write acquire/release
-V --> S : lockWrite or lockedMarkStructureOn\nversion++
-S --> V : lockedMarkStructureOff\nversion++
-V --> U : final unlockWrite\nclear owner, notifyAll
-S --> U : final unlockWrite\nversion++, clear owner, notifyAll
-note bottom
-A foreign owner waits on nodeLock.
-There is no read-lock state.
+state "Unowned\nversion even" as U
+state "Stable exclusive\nversion unchanged" as S
+state "Structural mutation\nversion odd" as M
+U --> S : lockStructureStable()
+U --> M : lockStructureWrite()\nversion++
+S --> M : lockedMarkStructureOn()\nversion++
+M --> S : lockedMarkStructureOff()\nversion++
+S --> U : unlockStructure()
+M --> U : unlockStructure()\nversion++, clear owner
+S --> S : nested acquire / exception
+M --> M : nested acquire / exception
+@enduml
+
+@startuml value_structure_overlap
+!theme plain
+title Value update overlapping rotation
+actor Updater
+actor Repair
+participant Node
+Updater -> Node : enter nodeValueLock
+Updater -> Node : valueUpdate(existingValue)
+Repair -> Node : acquire structure ownership
+Repair -> Node : mark structural / version odd
+Repair -> Node : rewire links and repair height
+Repair -> Node : unmark and release
+Updater -> Node : volatile value assignment
+Updater -> Node : exit nodeValueLock
+note over Updater,Repair
+The operations may overlap intentionally.
+Rotation preserves node identity and does not access value.
 end note
 @enduml
 
-@startuml optimistic_commit
+@startuml insert_publish
 !theme plain
-title Optimistic insert and commit-time validation
+title Optimistic insert publication
 actor Inserter
 participant Parent
 participant Current
-actor ConcurrentMutation
-Inserter -> Parent : read even parent version
-Inserter -> Current : read even version, key, child edge
-Inserter -> Current : recheck version and relation
-ConcurrentMutation -> Current : structural write acquire\nversion becomes odd
-ConcurrentMutation -> Current : mutate / release\nversion becomes next even value
-Inserter -> Current : lockWrite()\nversion becomes odd
-Inserter -> Current : expect observedVersion + 1
-Inserter -> Parent : validate version and relation
-alt overlap detected
- Inserter -> Inserter : recover locally or restart
-else stable candidate
+Inserter -> Parent : sample even version/relation
+Inserter -> Current : sample even version and empty edge
+Inserter -> Current : lockStructureWrite()\nversion becomes odd
+Inserter -> Current : validate observedVersion + 1
+Inserter -> Parent : validate parent version/relation
+alt validation fails
+ Inserter -> Current : unlockStructure()
+ Inserter -> Inserter : recover or restart
+else stable
  Inserter -> Current : publish child
+ Inserter -> Current : unlockStructure()\nversion becomes even
 end
-Inserter -> Current : unlockWrite()
 @enduml
 
-@startuml update
+@startuml repair
 !theme plain
-title Existing-key value update
-actor Inserter
-participant Node
-Inserter -> Node : optimistic traversal finds key
-Inserter -> Node : lockValueWrite()
-note right: exclusive owner; structureVersion unchanged
-Inserter -> Node : value = valueUpdate(value)
-Inserter -> Node : unlockWrite()
-@enduml
-
-@startuml repair_rotation
-!theme plain
-title Insert-triggered repair and rotation
-actor Inserter
-participant Parent
-participant Current
-participant Children
-Inserter -> Parent : synchronized(parent)
-Inserter -> Parent : lockValueWrite()
-Inserter -> Current : synchronized(current)
-Inserter -> Current : lockValueWrite()
-Inserter -> Parent : revalidate relation
-alt topology change required
- Inserter -> Parent : lockedMarkStructureOn()
- Inserter -> Current : lockedMarkStructureOn()
- Inserter -> Children : lock direct children and descendants
- Inserter -> Parent : rotate / rewrite links
- Inserter -> Current : recalculate heights and generations
- Inserter -> Children : unlock descendants
- Inserter -> Current : lockedMarkStructureOff()
- Inserter -> Parent : lockedMarkStructureOff()
-else height-only repair
- Inserter -> Current : recalculateHeightLocked()
-end
-Inserter -> Current : unlockWrite(), exit monitor
-Inserter -> Parent : unlockWrite(), exit monitor
-@enduml
-
-@startuml rotation_overlap
-!theme plain
-title Rotation overlapping another optimistic insert
-actor Traversal
+title Repair staging and structural promotion
 actor Repair
 participant Parent
 participant Current
-Traversal -> Parent : sample even version and relation
-Traversal -> Current : sample even version and generation
-Repair -> Parent : mark structural (odd)
-Repair -> Current : mark structural (odd)
-Repair -> Current : lock neighborhood and rotate
-Repair -> Current : increment downRotationGeneration\nfor downward movement
-Repair -> Current : unmark structural (even, changed)
-Repair -> Parent : unmark structural (even, changed)
-Traversal -> Parent : revalidate version/relation
-Traversal -> Current : revalidate version/generation
-alt any validation changed
- Traversal -> Traversal : recover or restart
-else snapshot valid
- Traversal -> Traversal : continue
+participant Descendants
+Repair -> Parent : synchronized(parent)
+Repair -> Parent : lockStructureStable()
+Repair -> Current : synchronized(current)
+Repair -> Current : lockStructureStable()
+alt height-only or already valid
+ Repair -> Current : repair/check metadata
+else topology change
+ Repair -> Parent : lockedMarkStructureOn()
+ Repair -> Current : lockedMarkStructureOn()
+ Repair -> Descendants : lockStructureWrite() neighborhood
+ Repair -> Parent : rotate / recalculate / generations
+ Repair -> Descendants : unlockStructure()
+ Repair -> Current : lockedMarkStructureOff()
+ Repair -> Parent : lockedMarkStructureOff()
 end
-@enduml
-
-@startuml acquisition_order
-!theme plain
-title Repair acquisition order
-start
-:monitor(parent);
-:value-write(parent);
-:monitor(current);
-:value-write(current);
-if (structural work?) then (yes)
- :mark parent/current structural;
- :write-lock direct children;
- :write-lock heavy-side descendants;
- :optionally lock inner-pivot descendants;
- :rotate and update metadata;
- :unlock descendants;
- :unmark current/parent;
-endif
-:unlock current; exit current monitor;
-:unlock parent; exit parent monitor;
-stop
-note right
-Object monitors and nodeLock ownership are distinct.
-New paths must not introduce reverse-order cycles.
-end note
+Repair -> Current : unlockStructure(), exit monitor
+Repair -> Parent : unlockStructure(), exit monitor
 @enduml

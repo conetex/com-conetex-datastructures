@@ -81,7 +81,7 @@ public final class AvlTree2mfr2 {
 
         /**
          * Publishes an already constructed leaf on the selected empty child edge.
-         * Caller holds this node's write lock and has validated the edge.
+         * Caller holds structurally marked ownership of this node and has validated the edge.
          * Does not acquire/release locks or propagate heights.
          */
         protected void publishChildLocked(Node<K, V> inserted, boolean leftSide) {
@@ -107,53 +107,57 @@ public final class AvlTree2mfr2 {
         }
 
         /*
-         * Node-local reentrant write-ownership protocol:
-         * - one owning thread with a reentrant hold count
-         * - value-only and structurally marked write modes
-         * - structureVersion parity for optimistic traversal validation
+         * Node-local concurrency protocol with independent value and structure domains:
+         * - nodeValueLock serializes updates of this node's value
+         * - nodeStructureLock provides non-reentrant exclusive structure ownership
+         * - stable structure ownership does not change structureVersion
+         * - structurally marked ownership changes structureVersion parity
          *
-         * There is no read-lock mode. Optimistic traversal validates volatile structural state;
-         * the write protocol exclusively protects mutation and repair work on this node.
+         * Value updates may overlap structural repair and rotation on the same node. Optimistic
+         * traversal validates volatile structural state and does not participate in either lock.
          */
-        private final Object nodeLock = new Object();
+        private final Object nodeStructureLock = new Object();
 
-        /** Counts reentrant write holds; does not distinguish value-only from structural holds. */
-        private int writeHoldCount;
+        private final Object nodeValueLock = new Object();
 
-        /** Current write-lock owner thread, if any. */
+        /** Current non-reentrant structure-lock owner thread, if any. */
         private volatile Thread writeOwnerThread;
         /**
-         * Optimistic snapshots expect an even value. Structural mutation periods are represented by odd values:
-         * structural entry/exit changes parity, while value-only writes leave this unchanged unless structural
-         * marking is explicitly enabled.
+         * Optimistic snapshots expect an even value. Structurally marked mutation periods are
+         * represented by odd values. Value updates use {@link #nodeValueLock} independently and
+         * never change this version.
          */
         private volatile long structureVersion;
-        /** True when current write ownership is structurally marked and thus participates in structureVersion parity transitions. */
+        /** True when current structure ownership is marked as a topology mutation. */
         private boolean writeLockMarksStructure;
 
         /**
-         * Waits until the current thread can acquire a node-local reentrant write hold.
+         * Waits until the current thread can acquire non-reentrant exclusive structure ownership.
          *
-         * <p>Acquisition waits only for a foreign write owner. On outermost acquisition,
-         * {@code markStructure} selects value-only or structurally marked ownership. Entering
-         * structural mode increments {@link #structureVersion} from even to odd. A reentrant
-         * structural acquisition can promote existing value-only ownership and increments the
-         * version exactly once for that promotion.</p>
+         * <p>Acquisition waits for any current structure owner. If {@code markStructure} is true,
+         * acquisition immediately starts a structural mutation window by incrementing
+         * {@link #structureVersion} from even to odd. Otherwise the ownership stabilizes the node
+         * for inspection and height repair without invalidating optimistic traversal.</p>
          *
          * <p>Interruption does not abort acquisition. Interrupt status is restored after ownership
          * has been obtained.</p>
          *
-         * @param markStructure whether this acquisition must mark structural mutation
+         * @param markStructure whether acquisition immediately starts a structural mutation window
+         * @throws IllegalMonitorStateException if the current thread already owns this structure lock
          */
         private void waitForWriteLock(boolean markStructure) {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
-            synchronized (this.nodeLock) {
+            synchronized (this.nodeStructureLock) {
 
+                if (this.writeOwnerThread == current) {
+                    throw new IllegalMonitorStateException(
+                            "current thread already owns the structure lock");
+                }
                 while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
                 ) {
                     try {
-                        this.nodeLock.wait();
+                        this.nodeStructureLock.wait();
                     }
                     catch (InterruptedException e) {
                         interrupted = true;
@@ -162,7 +166,7 @@ public final class AvlTree2mfr2 {
 
                 boolean outermostWriteLock = this.writeOwnerThread == null;
                 this.writeOwnerThread = current;
-                this.writeHoldCount++;
+                //this.writeHoldCount++;
                 if (outermostWriteLock) {
                     this.writeLockMarksStructure = markStructure;
                     if (markStructure) {
@@ -180,58 +184,65 @@ public final class AvlTree2mfr2 {
         }
 
         /**
-         * Tests whether the current thread owns this node's write lock.
+         * Tests whether the current thread owns this node's structure lock.
          *
          * <p>This is an ownership query, not a general locked-state query: it returns {@code false}
-         * when another thread owns the write lock.</p>
+         * when another thread owns the structure lock.</p>
          *
-         * @return {@code true} if the current thread is the write owner
+         * @return {@code true} if the current thread is the structure owner
          */
-        public boolean isLockWrite() {
+        public boolean isStructureLockedByCurrentThread() {
             return this.writeOwnerThread == Thread.currentThread();
         }
 
         /**
-         * Acquires a reentrant structural write hold for the current thread.
+         * Acquires non-reentrant exclusive structure ownership and immediately marks mutation.
          *
-         * <p>The outermost structural acquisition starts an odd {@link #structureVersion} period.
-         * Final release returns the version to even. Foreign writers are excluded. Interruption
-         * does not cancel acquisition.</p>
+         * <p>Acquisition starts an odd {@link #structureVersion} period. Release returns the
+         * version to even. Other structure owners are excluded. Value updates on
+         * {@link #nodeValueLock} may overlap this ownership. Interruption does not cancel
+         * acquisition.</p>
          */
-        public void lockWrite() {
+        public void lockStructureWrite() {
             this.waitForWriteLock(true);
         }
 
         /**
-         * Acquires reentrant write ownership without initially marking a structural mutation.
+         * Acquires non-reentrant exclusive structure ownership without marking a mutation.
          *
-         * <p>This mode excludes foreign writers but leaves {@link #structureVersion} unchanged,
-         * allowing value replacement without invalidating optimistic structural snapshots. The
-         * owner may later enter structural mode with {@link #lockedMarkStructureOn()}.</p>
+         * <p>This stabilizes links and height metadata for repair inspection while leaving
+         * {@link #structureVersion} unchanged. Before changing topology, the owner must call
+         * {@link #lockedMarkStructureOn()}.</p>
          */
-        private void lockValueWrite() {
+        private void lockStructureStable() {
             this.waitForWriteLock(false);
         }
 
         /**
-         * Starts structural-version marking during value-only write ownership.
+         * Promotes stable structure ownership to a structurally marked mutation window.
          *
-         * <p>The caller must own the write lock and must not already have structural marking
-         * enabled. This method performs no ownership check. Incrementing
-         * {@link #structureVersion} publishes an odd version so optimistic traversals reject the
-         * mutation window.</p>
+         * <p>The caller must own the structure lock and marking must currently be inactive.
+         * Incrementing {@link #structureVersion} publishes an odd version so optimistic traversals
+         * reject the mutation window.</p>
          */
         private void lockedMarkStructureOn() {
+            if (this.writeOwnerThread != Thread.currentThread()) {
+                throw new IllegalMonitorStateException(
+                        "current thread does not own the structure lock");
+            }
+            if (this.writeLockMarksStructure) {
+                throw new IllegalStateException(
+                        "structure mutation is already marked");
+            }
             this.writeLockMarksStructure = true;
             this.structureVersion++;
         }
 
         /**
-         * Ends an explicitly started structural mutation window while retaining write ownership.
+         * Ends a structural mutation window while retaining stable structure ownership.
          *
-         * <p>The caller must own the write lock and structural marking must be active. This method
-         * performs no ownership check. Incrementing {@link #structureVersion} restores even parity
-         * before clearing the mode flag.</p>
+         * <p>The caller must own the structure lock and marking must be active. Incrementing
+         * {@link #structureVersion} restores even parity before clearing the marking flag.</p>
          */
         private void lockedMarkStructureOff() {
             this.structureVersion++;
@@ -239,27 +250,29 @@ public final class AvlTree2mfr2 {
         }
 
         /**
-         * Releases one reentrant write hold owned by the current thread.
+         * Releases the current thread's exclusive structure ownership.
          *
-         * <p>Only final release clears {@link #writeOwnerThread} and wakes waiters. If structural
-         * marking is active, final release increments {@link #structureVersion} to restore even
-         * parity before publishing the node as write-unowned.</p>
+         * <p>If structural marking is still active, release increments {@link #structureVersion}
+         * to restore even parity before clearing ownership and waking waiters.</p>
          *
-         * @throws IllegalMonitorStateException if the current thread is not the write owner
+         * @throws IllegalMonitorStateException if the current thread is not the structure owner
          */
-        public void unlockWrite() {
-            synchronized (this.nodeLock) {
+        public void unlockStructure() {
+            synchronized (this.nodeStructureLock) {
                 if (this.writeOwnerThread != Thread.currentThread()) {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
-                if (--this.writeHoldCount == 0) {
+                //if (--this.writeHoldCount == 0) {
                     if (this.writeLockMarksStructure) {
                         this.structureVersion++;
                         this.writeLockMarksStructure = false;
                     }
                     this.writeOwnerThread = null;
-                    this.nodeLock.notifyAll();
-                }
+                    this.nodeStructureLock.notifyAll();
+                //}
+                //else{
+                //    System.err.println("this never happens");
+                //}
             }
             //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
@@ -312,7 +325,7 @@ public final class AvlTree2mfr2 {
 
         /**
          * Repair entry wrapper.
-         * May release a write lock currently held on {@code current.parent} before delegating
+         * May release structure ownership currently held on {@code current.parent} before delegating
          * (and on the skip-repair fast-return path).
          * The delegated implementation manages its own repair-loop locks.
          * Callers must not assume a previously held parent lock is still held after return.
@@ -327,8 +340,8 @@ public final class AvlTree2mfr2 {
 
         protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
             if (current.parent instanceof Node<K, V> parent) {
-                if(parent.isLockWrite()){
-                    parent.unlockWrite();
+                if(parent.isStructureLockedByCurrentThread()){
+                    parent.unlockStructure();
                 }
             }
         }
@@ -336,8 +349,8 @@ public final class AvlTree2mfr2 {
         /**
          * Iterative repair implementation.
          * Each iteration derives {@code parent} from the live {@code current.parent} reference,
-         * then locks {@code parent} and {@code current} locally for that iteration.
-         * Those iteration locks are released before retrying or advancing.
+         * then acquires stable structure ownership of {@code parent} and {@code current} for that
+         * iteration. That ownership is released before retrying or advancing.
          * Child/grandchild locks needed for local rebalance are managed by called methods.
          * This method intentionally returns without retaining an iteration lock.
          */
@@ -386,7 +399,7 @@ public final class AvlTree2mfr2 {
                 boolean localRebalanceExecuted, boolean descending) { }
 
         /** Executes one repair iteration including relation retries.
-         * Returns after iteration locks and monitors have been released.
+         * Returns after iteration structure ownership and object monitors have been released.
          * Continuation direction is intentionally calculated by the caller.
          */
         protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
@@ -405,15 +418,15 @@ public final class AvlTree2mfr2 {
             int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
             int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
             synchronized(parent) {
-                if (!parent.isLockWrite()) {
-                    parent.lockValueWrite();
+                if (!parent.isStructureLockedByCurrentThread()) {
+                    parent.lockStructureStable();
                 }
                 try {
                     if (current.parent != parent || !isDirectChild(parent, current)) {
                         continue loopRetryBalanceCurrent;
                     }
                     synchronized (current) {
-                        current.lockValueWrite();
+                        current.lockStructureStable();
                         try {
                             if (current.parent != parent || !isDirectChild(parent, current)) {
                                 System.err.println("this can not happen since parent is locked - but looks like it can");
@@ -470,11 +483,11 @@ public final class AvlTree2mfr2 {
                             }
                             break loopRetryBalanceCurrent;
                         } finally {
-                            current.unlockWrite();
+                            current.unlockStructure();
                         }
                     }
                 } finally {
-                    parent.unlockWrite();
+                    parent.unlockStructure();
                 }
             }
         }
@@ -486,7 +499,7 @@ public final class AvlTree2mfr2 {
 
         /**
          * Local snapshot rebalance entry.
-         * Preconditions: {@code parent} and {@code current} are already write-locked by the caller.
+         * Preconditions: the caller owns the structure locks of {@code parent} and {@code current}.
          * Acquires direct-child locks for non-null {@code left}/{@code right}, delegates balance
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
@@ -504,11 +517,11 @@ public final class AvlTree2mfr2 {
                 }
 
                 if (left != null) {
-                    left.lockWrite();
+                    left.lockStructureWrite();
                     leftLocked = true;
                 }
                 if (right != null) {
-                    right.lockWrite();
+                    right.lockStructureWrite();
                     rightLocked = true;
                 }
 
@@ -516,10 +529,10 @@ public final class AvlTree2mfr2 {
                 if (current.left != left || current.right != right) {
                     // Path changed - unlock what we locked and retry
                     if (rightLocked) {
-                        right.unlockWrite();
+                        right.unlockStructure();
                     }
                     if (leftLocked) {
-                        left.unlockWrite();
+                        left.unlockStructure();
                     }
                     System.err.println("this can not be, because current is locked");
                 }
@@ -531,17 +544,17 @@ public final class AvlTree2mfr2 {
                 }
                 finally {
                     if (rightLocked) {
-                        right.unlockWrite();
+                        right.unlockStructure();
                     }
                     if (leftLocked) {
-                        left.unlockWrite();
+                        left.unlockStructure();
                     }
                 }
         }
 
         /**
          * Local rebalance decision with pre-locked neighborhood.
-         * Expected locked inputs: {@code parent}, {@code current}, and each non-null supplied
+         * Expected structure-locked inputs: {@code parent}, {@code current}, and each non-null supplied
          * direct child ({@code left}, {@code right}).
          * Chooses and invokes local rebalance action without acquiring or releasing
          * {@code parent}/{@code current}/{@code left}/{@code right} locks.
@@ -667,7 +680,7 @@ public final class AvlTree2mfr2 {
         }
 
         protected static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
-            if (! parent.isLockWrite()) {
+            if (! parent.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             return parent.left == child || parent.right == child;
@@ -689,11 +702,11 @@ public final class AvlTree2mfr2 {
             boolean leftLeftLocked = false;
             boolean leftRightLocked = false;
             if (leftLeft != null) {
-                leftLeft.lockWrite();
+                leftLeft.lockStructureWrite();
                 leftLeftLocked = true;
             }
             if (leftRight != null) {
-                leftRight.lockWrite();
+                leftRight.lockStructureWrite();
                 leftRightLocked = true;
             }
 
@@ -701,10 +714,10 @@ public final class AvlTree2mfr2 {
             if (left.left != leftLeft || left.right != leftRight) {
                 // Unlock and retry
                 if (leftRightLocked) {
-                    leftRight.unlockWrite();
+                    leftRight.unlockStructure();
                 }
                 if (leftLeftLocked) {
-                    leftLeft.unlockWrite();
+                    leftLeft.unlockStructure();
                 }
                 System.err.println("this can not be, because left is locked");
             }
@@ -737,11 +750,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
-                        innerLeft.lockWrite();
+                        innerLeft.lockStructureWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
-                        innerRight.lockWrite();
+                        innerRight.lockStructureWrite();
                         innerRightLocked = true;
                     }
 
@@ -749,10 +762,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     if (leftRight.left != innerLeft || leftRight.right != innerRight) {
                         // Unlock and retry
                         if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                         System.err.println("this can not be, because leftRight is locked");
                     }
@@ -775,10 +788,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return null;
                     } finally {
                         if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                     }
                 }
@@ -786,10 +799,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return null;
             } finally {
                 if (leftRightLocked) {
-                    leftRight.unlockWrite();
+                    leftRight.unlockStructure();
                 }
                 if (leftLeftLocked) {
-                    leftLeft.unlockWrite();
+                    leftLeft.unlockStructure();
                 }
             }
 
@@ -809,11 +822,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             boolean rightLeftLocked = false;
             boolean rightRightLocked = false;
             if (rightLeft != null) {
-                rightLeft.lockWrite();
+                rightLeft.lockStructureWrite();
                 rightLeftLocked = true;
             }
             if (rightRight != null) {
-                rightRight.lockWrite();
+                rightRight.lockStructureWrite();
                 rightRightLocked = true;
             }
 
@@ -821,10 +834,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             if (right.left != rightLeft || right.right != rightRight) {
                 // Unlock and retry
                 if (rightRightLocked) {
-                    rightRight.unlockWrite();
+                    rightRight.unlockStructure();
                 }
                 if (rightLeftLocked) {
-                    rightLeft.unlockWrite();
+                    rightLeft.unlockStructure();
                 }
                 System.err.println("this can not be, because right is locked");
             }
@@ -854,11 +867,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
-                        innerLeft.lockWrite();
+                        innerLeft.lockStructureWrite();
                         innerLeftLocked = true;
                     }
                     if (innerRight != null) {
-                        innerRight.lockWrite();
+                        innerRight.lockStructureWrite();
                         innerRightLocked = true;
                     }
 
@@ -866,10 +879,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
                         // Unlock and retry
                         if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                         System.err.println("this can not be, because rightLeft is locked");
                     }
@@ -891,10 +904,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return null;
                     } finally {
                         if (innerRightLocked) {
-                            innerRight.unlockWrite();
+                            innerRight.unlockStructure();
                         }
                         if (innerLeftLocked) {
-                            innerLeft.unlockWrite();
+                            innerLeft.unlockStructure();
                         }
                     }
                 }
@@ -902,23 +915,23 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return null;
             } finally {
                 if (rightRightLocked) {
-                    rightRight.unlockWrite();
+                    rightRight.unlockStructure();
                 }
                 if (rightLeftLocked) {
-                    rightLeft.unlockWrite();
+                    rightLeft.unlockStructure();
                 }
             }
         }
 
         /**
          * Replaces one direct child reference under caller-controlled rotation locking.
-         * {@code parent} must be write-locked; {@code oldChild} and {@code newChild} are expected
+         * The caller must own {@code parent}'s structure lock; {@code oldChild} and {@code newChild} are expected
          * to participate in the caller-controlled locked rotation set.
          * Replaces exactly the matching direct child reference and updates {@code newChild.parent}.
          * Performs no lock acquisition or release.
          */
         private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
-            if (! parent.isLockWrite()) {
+            if (! parent.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             if (parent.left == oldChild) {
@@ -930,7 +943,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             else {
                 throw new IllegalStateException("AVL rotation parent/child link changed while locked");
             }
-            if (! newChild.isLockWrite()) {
+            if (! newChild.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             newChild.parent = parent;
@@ -1001,22 +1014,22 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          *      rl   y       x    rl
          * </pre>
          *
-         * Lock contract: {@code parent}, {@code current}, and {@code right} must be write-locked.
-         * Optional transfer subtree {@code right.left} must be write-locked when non-null.
+         * Lock contract: {@code parent}, {@code current}, and {@code right} must be structure-locked.
+         * Optional transfer subtree {@code right.left} must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         public <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
-            if (! right.isLockWrite()) {
+            if (! right.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> rightLeft = right.left;
-            if (! current.isLockWrite()) {
+            if (! current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.right = rightLeft;
             if (rightLeft != null) {
-                if (! rightLeft.isLockWrite()) {
+                if (! rightLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 rightLeft.parent = current;
@@ -1044,22 +1057,22 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          *      x   lr                lr    y
          * </pre>
          *
-         * Lock contract: {@code parent}, {@code current}, and {@code left} must be write-locked.
-         * Optional transfer subtree {@code left.right} must be write-locked when non-null.
+         * Lock contract: {@code parent}, {@code current}, and {@code left} must be structure-locked.
+         * Optional transfer subtree {@code left.right} must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         public <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
-            if (! left.isLockWrite()) {
+            if (! left.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> leftRight = left.right;
-            if (! current.isLockWrite()) {
+            if (! current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.left = leftRight;
             if (leftRight != null) {
-                if (! leftRight.isLockWrite()) {
+                if (! leftRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 leftRight.parent = current;
@@ -1078,35 +1091,35 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
         /**
          * Lock contract: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
-         * must be write-locked.
+         * must be structure-locked.
          * Optional middle transfer subtrees {@code leftRight.left} and {@code leftRight.right}
-         * must be write-locked when non-null.
+         * must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         public <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
-            if (! leftRight.isLockWrite()) {
+            if (! leftRight.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> middleLeft = leftRight.left;
             Node<K, V> middleRight = leftRight.right;
 
-            if (! left.isLockWrite()) {
+            if (! left.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             left.right = middleLeft;
             if (middleLeft != null) {
-                if (! middleLeft.isLockWrite()) {
+                if (! middleLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleLeft.parent = left;
             }
-            if (! current.isLockWrite()) {
+            if (! current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.left = middleRight;
             if (middleRight != null) {
-                if (! middleRight.isLockWrite()) {
+                if (! middleRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleRight.parent = current;
@@ -1133,35 +1146,35 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
         /**
          * Lock contract: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
-         * must be write-locked.
+         * must be structure-locked.
          * Optional middle transfer subtrees {@code rightLeft.left} and {@code rightLeft.right}
-         * must be write-locked when non-null.
+         * must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
         public <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
-            if (! rightLeft.isLockWrite()) {
+            if (! rightLeft.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> middleLeft = rightLeft.left;
             Node<K, V> middleRight = rightLeft.right;
 
-            if (! current.isLockWrite()) {
+            if (! current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.right = middleLeft;
             if (middleLeft != null) {
-                if (! middleLeft.isLockWrite()) {
+                if (! middleLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleLeft.parent = current;
             }
-            if (! right.isLockWrite()) {
+            if (! right.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             right.left = middleRight;
             if (middleRight != null) {
-                if (! middleRight.isLockWrite()) {
+                if (! middleRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleRight.parent = right;
@@ -1472,8 +1485,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         /**
-         * Traverses without read locks. A stable even structureVersion validates every
-         * snapshot; the write lock and a second validation protect each mutation.
+         * Traverses without structure ownership. A stable even structureVersion validates every
+         * snapshot; structurally marked ownership and a second validation protect publication.
+         * Existing-key value updates are serialized independently by the node's value lock.
          */
         private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
@@ -1496,7 +1510,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 }
 
                 if (state.current == null) {
-                    this.rootroot.lockWrite();
+                    this.rootroot.lockStructureWrite();
                     try {
                         if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
                             retryAfterWriteValidation(++retryCount);
@@ -1507,7 +1521,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return;
                     }
                     finally {
-                        this.rootroot.unlockWrite();
+                        this.rootroot.unlockStructure();
                     }
                 }
 
@@ -1599,12 +1613,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     if (cmp == 0) {
-                        state.current.lockValueWrite();
-                        try {
+                        synchronized (state.current.nodeValueLock) {
                             state.current.value = valueUpdate.update(state.current.value);
                             return;
-                        } finally {
-                            state.current.unlockWrite();
                         }
                     }
 
@@ -1619,7 +1630,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     //synchronized (current) {
-                        state.current.lockWrite();
+                        state.current.lockStructureWrite();
                         Node<K, V> traversalHandoff = state.current;
                         try {
                             if (state.current.structureVersion != currentVersion + 1L) {
@@ -1680,12 +1691,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         // Ownership contract: unlock the originally locked state.current, then hand traversal
                         // over via traversalHandoff (either that original node or a recovered node).
                         } finally {
-                            if (state.current.isLockWrite()) {
-                                state.current.unlockWrite();
+                            if (state.current.isStructureLockedByCurrentThread()) {
+                                state.current.unlockStructure();
                             }
                             state.current = traversalHandoff;
                         }
-                    //}
 
                 }
             }
