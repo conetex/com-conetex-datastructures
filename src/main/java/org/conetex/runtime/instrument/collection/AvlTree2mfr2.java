@@ -1,7 +1,6 @@
 package org.conetex.runtime.instrument.collection;
 
 import java.util.Iterator;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /*
@@ -107,7 +106,6 @@ public final class AvlTree2mfr2 {
             return this.left;
         }
 
-        public final AtomicInteger blockedByInsert = new AtomicInteger(0);
         /*
          * Node-local reentrant write-ownership protocol:
          * - one owning thread with a reentrant hold count
@@ -951,7 +949,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return keyToInsert.compareTo(this.key);
         }
 
-        public final AtomicInteger blockedByBalance = new AtomicInteger(0);
 
         public int deleteRecursiveNEW(Assigment<K, V> unblockParent, K keyToDelete) {
             return 1;
