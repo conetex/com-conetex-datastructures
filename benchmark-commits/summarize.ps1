@@ -169,7 +169,7 @@ foreach ($scenario in $scenarios) {
 }
 $outRows | Export-Csv -NoTypeInformation -Encoding UTF8 $OutputCsv
 
-$lines = @('# commit benchmark summary', '', "Baseline: ``$Baseline``", '')
+$lines = @("# commit benchmark summary - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')", '', "Baseline: ``$Baseline``", '')
 if (-not [string]::IsNullOrWhiteSpace($InvocationInfo)) {
     $lines += '```powershell'
     $lines += $InvocationInfo

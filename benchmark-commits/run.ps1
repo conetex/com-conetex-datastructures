@@ -355,9 +355,9 @@ try {
     $publishedCsv = Join-Path $published 'measurements.csv'
     Copy-Item -LiteralPath $csv -Destination $publishedCsv -Force
     if ($JfrDiagnostics) { Copy-Item -Recurse -LiteralPath $jfrRoot -Destination $published -Force }
-    & $summarizer -MeasurementsCsv $publishedCsv -Baseline $baseline -OutputMarkdown (Join-Path $published 'summary.md') -OutputCsv (Join-Path $published 'summary.csv') -InvocationInfo $invocation
     Write-Host "Temporary results: $out"
     Write-Host "Published results: $published"
+    & $summarizer -MeasurementsCsv $publishedCsv -Baseline $baseline -OutputMarkdown (Join-Path $published 'summary.md') -OutputCsv (Join-Path $published 'summary.csv') -InvocationInfo $invocation
     if ($JfrDiagnostics) { Write-Host "JFR diagnostics:  $(Join-Path $published 'jfr')" }
 } finally {
     if (Test-Path $clones) { Remove-Item -Recurse -Force $clones -ErrorAction SilentlyContinue }
