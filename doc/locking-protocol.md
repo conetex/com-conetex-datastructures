@@ -3,7 +3,7 @@
 ## Source pin
 
 - Source: `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
-- SHA-256: `16e40218f315a611701d042cd7cff63de5e787eadd7dc5fab03f73161c6dbabd`
+- SHA-256: `63f993145f2f2fd71433f2ba9f322480b63ad86741e0887c5ad6f682c0e077fa`
 - Analysis date: 2026-11-26
 
 ## Two independent node-local domains
@@ -16,6 +16,10 @@ Each node has two independent monitors:
 | Structure | `nodeStructureLock` | Provides non-reentrant exclusive ownership of links and structural metadata. |
 
 A value update and structural repair/rotation on the same node may overlap. This is intentional: rotations preserve node identity and do not access `value`; deletion is not implemented.
+
+## Structural marking source of truth
+
+`structureVersion` parity is the only structural-marking state. No separate boolean flag is maintained. Mark-on changes even to odd, mark-off changes odd to even, and `unlockStructure()` restores even parity when releasing an owner that is still marked. This prevents flag/version divergence.
 
 ## Structure ownership states
 

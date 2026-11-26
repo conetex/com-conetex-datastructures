@@ -2,7 +2,7 @@
 
 ## Source pin
 
-`AvlTree2mfr2.java`, SHA-256 `16e40218f315a611701d042cd7cff63de5e787eadd7dc5fab03f73161c6dbabd`, analyzed 2026-11-26.
+`AvlTree2mfr2.java`, SHA-256 `63f993145f2f2fd71433f2ba9f322480b63ad86741e0887c5ad6f682c0e077fa`, analyzed 2026-11-26.
 
 ## Lifecycle
 

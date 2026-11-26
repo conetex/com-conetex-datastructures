@@ -65,9 +65,31 @@ public final class AvlTree2mfr2 {
 
     public static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
+        /*
+         * Node-local concurrency protocol with independent value and structure domains:
+         * - nodeValueLock serializes updates of this node's value
+         * - nodeStructureLock provides non-reentrant exclusive structure ownership
+         * - stable structure ownership does not change structureVersion
+         * - structureVersion parity is the single source of truth for structural marking
+         *
+         * Value updates may overlap structural repair and rotation on the same node. Optimistic
+         * traversal validates volatile structural state and does not participate in either lock.
+         */
+        private final Object nodeStructureLock = new Object();
+
+        private final Object nodeValueLock = new Object();
+
+        /** Current non-reentrant structure-lock owner thread, if any. */
+        private volatile Thread writeOwnerThread;
+        /**
+         * Optimistic snapshots expect an even value. Structurally marked mutation periods are
+         * represented by odd values. Value updates use {@link #nodeValueLock} independently and
+         * never change this version.
+         */
+        private volatile long structureVersion;
+
 
         public volatile int height = 1;
-
         public volatile Node<K, V> left;
         public volatile Node<K, V> right;
         public volatile AbstractNode<K, V> parent;
@@ -106,31 +128,6 @@ public final class AvlTree2mfr2 {
             return this.left;
         }
 
-        /*
-         * Node-local concurrency protocol with independent value and structure domains:
-         * - nodeValueLock serializes updates of this node's value
-         * - nodeStructureLock provides non-reentrant exclusive structure ownership
-         * - stable structure ownership does not change structureVersion
-         * - structurally marked ownership changes structureVersion parity
-         *
-         * Value updates may overlap structural repair and rotation on the same node. Optimistic
-         * traversal validates volatile structural state and does not participate in either lock.
-         */
-        private final Object nodeStructureLock = new Object();
-
-        private final Object nodeValueLock = new Object();
-
-        /** Current non-reentrant structure-lock owner thread, if any. */
-        private volatile Thread writeOwnerThread;
-        /**
-         * Optimistic snapshots expect an even value. Structurally marked mutation periods are
-         * represented by odd values. Value updates use {@link #nodeValueLock} independently and
-         * never change this version.
-         */
-        private volatile long structureVersion;
-        /** True when current structure ownership is marked as a topology mutation. */
-        private boolean writeLockMarksStructure;
-
         /**
          * Waits until the current thread can acquire non-reentrant exclusive structure ownership.
          *
@@ -154,8 +151,7 @@ public final class AvlTree2mfr2 {
                     throw new IllegalMonitorStateException(
                             "current thread already owns the structure lock");
                 }
-                while ((this.writeOwnerThread != null && this.writeOwnerThread != current)
-                ) {
+                while (this.writeOwnerThread != null) {
                     try {
                         this.nodeStructureLock.wait();
                     }
@@ -164,17 +160,8 @@ public final class AvlTree2mfr2 {
                     }
                 }
 
-                boolean outermostWriteLock = this.writeOwnerThread == null;
                 this.writeOwnerThread = current;
-                //this.writeHoldCount++;
-                if (outermostWriteLock) {
-                    this.writeLockMarksStructure = markStructure;
-                    if (markStructure) {
-                        this.structureVersion++;
-                    }
-                }
-                else if (markStructure && !this.writeLockMarksStructure) {
-                    this.writeLockMarksStructure = true;
+                if (markStructure) {
                     this.structureVersion++;
                 }
             }
@@ -230,11 +217,10 @@ public final class AvlTree2mfr2 {
                 throw new IllegalMonitorStateException(
                         "current thread does not own the structure lock");
             }
-            if (this.writeLockMarksStructure) {
+            if ((this.structureVersion & 1L) != 0L) {
                 throw new IllegalStateException(
                         "structure mutation is already marked");
             }
-            this.writeLockMarksStructure = true;
             this.structureVersion++;
         }
 
@@ -245,15 +231,22 @@ public final class AvlTree2mfr2 {
          * {@link #structureVersion} restores even parity before clearing the marking flag.</p>
          */
         private void lockedMarkStructureOff() {
+            if (this.writeOwnerThread != Thread.currentThread()) {
+                throw new IllegalMonitorStateException(
+                        "current thread does not own the structure lock");
+            }
+            if ((this.structureVersion & 1L) == 0L) {
+                throw new IllegalStateException(
+                        "structure mutation is not marked");
+            }
             this.structureVersion++;
-            this.writeLockMarksStructure = false;
         }
 
         /**
          * Releases the current thread's exclusive structure ownership.
          *
-         * <p>If structural marking is still active, release increments {@link #structureVersion}
-         * to restore even parity before clearing ownership and waking waiters.</p>
+         * <p>If {@link #structureVersion} is odd, release increments it to restore even parity
+         * before clearing ownership and waking waiters. No separate marking flag is maintained.</p>
          *
          * @throws IllegalMonitorStateException if the current thread is not the structure owner
          */
@@ -262,17 +255,11 @@ public final class AvlTree2mfr2 {
                 if (this.writeOwnerThread != Thread.currentThread()) {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
-                //if (--this.writeHoldCount == 0) {
-                    if (this.writeLockMarksStructure) {
-                        this.structureVersion++;
-                        this.writeLockMarksStructure = false;
-                    }
-                    this.writeOwnerThread = null;
-                    this.nodeStructureLock.notifyAll();
-                //}
-                //else{
-                //    System.err.println("this never happens");
-                //}
+                if ((this.structureVersion & 1L) != 0L) {
+                    this.structureVersion++;
+                }
+                this.writeOwnerThread = null;
+                this.nodeStructureLock.notifyAll();
             }
             //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
@@ -494,8 +481,6 @@ public final class AvlTree2mfr2 {
             return new LocalRepairResult<>(nextToBalance,
                     previousParentAfterLocalRebalance, localRebalanceWasExecuted, descending);
         }
-
-
 
         /**
          * Local snapshot rebalance entry.
