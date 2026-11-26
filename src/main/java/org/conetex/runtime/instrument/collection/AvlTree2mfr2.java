@@ -75,7 +75,7 @@ public final class AvlTree2mfr2 {
          * Value updates may overlap structural repair and rotation on the same node. Optimistic
          * traversal validates volatile structural state and does not participate in either lock.
          */
-        private final Object nodeStructureLock = new Object();
+        //private final Object nodeStructureLock = this;//new Object();
 
         private final Object nodeValueLock = new Object();
 
@@ -145,7 +145,7 @@ public final class AvlTree2mfr2 {
         private void waitForWriteLock(boolean markStructure) {
             Thread current = Thread.currentThread();
             boolean interrupted = false;
-            synchronized (this.nodeStructureLock) {
+            synchronized (this) {
 
                 if (this.writeOwnerThread == current) {
                     throw new IllegalMonitorStateException(
@@ -153,7 +153,7 @@ public final class AvlTree2mfr2 {
                 }
                 while (this.writeOwnerThread != null) {
                     try {
-                        this.nodeStructureLock.wait();
+                        this.wait();
                     }
                     catch (InterruptedException e) {
                         interrupted = true;
@@ -251,7 +251,7 @@ public final class AvlTree2mfr2 {
          * @throws IllegalMonitorStateException if the current thread is not the structure owner
          */
         public void unlockStructure() {
-            synchronized (this.nodeStructureLock) {
+            synchronized (this) {
                 if (this.writeOwnerThread != Thread.currentThread()) {
                     throw new IllegalMonitorStateException("current thread does not hold the write lock");
                 }
@@ -259,7 +259,7 @@ public final class AvlTree2mfr2 {
                     this.structureVersion++;
                 }
                 this.writeOwnerThread = null;
-                this.nodeStructureLock.notifyAll();
+                this.notifyAll();
             }
             //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
