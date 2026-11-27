@@ -487,6 +487,9 @@ public final class AvlTree2mfr2 {
                                 || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
                             nextToBalance = currentParent;
                         }
+                        else if (currentParent == parent) {
+                            nextToBalance = null;
+                        }
                         else {
                             int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
                             int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
