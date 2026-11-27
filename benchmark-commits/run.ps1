@@ -306,7 +306,7 @@ try {
         $suffix = if ($preconditioning) { "-preconditioning-$preconditioningIndex" } else { '' }
         $log = Join-Path $out ("{0}-{1}-r{2:00}-o{3:00}{4}.log" -f $scenario.Name,$item.FileLabel,$round,$order,$suffix)
         $profile = Join-Path $item.ScenarioDir ($scenario.Name + '.properties')
-        $mvnArgs = @('-q','-f',(Join-Path $item.Dir 'pom.xml'),'-Dtest=AvlTreeScenario','-Dbenchmark.measurementIterations=1',("-Dbenchmark.scenarios=" + $profile),'test')
+        $mvnArgs = @('-q','-f',(Join-Path $item.Dir 'pom.xml'),'-Dcustomized.build.directory=target','-Dtest=AvlTreeScenario','-Dbenchmark.measurementIterations=1',("-Dbenchmark.scenarios=" + $profile),'test')
         $jfrFile = $null
         if ($JfrDiagnostics -and -not $preconditioning) {
             $scenarioJfrDir = Join-Path $jfrRoot $scenario.Name
