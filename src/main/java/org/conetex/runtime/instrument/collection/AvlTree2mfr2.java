@@ -67,7 +67,7 @@ public final class AvlTree2mfr2 {
 
         /*
          * Node-local concurrency protocol with independent value and structure domains:
-         * - nodeValueLock serializes updates of this node's value
+         * - a lazily initialized nodeValueLock serializes atomic updates of this node's value
          * - nodeStructureLock provides non-reentrant exclusive structure ownership
          * - stable structure ownership does not change structureVersion
          * - structureVersion parity is the single source of truth for structural marking
@@ -77,7 +77,7 @@ public final class AvlTree2mfr2 {
          */
         //private final Object nodeStructureLock = this;//new Object();
 
-        private final Object nodeValueLock = new Object();
+        private volatile Object nodeValueLock;
 
         /** Current non-reentrant structure-lock owner thread, if any. */
         private volatile Thread writeOwnerThread;
@@ -261,6 +261,33 @@ public final class AvlTree2mfr2 {
                 this.notifyAll();
             }
             //System.out.println("wnock " + Thread.currentThread() + " " + this);
+        }
+
+        /**
+         * Returns the lazily initialized monitor that serializes atomic updates of this node's
+         * value. The volatile fast path avoids the node monitor after initialization; the first
+         * initializer uses the node monitor to publish one stable lock identity.
+         */
+        private Object valueUpdateLock() {
+            Object lock = this.nodeValueLock;
+            if (lock != null) {
+                return lock;
+            }
+            synchronized (this) {
+                lock = this.nodeValueLock;
+                if (lock == null) {
+                    lock = new Object();
+                    this.nodeValueLock = lock;
+                }
+                return lock;
+            }
+        }
+
+        /** Applies one exactly-once read-modify-write update to this node's value. */
+        private void updateValue(ValueUpdate<V> valueUpdate) {
+            synchronized (this.valueUpdateLock()) {
+                this.value = valueUpdate.update(this.value);
+            }
         }
 
         private static int heightOf(Node<?, ?> node) {
@@ -1625,10 +1652,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     if (cmp == 0) {
-                        synchronized (state.current.nodeValueLock) {
-                            state.current.value = valueUpdate.update(state.current.value);
-                            return;
-                        }
+                        state.current.updateValue(valueUpdate);
+                        return;
                     }
 
                     if (selectedChild != null) {

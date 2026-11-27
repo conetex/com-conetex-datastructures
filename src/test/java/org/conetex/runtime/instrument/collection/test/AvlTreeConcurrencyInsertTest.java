@@ -21,6 +21,57 @@ public class AvlTreeConcurrencyInsertTest {
 
 
     @Test
+    void aa_concurrentSameKeyUpdatesAreAppliedExactlyOnce() throws InterruptedException {
+        final int key = 42;
+        final int numThreads = 16;
+        final int updatesPerThread = 10_000;
+        final int expectedUpdates = numThreads * updatesPerThread;
+        final AvlTree2mfr2.Map<Integer, Integer> map = new InstrumentedAvlTreeSupport.TestMap<>();
+        final java.util.concurrent.atomic.AtomicInteger callbackCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch start = new CountDownLatch(1);
+
+        map.insertIntoTree(key, 0);
+
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int thread = 0; thread < numThreads; thread++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    for (int update = 0; update < updatesPerThread; update++) {
+                        map.insertIntoTree(
+                                key,
+                                () -> {
+                                    throw new AssertionError("value factory called for existing key");
+                                },
+                                existing -> {
+                                    callbackCalls.incrementAndGet();
+                                    return existing + 1;
+                                });
+                    }
+                }
+                catch (Throwable failure) {
+                    failures.add(failure);
+                }
+            });
+        }
+
+        start.countDown();
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(
+                        executor, 120, TimeUnit.SECONDS),
+                "same-key update test timed out");
+        assertTrue(failures.isEmpty(),
+                () -> "same-key update failed: " + failures.get(0));
+        assertEquals(expectedUpdates, callbackCalls.get(),
+                "value-update callback was not executed exactly once per operation");
+        assertEquals(expectedUpdates, map.findInTree(key),
+                "concurrent read-modify-write updates were lost");
+        assertEquals(1, map.size(), "same-key updates created additional nodes");
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
     void bc_concurrentMapSizeInvariants() throws InterruptedException {
 
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());
