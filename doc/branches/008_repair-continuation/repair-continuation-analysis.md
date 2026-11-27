@@ -20,7 +20,7 @@ The analysis deliberately precedes instrumentation and production changes. Its f
 The analysis is based on the current repair implementation available for `AvlTree2mfr2.java`, source SHA-256:
 
 ```text
-211c8b415c50a8940ba28321605171ea06d035fe1464c7878d64cf7dae655f92
+06ad4c3281a033890299e3da7384be775b573ad21cfbbc543e8917db4e691a00
 ```
 
 Later value-lock and replacement/update commits did not intentionally change the repair lifecycle. Before writing a production patch, repeat the line-level review against the latest file on `perf/repair-continuation` and replace this hash.
@@ -151,240 +151,229 @@ If stored height changes, upward propagation may be required.
 
 The current combined condition does not expose this distinction in the result. It always returns `parent`.
 
-### Preliminary finding 1
+### Corrected finding: unchanged height is not sufficient on the seed iteration
 
-The current fast path appears to miss an obvious early exit:
-
-```text
-balanced + actual height equals stored height
-→ return STOP rather than parent
-```
-
-This should be verified against the latest source and the concurrency rationale, but it does not depend on a rotation proof.
-
-## Phase 3: local rebalance
-
-If the fast path does not return, parent and current are structurally marked, and `lockChildrenAndRebalance(...)` is invoked.
-
-The helper can return:
-
-- `descendTo != null`: a heavy child is itself locally invalid and must be repaired first;
-- `null`: no descent requested; height repair or rotation completed locally.
-
-Afterward, parent/current are marked stable again.
-
-## Phase 4: post-rebalance continuation reconstruction
-
-The code recalculates `current` height and balance and then chooses `nextToBalance`:
-
-1. `descendTo != null` → descend;
-2. current still height-inconsistent or unbalanced → retry current;
-3. current's live parent inconsistent/unbalanced → use current parent;
-4. original parent inconsistent/unbalanced → use original parent;
-5. otherwise → stop.
-
-This is a conservative repair scan across up to three nodes:
-
-```text
-current
-→ current.parent
-→ original parent
-```
-
-It is not simply classical upward insertion propagation.
-
-## Continuation case table
-
-| Current condition/result | Current action | Current continuation | Semantic category | Early-exit confidence |
-|---|---|---|---|---|
-| Parent/current relation invalid after lock | release and retry | fresh live parent | `RETRY_CURRENT` | none |
-| Balanced, stored height unchanged | no mutation | parent | currently `ASCEND` | **high stop candidate** |
-| Height below 3, stored height unchanged | no mutation | parent | currently `ASCEND` | **high stop candidate** |
-| Height below 3, stored height corrected | write height | parent | `ASCEND` | keep |
-| Balanced, stored height corrected | write height | parent | `ASCEND` | keep |
-| Heavy child invalid | return heavy child | child | `DESCEND` | keep |
-| Rebalance returns, current still invalid | retry current | current | `RETRY_CURRENT` | keep |
-| Current stable, live current parent invalid | repair current parent | current parent | recovery/ascend | analyze |
-| Current/current-parent stable, original parent invalid | repair original parent | original parent | recovery/ascend | analyze |
-| All checked nodes stable | none | null | `STOP` | already present |
-
-## Why `actualCurrentHeight == current.height` is promising
-
-The iteration holds stable ownership of both current and parent while evaluating the condition. Under the normal insertion-propagation interpretation:
-
-```text
-current's child topology is stable
-+ computed current height equals stored current height
-+ current is balanced
-```
-
-The insertion has not changed the height current presents to parent. No ancestor can become newly unbalanced because of this insertion.
-
-The current code nevertheless ascends to parent.
-
-### Concurrency concern
-
-Another operation may have changed parent or a sibling before this iteration acquired its locks. However, this repair call should not automatically assume responsibility for every unrelated latent inconsistency above current.
-
-The critical design question is:
-
-> Is this repair loop intended to repair only the causal insertion path, or to opportunistically repair any inconsistency found nearby?
-
-If its contract is causal insertion repair, the early stop is valid and desirable.
-
-If its contract is general local healing, ascending despite unchanged propagated height may be intentional.
-
-The code's conservative post-rebalance scan suggests some general-healing behavior has entered the implementation. We need to separate correctness obligations from opportunistic repair.
-
-## Rotation cases
-
-### Classical expectation
-
-For insertion-induced AVL imbalance, a correct single or double rotation typically restores the repaired subtree's height to its pre-insertion height. Upward propagation can then stop.
-
-### Current implementation complication
-
-`lockChildrenAndRebalance(...)` can also:
-
-- detect an invalid heavy child and descend;
-- repair stale heights;
-- operate after concurrent relation changes have forced retries;
-- return into a post-rebalance scan that checks multiple live nodes.
-
-Therefore, the implementation cannot yet use a blanket rule:
-
-```text
-rotation happened → stop
-```
-
-without proving that the rotation is an ordinary insertion rotation and that no recovery condition remains.
-
-### Missing information
-
-The helper currently returns only `descendTo`. A `null` return conflates:
-
-- no rotation needed, height repaired;
-- single rotation completed;
-- double rotation completed;
-- rebalance completed with a particular new subtree root;
-- no descent needed for another reason.
-
-That prevents a precise caller-level termination rule.
-
-## Proposed semantic result vocabulary
-
-Before changing control flow, model the local result explicitly. Conceptually:
-
-```text
-STOP_HEIGHT_UNCHANGED
-ASCEND_HEIGHT_CHANGED
-RETRY_RELATION
-RETRY_CURRENT_INVALID
-DESCEND_INVALID_CHILD
-ROTATED_HEIGHT_RESTORED
-ROTATED_PROPAGATE
-```
-
-This need not become an enum immediately. It is the vocabulary needed to prove each path.
-
-A future result might carry:
+The repair wrapper is called with the newly inserted leaf:
 
 ```java
-record LocalRepairResult(
-    Node next,
-    Continuation continuation,
-    Node previousParent,
-    boolean localRebalanceExecuted
-) {}
+state.current.rebalanceRepairWithWriteLocks(inserted);
 ```
 
-The first implementation should remain smaller than this if one condition can be proven independently.
-
-## Recommended first production experiment
-
-Do not redesign the result model first.
-
-Start with the narrow fast-path condition:
+when the insertion target previously had no children (`insertedAsOnlyChild`). The loop therefore starts with:
 
 ```text
-current balanced
+current = inserted leaf
+incomingRepairDirection = NONE
+```
+
+For that leaf:
+
+```text
+actualCurrentHeight = 1
+current.height = 1
+balanced = true
+```
+
+Its own height is unchanged, but the parent edge changed from:
+
+```text
+null subtree height 0
+→ inserted leaf height 1
+```
+
+The parent may therefore increase in height and must be visited. Stopping merely because the leaf's height is unchanged would terminate every ordinary repair at the seed leaf and is incorrect.
+
+This invalidates the first draft's proposed unconditional early exit.
+
+## Why repair starts only for `insertedAsOnlyChild`
+
+The publication path distinguishes:
+
+```java
+boolean insertedAsOnlyChild =
+        inserted on left ? current.right == null : current.left == null;
+```
+
+If the insertion target had no previous child, adding the first child changes its actual height from 1 to 2 and may propagate upward. Repair starts at the inserted leaf so the loop can ascend into that target.
+
+If the target already had the opposite child, adding a second leaf normally leaves target height at 2. The code recalculates the target locally and does not start the repair loop.
+
+This is already an important early-start optimization:
+
+```text
+first child inserted → height may grow → run repair
+second child inserted → height unchanged → local height update only
+```
+
+## Role of `incomingRepairDirection`
+
+After each iteration, `selectRepairContinuationDirection` classifies the relationship between the old cursor and the next cursor:
+
+```text
+old current is next.left  → REPAIR_FROM_LEFT
+old current is next.right → REPAIR_FROM_RIGHT
+next == current           → NONE
+DESCEND                   → NONE
+```
+
+This provides exactly the missing distinction:
+
+- `NONE` at the initial inserted-leaf seed;
+- left/right while causally ascending from a child into its parent;
+- `NONE` after descent or same-node retry/recovery.
+
+The direction checks inside `rebalanceWithLockedChildren` are currently commented out, but the state is still calculated and propagated.
+
+## Safe early-exit candidate, refined
+
+The classical height-propagation theorem can be applied when all of the following hold:
+
+```text
+incomingRepairDirection is LEFT or RIGHT
+and current is balanced
 and actualCurrentHeight == current.height
 ```
 
-Change its continuation from:
+In that state:
 
-```text
-nextToBalance = parent
+1. the loop reached `current` by ascending from a child subtree;
+2. the current node's stored height already equals its actual height;
+3. current is balanced;
+4. therefore the incoming child-side change did not alter the height current presents to its parent;
+5. no higher ancestor can be affected by this causal insertion propagation.
+
+The likely early exit is therefore:
+
+```java
+if (incomingRepairDirection != REPAIR_DIRECTION_NONE
+        && actualCurrentHeight == current.height
+        && actualCurrentBalance >= -1
+        && actualCurrentBalance <= 1) {
+    return new LocalRepairResult<>(null, null, false, false);
+}
 ```
 
-to:
+The exact implementation should preserve hook/result conventions and use the existing style.
 
-```text
-nextToBalance = null
+## Why `incomingRepairDirection != NONE` matters
+
+It excludes:
+
+- the inserted-leaf seed iteration;
+- a same-node retry after the current node remains invalid;
+- descent into an invalid heavy child;
+- recovery paths where causal height propagation is not established.
+
+In these cases, unchanged local height alone does not prove that repair may stop.
+
+## Current fast-path case table
+
+| State | Direction | Height relation | Current behavior | Proposed behavior |
+|---|---|---|---|---|
+| Inserted leaf seed | `NONE` | unchanged, height 1 | ascend to parent | keep ascending |
+| Ascending causal step, balanced | LEFT/RIGHT | unchanged | ascend | **stop** |
+| Ascending causal step, balanced | LEFT/RIGHT | changed | recalc/continue | keep ascending |
+| Recovery/descent cursor | `NONE` | unchanged | continue conservatively | keep |
+| Any cursor unbalanced | any | any | rebalance/recovery | keep |
+| Low node (`height < 3`) with stale stored height | any | changed | recalc/ascend | keep |
+
+## Interaction with the current `actualCurrentHeight < 3` shortcut
+
+The existing condition:
+
+```java
+actualCurrentHeight < 3
+|| (height unchanged and balanced)
 ```
 
-Keep the existing ascent when stored height was corrected.
+conflates seed/low-height handling with causal propagation.
 
-Because the current branch combines low-height and unchanged-height cases, split the condition visibly:
+A clear implementation should order the decisions semantically:
 
 ```text
-if balanced and height unchanged:
-    STOP
-else if low-height and stored height differs:
-    recalculate and ASCEND
-...
+1. If causal ascent and balanced height unchanged → STOP.
+2. Else if low-height or balanced height already stable → repair stored height if needed, ASCEND.
+3. Else perform marked local rebalance/recovery.
 ```
 
-The exact patch must be built against the latest uploaded source, not this older source snapshot.
+For the seed leaf, step 1 is excluded by direction `NONE`, and step 2 ascends as before.
 
-## Required correctness argument for experiment 1
+## Post-rebalance continuation
 
-The patch is valid only if all are true:
+After marked local work, the code still chooses among:
 
-1. current's structure is stable while height/balance are calculated;
-2. current is balanced;
-3. computed height equals stored height;
-4. repair is responsible for propagation caused by the insertion, not arbitrary ancestor healing;
-5. no pending `descending` recovery state requires revisiting an ancestor;
-6. stopping does not skip required release, marking, or hook behavior.
+1. descend to invalid heavy child;
+2. retry current if it remains inconsistent;
+3. repair live current parent if inconsistent;
+4. repair original parent if inconsistent;
+5. stop if all checked nodes are stable.
 
-Items 4 and 5 require special review of `incomingRepairDirection` and tests that exercise descent/recovery.
+This conservative scan should remain unchanged in the first experiment. It handles recovery states that are broader than normal causal ascent.
 
-## Test plan for experiment 1
+## Rotation-based early exit
 
-### Existing gates
+The classical rule that insertion rotation usually restores subtree height remains promising, but the current helper return (`descendTo` or null) does not distinguish:
+
+- height-only recalculation;
+- no rotation;
+- single rotation;
+- double rotation;
+- recovery completion.
+
+Do not implement `rotation → stop` yet. First validate the direction-qualified fast-path exit.
+
+## Recommended first production experiment
+
+Change only the pre-rebalance fast path:
+
+```text
+causal ascent (LEFT/RIGHT)
++ balanced current
++ actual height equals stored height
+→ STOP
+```
+
+Keep all of these unchanged:
+
+- seed-leaf ascent;
+- stored-height correction and ascent;
+- relation retries;
+- same-node retry;
+- heavy-child descent;
+- marked rebalance;
+- post-rebalance continuation scan;
+- rotation behavior.
+
+## Required tests
+
+### Focused existing gate
 
 ```powershell
 mvn -Dtest=AvlTreeConcurrencyInsertTest test
 ```
 
-At this behavior-changing checkpoint, also run the deterministic interleaving and rotation-related tests, or the full suite if convenient.
+### Targeted cases
 
-### Targeted tests to add if absent
+1. **Seed leaf still ascends:** first-child insertion must repair its parent.
+2. **Second level with unchanged height stops:** once causal ascent reaches a balanced node whose height is unchanged, no higher repair iteration occurs.
+3. **Height growth continues:** causal ascent must continue while each visited node's height increases.
+4. **LL/LR/RR/RL rotations:** all remain valid.
+5. **Descent recovery:** `descending=true` resets direction to `NONE` and must not trigger the new exit.
+6. **Same-node retry:** `nextToBalance == current` must remain conservative.
+7. **Concurrent insertion suite:** no final height, balance, parent, or ordering violation.
 
-1. **Height unchanged stops:** construct an insertion where the first inspected ancestor remains at the same height and prove no higher repair hook occurs.
-2. **Height changed ascends:** construct an insertion that increases subtree height without rotation and prove parent repair still occurs.
-3. **Rotation still completes:** all LL/LR/RR/RL insertion forms remain valid.
-4. **Descent recovery unaffected:** invalid-heavy-child test still descends rather than stopping.
-5. **Concurrent sibling activity:** ensure repair does not leave stored heights/balance invalid when another insertion changes nearby topology.
+Use existing iteration hooks if available to assert visited cursors. Avoid production counters in the first patch.
 
-Use existing hooks rather than introducing production counters where possible.
+## Benchmark hypothesis
 
-## Benchmark hypothesis for experiment 1
-
-Primary scenario:
+Primary:
 
 ```text
 parallel-create
-```
-
-Secondary:
-
-```text
 single-create
 ```
 
-Negative controls:
+Controls:
 
 ```text
 parallel-replace
@@ -393,50 +382,147 @@ parallel-atomic-update
 
 Expected signature:
 
-- create improves if unnecessary ancestor iterations are common;
-- existing-key scenarios remain neutral;
-- benefit may be larger for low-collision creation because most operations publish a node and initiate repair.
+- create improves if the current loop commonly ascends beyond the first unchanged-height ancestor;
+- controls remain neutral;
+- improvement may appear in both single and parallel create because fewer monitor/ownership acquisitions and height reads occur per inserted node.
 
-Use adjacent resolved commit hashes and duplicate entries.
+Use the merge checkpoint and candidate as adjacent resolved hashes, duplicated for plausibility.
 
-## Second analysis step after experiment 1
+## Follow-up after experiment 1
 
-If the narrow early exit is correct and beneficial, analyze rotation return semantics.
+If correct and beneficial, enrich rebalance results enough to analyze rotation termination. Useful semantic outcomes would include:
 
-Questions:
+```text
+DESCEND_INVALID_CHILD
+RETRY_CURRENT
+ROTATED_HEIGHT_RESTORED
+ROTATED_PROPAGATE
+HEIGHT_REPAIRED_ASCEND
+STOP_HEIGHT_UNCHANGED
+```
 
-1. Which exact rotation was performed?
-2. What was the repaired subtree height before insertion-triggered growth?
-3. What is the resulting subtree root?
-4. Is the resulting subtree height known to be restored?
-5. Was the operation normal insertion propagation or recovery of stale/concurrent state?
-6. Can `lockChildrenAndRebalance` return a propagation fact directly?
-
-Only then consider stopping immediately after ordinary insertion rotation.
+Only add a formal enum/result field if the next optimization genuinely needs it.
 
 ## Instrumentation policy
 
-Do not add broad instrumentation yet.
+Do not add broad instrumentation first.
 
-If experiment 1 is neutral and we need to know why, add only counters that distinguish:
+If performance is neutral and we need frequency data, count only:
 
 ```text
-fast-path height unchanged
-fast-path height corrected
-local rotation completed
-invalid-heavy-child descent
-post-rebalance retry current
-post-rebalance ascend parent
-post-rebalance stop
+seed ascent
+causal height-changed ascent
+causal height-unchanged stop
+recovery direction NONE
+heavy-child descent
+post-rebalance stop/retry/ascend
 ```
 
-Keep diagnostics outside persistent per-node state and remove them before benchmark candidates.
+Keep counters outside persistent node state and remove them before benchmark candidates.
 
-## Conclusions
+## Final conclusions
 
-1. The current repair loop already stops when post-rebalance checks find current, its live parent, and the original parent stable.
-2. Before rebalance, it appears to ascend even when current is balanced and its computed height equals its stored height.
-3. That is the strongest low-risk early-exit candidate.
-4. Rotation-based early exit is potentially more valuable but requires richer semantic information than the current `descendTo` return provides.
-5. Concurrent recovery behavior must be separated from classical insertion propagation before applying broad sequential AVL termination rules.
-6. The next production patch should target only the proven balanced-plus-height-unchanged fast path.
+1. The original unconditional `height unchanged → stop` proposal was wrong because repair begins at the inserted leaf.
+2. `insertedAsOnlyChild` explains why repair is started only when publication may increase the target subtree height.
+3. `incomingRepairDirection` distinguishes causal upward propagation from seed, retry, and descent states.
+4. The first credible early exit is direction-qualified: LEFT/RIGHT plus balanced and unchanged current height.
+5. Recovery and post-rebalance logic should remain untouched in the first experiment.
+6. Rotation-based early exit remains a later, separate proof problem.
+
+# Historical KI-AVL-001 evidence and correction of the early-exit hypothesis
+
+## Evidence source
+
+The historical KI-AVL-001 handoffs explain why locally plausible AVL termination rules are unsafe in this concurrent repair protocol.
+
+The eventual root cause was not simply stale height propagation or direction suppression. A concurrent rotation could consume a heavy child or, for a double rotation, an inner grandchild that was temporarily AVL-invalid. The rotation would then run outside its mathematical preconditions and could leave a height-consistent but unbalanced rotated-down node. Neither active repair necessarily retained responsibility for that node.
+
+The production fix therefore changed repair from a purely upward propagation loop into a convergence protocol:
+
+```text
+validate rotation inputs under their locks
+→ if heavy child or inner grandchild is invalid, do not rotate
+→ return that node as descendTo
+→ make it the next ordinary repair cursor
+→ later ascend through current again
+```
+
+## Meaning of `LocalRepairResult`
+
+`LocalRepairResult` is not merely a container for an optimization-friendly next ancestor. It helps carry repair responsibility across four qualitatively different transitions:
+
+```text
+ASCEND
+RETRY_CURRENT
+DESCEND_INVALID_ROTATION_INPUT
+STOP_AFTER_LOCAL_CONVERGENCE
+```
+
+In particular, the `descending` bit existed to reset stale direction state after selecting a lower invalid node. The returned `nextToBalance` may therefore represent recovery work created by a foreign concurrent operation, not the causal path of the insertion that started this repair.
+
+## Meaning of `incomingRepairDirection`
+
+Historical documentation records that direction-based rotation suppression was removed and was ultimately a misdiagnosis of KI-AVL-001. The current source still computes and passes `incomingRepairDirection`, but the actual balancing conditions contain the former direction checks only as comments.
+
+Therefore, `incomingRepairDirection` does not establish causal ownership of a height delta and must not be used as proof for early termination.
+
+This directly invalidates the attempted direction-qualified early exit.
+
+## Why the failed early-exit experiment reproduced the old failure class
+
+The experiment stopped after encountering a locally balanced node whose stored and actual heights matched. Under concurrent repair, that local fact does not prove that all outstanding repair responsibility above or around the node has converged.
+
+The observed result was cascading stale heights and severe residual imbalance. This is consistent with the historical defect class:
+
+```text
+local node appears height-consistent
+but another node affected by overlapping publication/rotation
+still requires repair responsibility
+```
+
+The key lesson is:
+
+> Height consistency is not equivalent to completion of concurrent repair responsibility.
+
+The repair loop currently acts as a distributed healing/convergence mechanism, not as a private sequential insertion stack unwind.
+
+## Consequence for early termination
+
+Do not pursue early exit based on any bounded local predicate such as:
+
+- current height unchanged;
+- current and parent balanced;
+- one rotation completed;
+- one double rotation completed;
+- incoming direction left/right;
+- stored height equals actual height.
+
+All of these facts can hold while another directly involved or moved node still needs repair.
+
+A safe early-exit redesign would need an explicit, reliable ownership model for outstanding repair obligations. The current protocol does not expose such a proof token.
+
+## Revised next step
+
+Retain conservative continuation. Shift the current branch from “fewer repair levels” to “less work per required repair iteration.”
+
+The safest first cleanup candidate is the direction machinery that historical documentation already identifies as dead after direction suppression was removed:
+
+```text
+incomingRepairDirection
+REPAIR_DIRECTION_NONE / LEFT / RIGHT
+selectRepairContinuationDirection(...)
+descending in LocalRepairResult
+incomingRepairDirection parameters passed through repair/rebalance helpers
+commented-out direction predicates
+```
+
+This should be treated as a clarity refactor first, not as a claimed performance optimization. Removing it would make the actual continuation protocol easier to analyze:
+
+```text
+next node null    → stop
+next node current → retry current
+next node child   → descend recovery
+next node parent  → ascend/converge
+```
+
+After that cleanup, analyze repeated calculations and duplicated validity checks while preserving every continuation target.
