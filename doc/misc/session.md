@@ -121,7 +121,7 @@ private static void retryBackoff(int retryCount) {
 
 Wichtig: In der ersten `tryLock`-Korrektur gab es kurz einen Lock-Leak, wenn z. B. der erste Kind-Lock erfolgreich war, aber der zweite `tryLock` fehlschlug. Das wurde danach korrigiert: bei jedem `tryLock`-Fehlschlag werden vorher in derselben Methode erworbene Locks freigegeben.
 
-## Aktuelle zentrale Methoden in `AvlTree2mfr2.java`
+## Aktuelle zentrale Methoden in `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
 
 Wichtige neue/geänderte Stellen:
 
@@ -242,7 +242,7 @@ Get-ChildItem -Path "target\classes\org\conetex\runtime\instrument\collection" -
 
 Stand Ende Session:
 
-- Kein bekannter Compile-Fehler in `AvlTree2mfr2.java`.
+- Kein bekannter Compile-Fehler in `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`.
 - IDE meldete nur Warnungen, viele davon Altbestand.
 - Zieltest `concurrentMapInsertKeepsAllKeys()` läuft erfolgreich.
 - Mehrere zusätzliche Insert-Concurrency-Tests laufen erfolgreich.
@@ -264,7 +264,7 @@ Die Stress-Tests mit Delete-Anteilen sollten erst ernsthaft bewertet werden, wen
 
 ## Morgen fortsetzen: empfohlene nächste Schritte
 
-1. `git diff` auf `AvlTree2mfr2.java` anschauen.
+1. `git diff` auf `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java` anschauen.
 2. Prüfen, ob die alte `insertRecursiveNEW3(...)` / `repair(...)`-Logik komplett entfernt oder als Legacy stehen bleiben soll.
 3. Falls Ziel saubere Variante C ist:
     - alte `blockedByRepair`

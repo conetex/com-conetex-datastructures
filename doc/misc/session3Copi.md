@@ -171,7 +171,7 @@ Despite the fixes, tests still fail intermittently (~20% failure rate). This sug
 
 ## Files Modified
 
-- `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
+- `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
   - `rebalanceAtLocked()` - line 710
   - `rebalanceLeftHeavyLocked()` - line 768
   - `rebalanceRightHeavyLocked()` - line 837

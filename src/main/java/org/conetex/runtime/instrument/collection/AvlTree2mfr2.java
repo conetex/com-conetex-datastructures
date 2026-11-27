@@ -574,16 +574,6 @@ public final class AvlTree2mfr2 {
         private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
                 Node<K, V> parent, Node<K, V> current,
                 Node<K, V> left, Node<K, V> right) {
-            boolean currentWasLeft = false;
-            if (current == parent.left) {
-                currentWasLeft = true;
-            }
-            else if (current == parent.right) {
-                currentWasLeft = false;
-            }
-            else {
-                System.err.println("this can not be, because current+parent is locked");
-            }
             current.recalculateHeightLocked();
             int balance = heightOf(left) - heightOf(right);
 
@@ -607,32 +597,9 @@ public final class AvlTree2mfr2 {
                         return innerGrandchild;
                     }
                 }*/
-                int before = Math.abs(heightOf(current.left) - heightOf(current.right));
-                int lhBefore = left.height;
                 Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
                 if (descendTo != null) {
                     return descendTo;
-                }
-                int after = Math.abs(heightOf(current.left) - heightOf(current.right));
-                if (after > before) {
-                    System.err.println("WORSE-L key=" + current.key
-                            + " before=" + before + " after=" + after
-                            + " left=" + left.key
-                            + " leftHeight=" + lhBefore
-                            + " ll=" + ll + " lr=" + lr
-                            + " doubleRotation=" + (lr > ll)
-                            + " curL=" + heightOf(current.left)
-                            + " curR=" + heightOf(current.right)
-                            + " curParent=" + (current.parent == null ? "null" : current.parent.key));
-                }
-                if (currentWasLeft) {
-                    if (current == parent.left) {
-                        System.err.println("Hey did we not rotate? this can not be");
-                    }
-                } else {
-                    if (current == parent.right) {
-                        System.err.println("Hey did we not rotate? this can not be");
-                    }
                 }
                 return null;
             }
@@ -656,32 +623,9 @@ public final class AvlTree2mfr2 {
                         return innerGrandchild;
                     }
                 }*/
-                int before = Math.abs(heightOf(current.left) - heightOf(current.right));
-                int rhBefore = right.height;
                 Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
                 if (descendTo != null) {
                     return descendTo;
-                }
-                int after = Math.abs(heightOf(current.left) - heightOf(current.right));
-                if (after > before) {
-                    System.err.println("WORSE-R key=" + current.key
-                            + " before=" + before + " after=" + after
-                            + " right=" + right.key
-                            + " rightHeight=" + rhBefore
-                            + " rl=" + rl + " rr=" + rr
-                            + " doubleRotation=" + (rl > rr)
-                            + " curL=" + heightOf(current.left)
-                            + " curR=" + heightOf(current.right)
-                            + " curParent=" + (current.parent == null ? "null" : current.parent.key));
-                }
-                if (currentWasLeft) {
-                    if (current == parent.left) {
-                        System.err.println("Hey did we not rotate? this can not be");
-                    }
-                } else {
-                    if (current == parent.right) {
-                        System.err.println("Hey did we not rotate? this can not be");
-                    }
                 }
                 return null;
             }
