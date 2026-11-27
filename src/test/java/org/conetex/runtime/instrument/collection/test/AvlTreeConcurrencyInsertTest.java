@@ -72,6 +72,55 @@ public class AvlTreeConcurrencyInsertTest {
     }
 
     @Test
+    void ab_concurrentSameKeyReplacementsUseLastWriteWins() throws InterruptedException {
+        final int key = 42;
+        final int numThreads = 16;
+        final int replacementsPerThread = 10_000;
+        final int expectedCalls = numThreads * replacementsPerThread;
+        final AvlTree2mfr2.Map<Integer, Integer> map = new InstrumentedAvlTreeSupport.TestMap<>();
+        final java.util.concurrent.atomic.AtomicInteger factoryCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger replacementIds =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch start = new CountDownLatch(1);
+
+        map.insertOrReplace(key, -1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        for (int thread = 0; thread < numThreads; thread++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    for (int replacement = 0; replacement < replacementsPerThread; replacement++) {
+                        map.insertOrReplace(key, () -> {
+                            factoryCalls.incrementAndGet();
+                            return replacementIds.getAndIncrement();
+                        });
+                    }
+                }
+                catch (Throwable failure) {
+                    failures.add(failure);
+                }
+            });
+        }
+
+        start.countDown();
+        assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(
+                        executor, 120, TimeUnit.SECONDS),
+                "same-key replacement test timed out");
+        assertTrue(failures.isEmpty(),
+                () -> "same-key replacement failed: " + failures.get(0));
+        assertEquals(expectedCalls, factoryCalls.get(),
+                "replacement factory was not executed exactly once per operation");
+        Integer finalValue = map.findInTree(key);
+        assertTrue(finalValue != null && finalValue >= 0 && finalValue < expectedCalls,
+                () -> "unexpected replacement value: " + finalValue);
+        assertEquals(1, map.size(), "same-key replacements created additional nodes");
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
     void bc_concurrentMapSizeInvariants() throws InterruptedException {
 
         final Set<Integer> doneThreads = Collections.synchronizedSet(new TreeSet<>());

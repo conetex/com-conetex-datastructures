@@ -1379,9 +1379,23 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return this.rootroot.right;
         }
 
-        public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public int insertOrReplace(K keyToInsert, ValueFactory<V> valueFactory) {
+            insertOptimistically(keyToInsert, valueFactory, null);
+            return 0;
+        }
+
+        public int insertOrUpdate(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            if (valueUpdate == null) {
+                throw new IllegalArgumentException("valueUpdate must not be null");
+            }
             insertOptimistically(keyToInsert, valueFactory, valueUpdate);
             return 0;
+        }
+
+        /** @deprecated use {@link #insertOrUpdate(Comparable, ValueFactory, ValueUpdate)} */
+        @Deprecated
+        public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            return this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
         }
 
         private static boolean isExpectedChild(Node<?, ?> parent, Node<?, ?> child, boolean expectedLeft) {
@@ -1526,7 +1540,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         /**
          * Traverses without structure ownership. A stable even structureVersion validates every
          * snapshot; structurally marked ownership and a second validation protect publication.
-         * Existing-key value updates are serialized independently by the node's value lock.
+         * Existing-key atomic updates are serialized independently by the node's value lock.
+         * A null valueUpdate selects last-write-wins replacement using valueFactory.
          */
         private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             int retryCount = 0;
@@ -1652,7 +1667,12 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     if (cmp == 0) {
-                        state.current.updateValue(valueUpdate);
+                        if (valueUpdate == null) {
+                            state.current.value = valueFactory.create();
+                        }
+                        else {
+                            state.current.updateValue(valueUpdate);
+                        }
                         return;
                     }
 
@@ -1917,7 +1937,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return;
             }
             //super.insertNEW(keyToInsert, (lr) -> keyToInsert, existing -> existing);
-            super.insert(keyToInsert, () -> keyToInsert, existing -> existing);
+            super.insertOrReplace(keyToInsert, () -> keyToInsert);
         }
 
         /**
@@ -1975,20 +1995,32 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             super(rootroot);
         }
 
-        public void insertIntoTree(K keyToInsert, V valueToInsert) {
-            if (keyToInsert == null) {
-                return;
-            }
-            //super.insertNEW(keyToInsert, (lr) -> valueToInsert, existing -> valueToInsert);
-            super.insert(keyToInsert, () -> valueToInsert, existing -> valueToInsert);
+        public void insertOrReplace(K keyToInsert, V valueToInsert) {
+            this.insertOrReplace(keyToInsert, () -> valueToInsert);
         }
 
-        public void insertIntoTree(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory, AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
+        public int insertOrReplace(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory) {
             if (keyToInsert == null) {
-                return;
+                return 0;
             }
-            //super.xinsertNEW(keyToInsert, valueFactory, valueUpdate);
-            super.insert(keyToInsert, valueFactory, valueUpdate);
+            return super.insertOrReplace(keyToInsert, valueFactory);
+        }
+
+        public int insertOrUpdate(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory,
+                AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
+            if (keyToInsert == null) {
+                return 0;
+            }
+            return super.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
+        }
+
+        public void insertIntoTree(K keyToInsert, V valueToInsert) {
+            this.insertOrReplace(keyToInsert, valueToInsert);
+        }
+
+        public void insertIntoTree(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory,
+                AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
+            this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
         }
 
         @Override
