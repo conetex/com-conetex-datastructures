@@ -96,11 +96,6 @@ public final class AvlTree2mfr2 {
 
         private volatile int downRotationGeneration = Integer.MIN_VALUE;
 
-        // Active repair direction: negative from left child side, zero unrestricted, positive from right child side.
-        private static final int REPAIR_FROM_LEFT = -1;
-        private static final int REPAIR_DIRECTION_NONE = 0;
-        private static final int REPAIR_FROM_RIGHT = 1;
-
         /**
          * Publishes an already constructed leaf on the selected empty child edge.
          * Caller holds structurally marked ownership of this node and has validated the edge.
@@ -369,7 +364,6 @@ public final class AvlTree2mfr2 {
          */
         public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
             int guard = 0;
-            int incomingRepairDirection = REPAIR_DIRECTION_NONE;
             while (current != null && !current.isOverRoot()) {
                 if (guard > 100_000) {
                     System.err.println("AVL repair did not converge for key " + current.key);
@@ -377,53 +371,35 @@ public final class AvlTree2mfr2 {
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                LocalRepairResult<K, V> step = repairLocalIteration(current, incomingRepairDirection);
-                Node<K, V> nextToBalance = step.nextToBalance();
-                boolean descending = step.descending();
-                incomingRepairDirection = selectRepairContinuationDirection(
-                        current, nextToBalance, descending, incomingRepairDirection);
-                current = nextToBalance;
+                Node<K, V> previousCurrent = current;
+                current = repairLocalIteration(current).nextToBalance();
+                repairContinuationSelected(previousCurrent, current);
             }
         }
 
-        /** Selects the incoming direction for the next repair cursor.
-         * Uses live child relations after local iteration locks have been released.
-         * Preserves the incoming direction for null or unexpected relations.
-         */
-        protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
-                Node<A, B> current, Node<A, B> nextToBalance,
-                boolean descending, int incomingRepairDirection) {
-            if (descending) {
-                incomingRepairDirection = REPAIR_DIRECTION_NONE;
-            } else if (nextToBalance != null) {
-                if (current == nextToBalance.left) {
-                    incomingRepairDirection = REPAIR_FROM_LEFT;
-                } else if (current == nextToBalance.right) {
-                    incomingRepairDirection = REPAIR_FROM_RIGHT;
-                } else if (nextToBalance == current) {
-                    incomingRepairDirection = REPAIR_DIRECTION_NONE;
-                }
-            }
-            return incomingRepairDirection;
+        /** Test extension point invoked after continuation selection and lock release. */
+        protected <A extends Comparable<A>, B> void repairContinuationSelected(
+                Node<A, B> previousCurrent, Node<A, B> nextCurrent) {
+            // production no-op
         }
 
+        /** Result of one local repair iteration after all iteration locks have been released. */
         protected record LocalRepairResult<A extends Comparable<A>, B>(
                 Node<A, B> nextToBalance, Node<A, B> previousParent,
-                boolean localRebalanceExecuted, boolean descending) { }
+                boolean localRebalanceExecuted) { }
 
         /** Executes one repair iteration including relation retries.
          * Returns after iteration structure ownership and object monitors have been released.
          * Continuation direction is intentionally calculated by the caller.
          */
         protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                Node<A, B> current, int incomingRepairDirection) {
+                Node<A, B> current) {
             while (true) {
                 if (!(current.parent instanceof Node<A, B> parent)) {
                     System.err.println("this does not happen");
-                    return new LocalRepairResult<>(null, null, false, false);
+                    return new LocalRepairResult<>(null, null, false);
                 }
-                LocalRepairResult<A, B> result = repairLocalIterationWithParentMonitor(
-                        current, parent, incomingRepairDirection);
+                LocalRepairResult<A, B> result = repairLocalIterationWithParentMonitor(current, parent);
                 if (result != null) {
                     return result;
                 }
@@ -437,7 +413,7 @@ public final class AvlTree2mfr2 {
          *         and the caller must derive a new parent and retry
          */
         private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentMonitor(
-                Node<A, B> current, Node<A, B> parent, int incomingRepairDirection) {
+                Node<A, B> current, Node<A, B> parent) {
             synchronized (parent) {
                 assert Thread.holdsLock(parent);
                 if (!parent.isStructureLockedByCurrentThread()) {
@@ -447,8 +423,7 @@ public final class AvlTree2mfr2 {
                     if (current.parent != parent || !isDirectChild(parent, current)) {
                         return null;
                     }
-                    return repairLocalIterationWithParentAndCurrentMonitors(
-                            current, parent, incomingRepairDirection);
+                    return repairLocalIterationWithParentAndCurrentMonitors(current, parent);
                 }
                 finally {
                     parent.unlockStructure();
@@ -465,7 +440,7 @@ public final class AvlTree2mfr2 {
          *         and the caller must retry
          */
         private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentAndCurrentMonitors(
-                Node<A, B> current, Node<A, B> parent, int incomingRepairDirection) {
+                Node<A, B> current, Node<A, B> parent) {
             assert Thread.holdsLock(parent);
             synchronized (current) {
                 assert Thread.holdsLock(current);
@@ -486,21 +461,18 @@ public final class AvlTree2mfr2 {
                         if (actualCurrentHeight != current.height) {
                             current.recalculateHeightLocked();
                         }
-                        return new LocalRepairResult<>(parent, null, false, false);
+                        return new LocalRepairResult<>(parent, null, false);
                     }
                     parent.lockedMarkStructureOn();
                     current.lockedMarkStructureOn();
                     Node<A, B> previousParentAfterLocalRebalance = parent;
-                    Node<A, B> descendTo = lockChildrenAndRebalance(
-                            parent, current, incomingRepairDirection, "i");
+                    Node<A, B> descendTo = lockChildrenAndRebalance(parent, current, "i");
                     current.lockedMarkStructureOff();
                     parent.lockedMarkStructureOff();
                     actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
                     actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
                     Node<A, B> nextToBalance;
-                    boolean descending = false;
                     if (descendTo != null) {
-                        descending = true;
                         nextToBalance = descendTo;
                     }
                     else if (actualCurrentHeight != current.height
@@ -528,7 +500,7 @@ public final class AvlTree2mfr2 {
                         }
                     }
                     return new LocalRepairResult<>(nextToBalance,
-                            previousParentAfterLocalRebalance, true, descending);
+                            previousParentAfterLocalRebalance, true);
                 }
                 finally {
                     current.unlockStructure();
@@ -543,7 +515,7 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, int incomingRepairDirection, String info) {
+        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, String info) {
 
                 Node<K, V> left = current.left;
                 Node<K, V> right = current.right;
@@ -578,7 +550,7 @@ public final class AvlTree2mfr2 {
 
                 try {
 
-                    return rebalanceWithLockedChildren(parent, current, incomingRepairDirection, left, right);
+                    return rebalanceWithLockedChildren(parent, current, left, right);
 
                 }
                 finally {
@@ -600,7 +572,7 @@ public final class AvlTree2mfr2 {
          * Descendant locks required by heavy rebalance helpers are handled in those helpers.
          */
         private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
-                Node<K, V> parent, Node<K, V> current, int incomingRepairDirection,
+                Node<K, V> parent, Node<K, V> current,
                 Node<K, V> left, Node<K, V> right) {
             boolean currentWasLeft = false;
             if (current == parent.left) {
@@ -615,8 +587,7 @@ public final class AvlTree2mfr2 {
             current.recalculateHeightLocked();
             int balance = heightOf(left) - heightOf(right);
 
-            if (//incomingRepairDirection <= REPAIR_DIRECTION_NONE &&
-                    left != null && heightOf(left) > 1 && balance > 1) {
+            if (left != null && heightOf(left) > 1 && balance > 1) {
                 int ll = heightOf(left.left);
                 int lr = heightOf(left.right);
                 if (ll - lr > 1 || ll - lr < -1
@@ -665,8 +636,7 @@ public final class AvlTree2mfr2 {
                 }
                 return null;
             }
-            else if (//incomingRepairDirection >= REPAIR_DIRECTION_NONE &&
-                    right != null && heightOf(right) > 1 && balance < -1) {
+            else if (right != null && heightOf(right) > 1 && balance < -1) {
                 int rl = heightOf(right.left);
                 int rr = heightOf(right.right);
                 if (rl - rr > 1 || rl - rr < -1

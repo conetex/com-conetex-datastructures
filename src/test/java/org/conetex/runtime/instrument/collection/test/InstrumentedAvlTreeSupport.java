@@ -103,18 +103,28 @@ public final class InstrumentedAvlTreeSupport {
 
     @FunctionalInterface
     public interface RepairContinuationSelectedTestHook {
-        void afterContinuationSelected(
-                AvlTree2mfr2.Node<?, ?> previousCurrent,
-                AvlTree2mfr2.Node<?, ?> nextCurrent,
-                int nextIncomingRepairDirection);
+        void afterContinuationSelected(AvlTree2mfr2.Node<?, ?> previousCurrent,
+                AvlTree2mfr2.Node<?, ?> nextCurrent, int nextIncomingRepairDirection);
     }
-
     private static volatile RepairContinuationSelectedTestHook repairContinuationSelectedTestHook;
+    private static final ThreadLocal<Integer> TEST_REPAIR_DIRECTION = ThreadLocal.withInitial(() -> 0);
     public static void setRepairContinuationSelectedTestHook(RepairContinuationSelectedTestHook hook) {
         repairContinuationSelectedTestHook = hook;
     }
     public static void clearRepairContinuationSelectedTestHook() {
         repairContinuationSelectedTestHook = null;
+        TEST_REPAIR_DIRECTION.remove();
+    }
+    private static <A extends Comparable<A>, B> int testRepairDirection(
+            AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+            boolean descending, int incoming) {
+        if (descending) return 0;
+        if (next != null) {
+            if (next.left == current) return -1;
+            if (next.right == current) return 1;
+            if (next == current) return 0;
+        }
+        return incoming;
     }
 
     // Debug mode for rotate operations (controlled by AVLTREE_DEBUG env variable)
@@ -152,25 +162,33 @@ public final class InstrumentedAvlTreeSupport {
         protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
             return new TestNode<>(this, null, key, value, null, 1);
         }
-        @Override
+
         protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> nextToBalance,
-                boolean descending, int incomingRepairDirection) {
-            int selected = super.selectRepairContinuationDirection(
-                    current, nextToBalance, descending, incomingRepairDirection);
+                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+                boolean descending, int incoming) {
+            int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
-            if (hook != null) hook.afterContinuationSelected(current, nextToBalance, selected);
+            if (hook != null) hook.afterContinuationSelected(current, next, selected);
             return selected;
+        }
+        @Override
+        protected <A extends Comparable<A>, B> void repairContinuationSelected(
+                AvlTree2mfr2.Node<A, B> previousCurrent, AvlTree2mfr2.Node<A, B> nextCurrent) {
+            int selected = testRepairDirection(previousCurrent, nextCurrent, false,
+                    TEST_REPAIR_DIRECTION.get());
+            TEST_REPAIR_DIRECTION.set(selected);
+            RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
+            if (hook != null) hook.afterContinuationSelected(previousCurrent, nextCurrent, selected);
         }
 
         @Override
         protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                AvlTree2mfr2.Node<A, B> current, int incomingRepairDirection) {
-            LocalRepairResult<A, B> step = super.repairLocalIteration(current, incomingRepairDirection);
+                AvlTree2mfr2.Node<A, B> current) {
+            LocalRepairResult<A, B> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
                 hook.afterLocalRebalance(current, step.previousParent(),
-                        step.nextToBalance(), incomingRepairDirection);
+                        step.nextToBalance(), TEST_REPAIR_DIRECTION.get());
             }
             return step;
         }
@@ -263,25 +281,33 @@ public final class InstrumentedAvlTreeSupport {
         protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
             return new TestNode<>(this, null, key, value, null, 1);
         }
-        @Override
+
         protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> nextToBalance,
-                boolean descending, int incomingRepairDirection) {
-            int selected = super.selectRepairContinuationDirection(
-                    current, nextToBalance, descending, incomingRepairDirection);
+                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+                boolean descending, int incoming) {
+            int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
-            if (hook != null) hook.afterContinuationSelected(current, nextToBalance, selected);
+            if (hook != null) hook.afterContinuationSelected(current, next, selected);
             return selected;
+        }
+        @Override
+        protected <A extends Comparable<A>, B> void repairContinuationSelected(
+                AvlTree2mfr2.Node<A, B> previousCurrent, AvlTree2mfr2.Node<A, B> nextCurrent) {
+            int selected = testRepairDirection(previousCurrent, nextCurrent, false,
+                    TEST_REPAIR_DIRECTION.get());
+            TEST_REPAIR_DIRECTION.set(selected);
+            RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
+            if (hook != null) hook.afterContinuationSelected(previousCurrent, nextCurrent, selected);
         }
 
         @Override
         protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                AvlTree2mfr2.Node<A, B> current, int incomingRepairDirection) {
-            LocalRepairResult<A, B> step = super.repairLocalIteration(current, incomingRepairDirection);
+                AvlTree2mfr2.Node<A, B> current) {
+            LocalRepairResult<A, B> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
                 hook.afterLocalRebalance(current, step.previousParent(),
-                        step.nextToBalance(), incomingRepairDirection);
+                        step.nextToBalance(), TEST_REPAIR_DIRECTION.get());
             }
             return step;
         }
