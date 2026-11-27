@@ -391,95 +391,122 @@ public final class AvlTree2mfr2 {
          */
         protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
                 Node<A, B> current, int incomingRepairDirection) {
-        Node<A, B> nextToBalance;
-        Node<A, B> previousParentAfterLocalRebalance = null;
-        boolean localRebalanceWasExecuted = false;
-        boolean descending = false;
-        loopRetryBalanceCurrent:
-        while (true) {
-            if (!(current.parent instanceof Node<A, B> parent)) {
-                System.err.println("this does not happen");
-                nextToBalance = null;
-                break loopRetryBalanceCurrent;
+            while (true) {
+                if (!(current.parent instanceof Node<A, B> parent)) {
+                    System.err.println("this does not happen");
+                    return new LocalRepairResult<>(null, null, false, false);
+                }
+                LocalRepairResult<A, B> result = repairLocalIterationWithParentMonitor(
+                        current, parent, incomingRepairDirection);
+                if (result != null) {
+                    return result;
+                }
             }
-            int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-            int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-            synchronized(parent) {
+        }
+
+        /**
+         * Executes one repair attempt while holding {@code parent}'s intrinsic monitor.
+         *
+         * @return the completed iteration result, or {@code null} when the live relation changed
+         *         and the caller must derive a new parent and retry
+         */
+        private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentMonitor(
+                Node<A, B> current, Node<A, B> parent, int incomingRepairDirection) {
+            synchronized (parent) {
+                assert Thread.holdsLock(parent);
                 if (!parent.isStructureLockedByCurrentThread()) {
                     parent.lockStructureStable();
                 }
                 try {
                     if (current.parent != parent || !isDirectChild(parent, current)) {
-                        continue loopRetryBalanceCurrent;
+                        return null;
                     }
-                    synchronized (current) {
-                        current.lockStructureStable();
-                        try {
-                            if (current.parent != parent || !isDirectChild(parent, current)) {
-                                System.err.println("this can not happen since parent is locked - but looks like it can");
-                                continue loopRetryBalanceCurrent;
-                            }
-                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                            if (actualCurrentHeight < 3 ||
-                                    (
-                                            actualCurrentHeight == current.height
-                                                    && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
-                                    )
-                            ) {
-                                if (actualCurrentHeight != current.height) {
-                                    current.recalculateHeightLocked();
-                                }
-                                nextToBalance = parent;
-                                break loopRetryBalanceCurrent;
-                            }
-                            parent.lockedMarkStructureOn();
-                            current.lockedMarkStructureOn();
-                            previousParentAfterLocalRebalance = parent;
-                            Node<A, B> descendTo = lockChildrenAndRebalance(
-                                    parent, current, incomingRepairDirection, "i");
-
-                            localRebalanceWasExecuted = true;
-                            current.lockedMarkStructureOff();
-                            parent.lockedMarkStructureOff();
-
-                            actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                            actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-
-                            if (descendTo != null) {
-                                descending = true;
-                                nextToBalance = descendTo;
-                            } else if (actualCurrentHeight != current.height
-                                    || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
-                                nextToBalance = current;
-                            } else {
-                                Node<A, B> currentParent = (Node<A, B>) current.parent;
-                                int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
-                                int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
-                                if (actualCurrentParentHeight != currentParent.height || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
-                                    nextToBalance = currentParent;
-                                } else {
-                                    int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
-                                    int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
-                                    if (actualParentHeight != parent.height || actualParentBalance > 1 || actualParentBalance < -1) {
-                                        nextToBalance = parent;
-                                    } else {
-                                        nextToBalance = null;
-                                    }
-                                }
-                            }
-                            break loopRetryBalanceCurrent;
-                        } finally {
-                            current.unlockStructure();
-                        }
-                    }
-                } finally {
+                    return repairLocalIterationWithParentAndCurrentMonitors(
+                            current, parent, incomingRepairDirection);
+                }
+                finally {
                     parent.unlockStructure();
                 }
             }
         }
-            return new LocalRepairResult<>(nextToBalance,
-                    previousParentAfterLocalRebalance, localRebalanceWasExecuted, descending);
+
+        /**
+         * Executes the repair body while holding both {@code parent}'s and {@code current}'s
+         * intrinsic monitors. Explicit stable structure ownership remains unchanged in this stage.
+         *
+         * @return the completed iteration result, or {@code null} when the live relation changed
+         *         and the caller must retry
+         */
+        private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentAndCurrentMonitors(
+                Node<A, B> current, Node<A, B> parent, int incomingRepairDirection) {
+            assert Thread.holdsLock(parent);
+            synchronized (current) {
+                assert Thread.holdsLock(current);
+                current.lockStructureStable();
+                try {
+                    if (current.parent != parent || !isDirectChild(parent, current)) {
+                        System.err.println("this can not happen since parent is locked - but looks like it can");
+                        return null;
+                    }
+                    int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                    int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                    if (actualCurrentHeight < 3 ||
+                            (
+                                    actualCurrentHeight == current.height
+                                            && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                            )
+                    ) {
+                        if (actualCurrentHeight != current.height) {
+                            current.recalculateHeightLocked();
+                        }
+                        return new LocalRepairResult<>(parent, null, false, false);
+                    }
+                    parent.lockedMarkStructureOn();
+                    current.lockedMarkStructureOn();
+                    Node<A, B> previousParentAfterLocalRebalance = parent;
+                    Node<A, B> descendTo = lockChildrenAndRebalance(
+                            parent, current, incomingRepairDirection, "i");
+                    current.lockedMarkStructureOff();
+                    parent.lockedMarkStructureOff();
+                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                    Node<A, B> nextToBalance;
+                    boolean descending = false;
+                    if (descendTo != null) {
+                        descending = true;
+                        nextToBalance = descendTo;
+                    }
+                    else if (actualCurrentHeight != current.height
+                            || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+                        nextToBalance = current;
+                    }
+                    else {
+                        Node<A, B> currentParent = (Node<A, B>) current.parent;
+                        int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
+                        int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
+                        if (actualCurrentParentHeight != currentParent.height
+                                || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
+                            nextToBalance = currentParent;
+                        }
+                        else {
+                            int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
+                            int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
+                            if (actualParentHeight != parent.height
+                                    || actualParentBalance > 1 || actualParentBalance < -1) {
+                                nextToBalance = parent;
+                            }
+                            else {
+                                nextToBalance = null;
+                            }
+                        }
+                    }
+                    return new LocalRepairResult<>(nextToBalance,
+                            previousParentAfterLocalRebalance, true, descending);
+                }
+                finally {
+                    current.unlockStructure();
+                }
+            }
         }
 
         /**
