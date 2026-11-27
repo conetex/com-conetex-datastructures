@@ -289,6 +289,14 @@ public final class AvlTree2mfr2 {
             return node == null ? 0 : node.height;
         }
 
+        private static boolean needsRepair(Node<?, ?> node) {
+            int leftHeight = heightOf(node.left);
+            int rightHeight = heightOf(node.right);
+            int actualHeight = Math.max(leftHeight, rightHeight) + 1;
+            int balance = leftHeight - rightHeight;
+            return actualHeight != node.height || balance > 1 || balance < -1;
+        }
+
         private static void retryBackoff(int retryCount) {
             if ((retryCount & 63) == 0) {
                 Thread.yield();
@@ -469,37 +477,26 @@ public final class AvlTree2mfr2 {
                     Node<A, B> descendTo = lockChildrenAndRebalance(parent, current, "i");
                     current.lockedMarkStructureOff();
                     parent.lockedMarkStructureOff();
-                    actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                    actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
                     Node<A, B> nextToBalance;
                     if (descendTo != null) {
                         nextToBalance = descendTo;
                     }
-                    else if (actualCurrentHeight != current.height
-                            || actualCurrentBalance > 1 || actualCurrentBalance < -1) {
+                    else if (needsRepair(current)) {
                         nextToBalance = current;
                     }
                     else {
                         Node<A, B> currentParent = (Node<A, B>) current.parent;
-                        int actualCurrentParentHeight = Math.max(heightOf(currentParent.left), heightOf(currentParent.right)) + 1;
-                        int actualCurrentParentBalance = heightOf(currentParent.left) - heightOf(currentParent.right);
-                        if (actualCurrentParentHeight != currentParent.height
-                                || actualCurrentParentBalance > 1 || actualCurrentParentBalance < -1) {
+                        if (needsRepair(currentParent)) {
                             nextToBalance = currentParent;
                         }
                         else if (currentParent == parent) {
                             nextToBalance = null;
                         }
+                        else if (needsRepair(parent)) {
+                            nextToBalance = parent;
+                        }
                         else {
-                            int actualParentHeight = Math.max(heightOf(parent.left), heightOf(parent.right)) + 1;
-                            int actualParentBalance = heightOf(parent.left) - heightOf(parent.right);
-                            if (actualParentHeight != parent.height
-                                    || actualParentBalance > 1 || actualParentBalance < -1) {
-                                nextToBalance = parent;
-                            }
-                            else {
-                                nextToBalance = null;
-                            }
+                            nextToBalance = null;
                         }
                     }
                     return new LocalRepairResult<>(nextToBalance,
