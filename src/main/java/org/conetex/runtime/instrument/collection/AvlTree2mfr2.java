@@ -574,10 +574,12 @@ public final class AvlTree2mfr2 {
         private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
                 Node<K, V> parent, Node<K, V> current,
                 Node<K, V> left, Node<K, V> right) {
-            current.recalculateHeightLocked();
-            int balance = heightOf(left) - heightOf(right);
+            int leftHeight = heightOf(left);
+            int rightHeight = heightOf(right);
+            current.height = Math.max(leftHeight, rightHeight) + 1;
+            int balance = leftHeight - rightHeight;
 
-            if (left != null && heightOf(left) > 1 && balance > 1) {
+            if (balance > 1) {
                 int ll = heightOf(left.left);
                 int lr = heightOf(left.right);
                 if (ll - lr > 1 || ll - lr < -1
@@ -603,7 +605,7 @@ public final class AvlTree2mfr2 {
                 }
                 return null;
             }
-            else if (right != null && heightOf(right) > 1 && balance < -1) {
+            else if (balance < -1) {
                 int rl = heightOf(right.left);
                 int rr = heightOf(right.right);
                 if (rl - rr > 1 || rl - rr < -1
@@ -676,9 +678,6 @@ public final class AvlTree2mfr2 {
             }
 
             try {
-                if (heightOf(leftRight) > heightOf(leftLeft) && leftRight == null) {
-                    System.err.println("this never should be");
-                }
                 int ll2 = heightOf(leftLeft);
                 int lr2 = heightOf(leftRight);
                 /*
@@ -696,7 +695,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
                     return left;
                 }
-                if (heightOf(leftRight) > heightOf(leftLeft) && leftRight != null) {
+                if (lr2 > ll2) {
 
                     Node<K, V> innerLeft = leftRight.left;
                     Node<K, V> innerRight = leftRight.right;
@@ -796,9 +795,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             }
 
             try {
-                if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft == null) {
-                    System.err.println("this never should be");
-                }
                 // Balance only: a stale (too small) stored height on the heavy
                 // child does not affect the single/double decision, which reads
                 // the children's heights, and recalculateHeightLocked() fixes it
@@ -813,7 +809,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
                     return right;
                 }
-                if (heightOf(rightLeft) > heightOf(rightRight) && rightLeft != null) {
+                if (rl2 > rr2) {
 
                     Node<K, V> innerLeft = rightLeft.left;
                     Node<K, V> innerRight = rightLeft.right;
