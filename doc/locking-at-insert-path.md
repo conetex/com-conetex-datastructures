@@ -1,8 +1,8 @@
 # Locking along the insert lifecycle
 
-## Source pin
+## Status
 
-`AvlTree2mfr2.java`, SHA-256 `63f993145f2f2fd71433f2ba9f322480b63ad86741e0887c5ad6f682c0e077fa`, analyzed 2026-11-26.
+Accepted Option A model after rollback of the failed lexical repair-ownership experiment. Final source hash pending upload of the committed post-cleanup Java file.
 
 ## Lifecycle
 
@@ -15,46 +15,66 @@ optimistic descent
    ├─ commit-time validation
    ├─ publish child
    └─ repair
-      ├─ object-monitor admission
+      ├─ synchronized(parent/current) admission
       ├─ lockStructureStable(parent/current)
-      ├─ mark structure if topology changes
-      ├─ lock rotation neighborhood
+      ├─ explicit-owner structural marking
+      ├─ lock dynamic rotation descendants
       ├─ rebalance/rotate
-      └─ unmark and release
+      ├─ end marking, retain stable ownership
+      └─ continuation analysis and release
 ```
 
 ## Optimistic descent
 
-Traversal is lock-free in the ownership sense. Stable even versions, parent-child relations, and rotation generations validate the snapshot. Failure triggers local recovery or root restart.
+Traversal owns no lock. Stable even versions, bidirectional relations, and rotation generations validate observations. Interference causes local recovery or root restart.
 
-## Existing-key branch
+## Existing-key update
 
-The value callback is serialized by `nodeValueLock` only. Structural repair can overlap the callback because it moves the same node object without changing its key/value identity.
+Updates serialize through `nodeValueLock` only. They may overlap structural repair/rotation because topology changes preserve node identity and do not access value.
 
-This branch no longer sets `writeOwnerThread`, waits on `nodeStructureLock`, changes structural parity, or calls `notifyAll()`.
+## Publication
 
-## New-key publication
+The target acquires `lockStructureWrite()`, which establishes explicit non-lexical ownership and makes `structureVersion` odd. Insert validates version, relation, parent, and empty edge again before publication.
 
-The target acquires `lockStructureWrite()`, making its version odd. Under ownership the inserter revalidates target version, parent version/relation, and empty edge. Child-edge assignment is the publication/linearization candidate.
+## Repair admission versus ownership
 
-## Repair staging
+Repair enters lexical scopes:
 
-Repair first obtains stable structure ownership of parent/current. This is exclusive but version-silent, allowing optimistic traversals to continue while repair only inspects topology or repairs height metadata.
+```java
+synchronized (parent) {
+    parent.lockStructureStable();
+    synchronized (current) {
+        current.lockStructureStable();
+        ...
+    }
+}
+```
 
-Before topology changes, both nodes are promoted with `lockedMarkStructureOn()`. Descendants are acquired directly with `lockStructureWrite()`.
+The two layers are not interchangeable:
 
-## Rotation
+- intrinsic monitors provide admission control;
+- explicit stable ownership waits for and excludes structural owners whose ownership survives monitor exit.
 
-Rotation rewires volatile links, recalculates heights, and increments downward generations. Competing optimistic inserts detect overlap through odd/changed versions, relation failure, generation change, or commit-time validation failure.
+The failed Stage 3 experiment removed stable ownership and showed why the bridge is required: monitor entry can succeed while another thread still owns an odd-version structural interval.
 
-## Important separation
+## Rebalance and rotation
 
-| Work | Synchronization |
+When topology changes, repair calls the explicit-owner mark-on methods for parent/current, locks required descendants with `lockStructureWrite()`, performs the topology and height changes, and then marks parent/current even again.
+
+Parent/current remain stable-owned after mark-off while repair calculates continuation. This allows optimistic traversal to resume without exposing continuation analysis to structural writers.
+
+## Ownership map
+
+| Work | Mechanism |
 |---|---|
-| Existing value update | `nodeValueLock` |
-| Stable repair inspection | stable exclusive structure ownership |
-| Child publication | structurally marked ownership |
-| Rotation | multi-node structurally marked ownership |
+| Value update | `nodeValueLock` |
+| Repair admission | `synchronized(parent/current)` |
+| Stable repair view | `lockStructureStable()` |
+| Publication | `lockStructureWrite()` |
+| Mutation visibility | `structureVersion` parity |
+| Rotation descendants | explicit structure ownership |
 | Optimistic search | validation only |
 
-The value and structure domains deliberately overlap. The object monitors around repair remain an admission layer and are not equivalent to either node-local domain.
+## Final insert-path conclusion
+
+No remaining lock component is unidentified baggage. The accepted structure protocol deliberately combines lexical admission with explicit, non-lexical ownership. The next work should evaluate performance of this final architecture rather than continue call-by-call lock removal.
