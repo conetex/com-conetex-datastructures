@@ -242,38 +242,6 @@ public final class AvlTree2mfr2 {
             this.structureVersion++;
         }
         /**
-         * Starts a structural mutation window while the current thread holds this node's
-         * intrinsic monitor. This transition does not acquire logical structure ownership.
-         */
-        private void monitorMarkStructureOn() {
-            if (!Thread.holdsLock(this)) {
-                throw new IllegalMonitorStateException(
-                        "current thread does not own the node monitor");
-            }
-            if ((this.structureVersion & 1L) != 0L) {
-                throw new IllegalStateException(
-                        "structure mutation is already marked");
-            }
-            this.structureVersion++;
-        }
-
-        /**
-         * Ends a structural mutation window while the current thread retains this node's
-         * intrinsic monitor. This transition does not release logical structure ownership.
-         */
-        private void monitorMarkStructureOff() {
-            if (!Thread.holdsLock(this)) {
-                throw new IllegalMonitorStateException(
-                        "current thread does not own the node monitor");
-            }
-            if ((this.structureVersion & 1L) == 0L) {
-                throw new IllegalStateException(
-                        "structure mutation is not marked");
-            }
-            this.structureVersion++;
-        }
-
-        /**
          * Releases the current thread's exclusive structure ownership.
          *
          * <p>If {@link #structureVersion} is odd, release increments it to restore even parity
@@ -463,8 +431,8 @@ public final class AvlTree2mfr2 {
 
         /**
          * Executes the repair body while holding both {@code parent}'s and {@code current}'s
-         * intrinsic monitors. Structural marking uses the monitor-owned transition methods;
-         * explicit stable structure ownership remains unchanged in this stage.
+         * intrinsic monitors. Explicit stable structure ownership and structural marking
+         * remain governed by the node's logical structure-ownership protocol.
          *
          * @return the completed iteration result, or {@code null} when the live relation changed
          *         and the caller must retry
@@ -493,13 +461,13 @@ public final class AvlTree2mfr2 {
                         }
                         return new LocalRepairResult<>(parent, null, false, false);
                     }
-                    parent.monitorMarkStructureOn();
-                    current.monitorMarkStructureOn();
+                    parent.lockedMarkStructureOn();
+                    current.lockedMarkStructureOn();
                     Node<A, B> previousParentAfterLocalRebalance = parent;
                     Node<A, B> descendTo = lockChildrenAndRebalance(
                             parent, current, incomingRepairDirection, "i");
-                    current.monitorMarkStructureOff();
-                    parent.monitorMarkStructureOff();
+                    current.lockedMarkStructureOff();
+                    parent.lockedMarkStructureOff();
                     actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
                     actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
                     Node<A, B> nextToBalance;
