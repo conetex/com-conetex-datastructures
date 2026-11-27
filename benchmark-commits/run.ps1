@@ -142,7 +142,7 @@ function Read-Record([string]$payload, [string[]]$required) {
 }
 function ConvertTo-CsvField($value) { return '"' + ([string]$value).Replace('"', '""') + '"' }
 
-$requiredProfileKeys = @('threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent')
+$requiredProfileKeys = @('operation','threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent')
 $scenarioSnapshot = Join-Path $out 'scenarios'
 New-Item -ItemType Directory -Force $scenarioSnapshot | Out-Null
 $scenarioItems = @(); $scenarioNames = @{}; $scenarioIndex = 0
@@ -289,7 +289,7 @@ try {
             if ($LASTEXITCODE) { throw "Scenario preflight failed for '$c' / '$($scenario.Name)'." }
             $records = @($preflight | Where-Object { $_ -like 'BENCHMARK_CONFIG *' })
             if ($records.Count -ne 1) { throw "Expected one preflight record for '$c' / '$($scenario.Name)'." }
-            $fields = Read-Record ($records[0] -replace '^BENCHMARK_CONFIG\s+', '') @('scenario','threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent','measurementIterations')
+            $fields = Read-Record ($records[0] -replace '^BENCHMARK_CONFIG\s+', '') @('scenario','operation','threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent','measurementIterations')
             if ($fields.scenario -ne $scenario.Name -or [int]$fields.rounds -ne $scenario.Rounds -or [int]$fields.preconditioningRuns -ne $scenario.PreconditioningRuns -or [int]$fields.measurementIterations -ne 1) { throw "Harness/profile mismatch for '$c' / '$($scenario.Name)'." }
         }
         $items += [pscustomobject]@{ EntryId=$entryId; RequestedRevision=$c; Commit=$sha; DisplayLabel=$displayLabel; FileLabel=$fileLabel; Dir=$dir; ScenarioDir=$scenarioDir }
@@ -321,7 +321,7 @@ try {
         $configs = @(Select-String -Path $log -Pattern 'BENCHMARK_CONFIG ' -SimpleMatch)
         if ($configs.Count -ne 1) { throw "Expected one configuration record in $log" }
         $configPayload = $configs[0].Line -replace '^.*?BENCHMARK_CONFIG\s+', ''
-        $config = Read-Record $configPayload @('scenario','threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent','measurementIterations')
+        $config = Read-Record $configPayload @('scenario','operation','threads','keyRange','prefilled','operations','baseSeed','operationsPerJvmWarmupIteration','jvmWarmupIterations','rounds','preconditioningRuns','minimumRelevantEffectPercent','measurementIterations')
         if ($config.scenario -ne $scenario.Name -or [int]$config.rounds -ne $scenario.Rounds -or [int]$config.preconditioningRuns -ne $scenario.PreconditioningRuns -or [int]$config.measurementIterations -ne 1) { throw "Ignored profile settings in $log" }
         if ($configSignatures.ContainsKey($scenario.Name) -and $configSignatures[$scenario.Name] -ne $configPayload) { throw "Incomparable profile for $($scenario.Name) in $log" }
         $configSignatures[$scenario.Name] = $configPayload

@@ -44,11 +44,27 @@ public class AvlTreeScenario {
     private static final long WORKER_COMPLETION_TIMEOUT_SECONDS = 600L;
     private static final long EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = 30L;
 
-    private static final String INSERT_VALUE = "v";
+    private static final String INSERT_VALUE = "v0";
+    private static final String ALTERNATE_VALUE = "v1";
     private static final String NO_EXCEPTION = "none";
 
+    public enum Operation {
+        INSERT_OR_REPLACE("insert-or-replace"),
+        INSERT_OR_UPDATE("insert-or-update");
+
+        private final String profileValue;
+        Operation(String profileValue) { this.profileValue = profileValue; }
+        public static Operation parse(String raw, Path path) {
+            for (Operation operation : values()) {
+                if (operation.profileValue.equals(raw)) return operation;
+            }
+            throw new IllegalArgumentException("operation must be insert-or-replace or insert-or-update in " + path);
+        }
+        @Override public String toString() { return this.profileValue; }
+    }
     public static final class Scenario {
         public final String id;
+        public final Operation operation;
         public final int threads;
         public final int keyRange;
         public final boolean prefilled;
@@ -60,10 +76,11 @@ public class AvlTreeScenario {
         public final int preconditioningRuns;
         public final double minimumRelevantEffectPercent;
 
-        Scenario(String id, int threads, int keyRange, boolean prefilled, long operations,
+        Scenario(String id, Operation operation, int threads, int keyRange, boolean prefilled, long operations,
                  long baseSeed, long operationsPerJvmWarmupIteration, int jvmWarmupIterations,
                  int rounds, int preconditioningRuns, double minimumRelevantEffectPercent) {
             this.id = id;
+            this.operation = operation;
             this.threads = threads;
             this.keyRange = keyRange;
             this.prefilled = prefilled;
@@ -95,10 +112,11 @@ public class AvlTreeScenario {
             } catch (IOException ex) {
                 throw new IllegalArgumentException("Cannot read " + path, ex);
             }
-            Set<String> required = Set.of("threads", "keyRange", "prefilled", "operations", "baseSeed",
+            Set<String> required = Set.of("operation", "threads", "keyRange", "prefilled", "operations", "baseSeed",
                     "operationsPerJvmWarmupIteration", "jvmWarmupIterations", "rounds", "preconditioningRuns", "minimumRelevantEffectPercent");
             if (!props.stringPropertyNames().equals(required))
                 throw new IllegalArgumentException("Expected exactly " + required + " in " + path);
+            Operation operation = Operation.parse(props.getProperty("operation").trim(), path);
             int threads = positiveInt(props, "threads", 1024, path);
             int keyRange = positiveInt(props, "keyRange", Integer.MAX_VALUE, path);
             String rawPrefilled = props.getProperty("prefilled").trim();
@@ -112,7 +130,7 @@ public class AvlTreeScenario {
             if (rounds < 2) throw new IllegalArgumentException("rounds must be in [2," + MAX_ITERATIONS + "] in " + path);
             int preconditioningRuns = nonNegativeInt(props, "preconditioningRuns", 10, path);
             double minimumRelevantEffectPercent = positiveDouble(props, "minimumRelevantEffectPercent", 100.0d, path);
-            return new Scenario(id, threads, keyRange, Boolean.parseBoolean(rawPrefilled), operations,
+            return new Scenario(id, operation, threads, keyRange, Boolean.parseBoolean(rawPrefilled), operations,
                     baseSeed, warmupOps, warmupIterations, rounds, preconditioningRuns, minimumRelevantEffectPercent);
         }
 
@@ -180,7 +198,7 @@ public class AvlTreeScenario {
             String raw = System.getProperty(PROP_SCENARIOS);
             if (raw == null || raw.isBlank()) {
                 if (allowDefaultScenario) {
-                    return List.of(new Scenario("built-in-debug", 2, 400, false, 1_600,
+                    return List.of(new Scenario("built-in-debug", Operation.INSERT_OR_REPLACE, 2, 400, false, 1_600,
                             12_345, 10, 1, 4, 1, 5.0d));
                 }
                 throw new IllegalArgumentException("benchmark.scenarios requires .properties paths");
@@ -211,8 +229,8 @@ public class AvlTreeScenario {
         BenchmarkConfig config=BenchmarkConfig.fromSystemProperties(false);
         for (Scenario scenario:config.scenarios) {
             System.out.printf(Locale.ROOT,
-                    "BENCHMARK_CONFIG scenario=%s threads=%d keyRange=%d prefilled=%s operations=%d baseSeed=%d operationsPerJvmWarmupIteration=%d jvmWarmupIterations=%d rounds=%d preconditioningRuns=%d minimumRelevantEffectPercent=%.6f measurementIterations=%d%n",
-                    scenario.id,scenario.threads,scenario.keyRange,scenario.prefilled,
+                    "BENCHMARK_CONFIG scenario=%s operation=%s threads=%d keyRange=%d prefilled=%s operations=%d baseSeed=%d operationsPerJvmWarmupIteration=%d jvmWarmupIterations=%d rounds=%d preconditioningRuns=%d minimumRelevantEffectPercent=%.6f measurementIterations=%d%n",
+                    scenario.id,scenario.operation,scenario.threads,scenario.keyRange,scenario.prefilled,
                     scenario.operations,scenario.baseSeed,scenario.operationsPerJvmWarmupIteration,scenario.jvmWarmupIterations,scenario.rounds,scenario.preconditioningRuns,scenario.minimumRelevantEffectPercent,config.measurementIterations);
         }
     }
@@ -225,8 +243,9 @@ public class AvlTreeScenario {
         for (Scenario scenario : config.scenarios) {
             System.out.printf(
                     Locale.ROOT,
-                    "BENCHMARK_CONFIG scenario=%s threads=%d keyRange=%d prefilled=%s operations=%d baseSeed=%d operationsPerJvmWarmupIteration=%d jvmWarmupIterations=%d rounds=%d preconditioningRuns=%d minimumRelevantEffectPercent=%.6f measurementIterations=%d%n",
+                    "BENCHMARK_CONFIG scenario=%s operation=%s threads=%d keyRange=%d prefilled=%s operations=%d baseSeed=%d operationsPerJvmWarmupIteration=%d jvmWarmupIterations=%d rounds=%d preconditioningRuns=%d minimumRelevantEffectPercent=%.6f measurementIterations=%d%n",
                     scenario.id,
+                    scenario.operation,
                     scenario.threads,
                     scenario.keyRange,
                     scenario.prefilled,
@@ -254,7 +273,7 @@ public class AvlTreeScenario {
         if (scenario.prefilled) {
             prefillAndValidate(map, keyRange);
         }
-        executeTimedInserts(map, scenario.threads, scenario.operationsPerJvmWarmupIteration, keyRange, scenario.baseSeed);
+        executeTimedInserts(map, scenario.operation, scenario.threads, scenario.operationsPerJvmWarmupIteration, keyRange, scenario.baseSeed);
     }
 
     private void runMeasuredIteration(BenchmarkConfig config, Scenario scenario, int iteration) throws Exception {
@@ -278,7 +297,7 @@ public class AvlTreeScenario {
                 prefillAndValidate(map, keyRange);
             }
 
-            TimedRun timedRun = executeTimedInserts(map, scenario.threads, requestedOps, keyRange, scenario.baseSeed);
+            TimedRun timedRun = executeTimedInserts(map, scenario.operation, scenario.threads, requestedOps, keyRange, scenario.baseSeed);
             executedOps = timedRun.executedOps;
             elapsedNanos = timedRun.elapsedNanos;
             opsPerSecond = calculateOpsPerSecond(executedOps, elapsedNanos);
@@ -319,6 +338,7 @@ public class AvlTreeScenario {
 
     private static TimedRun executeTimedInserts(
             AvlTree2mfr2.Map<Integer, String> map,
+            Operation operation,
             int threadCount,
             long requestedOps,
             int keyRange,
@@ -337,7 +357,7 @@ public class AvlTreeScenario {
             for (int workerIndex = 0; workerIndex < threadCount; workerIndex++) {
                 final int currentWorkerIndex = workerIndex;
                 final long workerOps = operationsForWorker(requestedOps, threadCount, currentWorkerIndex);
-                futures.add(executor.submit(() -> runWorker(map, keyRange, baseSeed, currentWorkerIndex, workerOps, readyLatch, startLatch)));
+                futures.add(executor.submit(() -> runWorker(map, operation, keyRange, baseSeed, currentWorkerIndex, workerOps, readyLatch, startLatch)));
             }
 
             boolean allReady;
@@ -470,6 +490,7 @@ public class AvlTreeScenario {
 
     private static long runWorker(
             AvlTree2mfr2.Map<Integer, String> map,
+            Operation operation,
             int keyRange,
             long baseSeed,
             int workerIndex,
@@ -488,7 +509,15 @@ public class AvlTreeScenario {
         SplittableRandom random = new SplittableRandom(baseSeed + workerIndex);
         for (long op = 0L; op < workerOps; op++) {
             int key = random.nextInt(keyRange);
-            map.insertIntoTree(key, INSERT_VALUE);
+            if (operation == Operation.INSERT_OR_REPLACE) {
+                map.insertIntoTree(key, INSERT_VALUE);
+            }
+            else {
+                map.insertIntoTree(
+                        key,
+                        () -> INSERT_VALUE,
+                        existing -> INSERT_VALUE.equals(existing) ? ALTERNATE_VALUE : INSERT_VALUE);
+            }
         }
         return workerOps;
     }

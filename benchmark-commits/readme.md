@@ -67,7 +67,7 @@ Scenario files are stable workload identities. Calibrated values are stored insi
 ### Calibrated for normal comparisons
 
 - `parallel-create.properties`: parallel, creation-dominated workload over a large key range.
-- `parallel-update.properties`: parallel updates against a fully prefilled map.
+- `parallel-replace.properties`: parallel updates against a fully prefilled map.
 - `single-create.properties`: single-threaded tree growth.
 
 ### Experimental or not yet calibrated
@@ -100,7 +100,7 @@ Run several calibrated scenarios in one session:
     -Commits <baseline-commit>,<candidate-commit> `
     -Scenarios `
         .\benchmark-commits\scenarios\parallel-create.properties,`
-        .\benchmark-commits\scenarios\parallel-update.properties,`
+        .\benchmark-commits\scenarios\parallel-replace.properties,`
         .\benchmark-commits\scenarios\single-create.properties
 ```
 
@@ -130,6 +130,7 @@ A scenario is a complete calibrated benchmark profile:
 
 ```properties
 # Measured workload
+operation=insert-or-replace
 threads=16
 keyRange=200000
 prefilled=true
@@ -146,14 +147,14 @@ preconditioningRuns=1
 minimumRelevantEffectPercent=5
 ```
 
-All ten keys are required. Unknown, duplicate, or missing keys fail. UTF-8 and a UTF-8 BOM are supported.
+All eleven keys are required. Unknown, duplicate, or missing keys fail. UTF-8 and a UTF-8 BOM are supported.
 
 ### Measured workload
 
 - **`threads`**: Worker count, integer `1..1024`. Operation counts are totals across all workers, not counts per worker.
 - **`keyRange`**: Absolute integer key space, `1..2147483647`. Random keys are selected uniformly from `[0, keyRange)`.
 - **`prefilled`**: `true` inserts exactly `keyRange` keys, `0` through `keyRange - 1`, before every JVM warmup iteration and every measurement iteration. `false` starts each iteration with an empty map. Prefill and validation occur outside the timed interval.
-- **`operations`**: Total measured insert/create-or-update calls per measurement iteration, `1..100000000`, divided as evenly as possible among workers.
+- **`operations`**: Total measured insert-or-replace or insert-or-update calls per measurement iteration, `1..100000000`, divided as evenly as possible among workers.
 - **`baseSeed`**: Deterministic base seed, `1..Long.MAX_VALUE - 4096`. Worker `i` uses `baseSeed + i`.
 
 ### JVM preparation
@@ -267,7 +268,7 @@ relevant-regression/usable
 
 ### `Expected exactly [...] in <scenario>.properties`
 
-The scenario keys do not match the harness. Ensure the scenario contains exactly the current ten properties and that the harness, tests, runner, and scenarios come from the same committed state.
+The scenario keys do not match the harness. Ensure the scenario contains exactly the current eleven properties and that the harness, tests, runner, and scenarios come from the same committed state.
 
 ### `Missing required field: minimumRelevantEffectPercent`
 

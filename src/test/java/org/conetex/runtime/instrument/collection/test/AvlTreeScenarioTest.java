@@ -8,6 +8,7 @@ import java.nio.file.Path;
 
 public class AvlTreeScenarioTest {
     private static final String PROFILE =
+            "operation=insert-or-update\n" +
             "threads=3\n" +
                     "keyRange=4000\n" +
                     "prefilled=true\n" +
@@ -26,6 +27,7 @@ public class AvlTreeScenarioTest {
             Path good = write(dir, "custom", PROFILE);
             var scenario = AvlTreeScenario.Scenario.load(good.toString());
             check(scenario.id.equals("custom"), "name");
+            check(scenario.operation == AvlTreeScenario.Operation.INSERT_OR_UPDATE, "operation");
             check(scenario.threads == 3 && scenario.keyRange == 4000 && scenario.prefilled, "workload");
             check(scenario.operations == 40000 && scenario.baseSeed == 12345, "operations and seed");
             check(scenario.operationsPerJvmWarmupIteration == 10000 && scenario.jvmWarmupIterations == 2, "JVM warmup");
@@ -38,6 +40,8 @@ public class AvlTreeScenarioTest {
             Path bom = write(dir, "bom", "\uFEFF" + PROFILE);
             check(AvlTreeScenario.Scenario.load(bom.toString()).rounds == 8, "UTF-8 BOM");
 
+            rejects(write(dir,"missing-operation",PROFILE.replace("operation=insert-or-update\n","")));
+            rejects(write(dir,"invalid-operation",PROFILE.replace("insert-or-update","update")));
             rejects(write(dir,"missing-rounds",PROFILE.replace("rounds=8\n","")));
             rejects(write(dir,"unknown",PROFILE + "extra=1\n"));
             rejects(write(dir,"duplicate",PROFILE + "rounds=9\n"));
