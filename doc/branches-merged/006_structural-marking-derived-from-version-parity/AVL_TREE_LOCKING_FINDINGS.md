@@ -28,7 +28,7 @@
 
 ## Measured performance findings
 
-The adjacent-commit benchmark at `../../../benchmark-commits/20261126-151258_005b_decouplingStructureAndValueLock` compared baseline `b6b54582ff3898ddaef1c5ae1a3769be1c71a781` with candidate `c95cd454e52948fdaabda2f39bdb993575ce98e7`.
+The adjacent-commit benchmark at `../005_decouplingStructureAndValueLock/20261126-151258_005b_decouplingStructureAndValueLock` compared baseline `b6b54582ff3898ddaef1c5ae1a3769be1c71a781` with candidate `c95cd454e52948fdaabda2f39bdb993575ce98e7`.
 
 - `parallel-update` improved by approximately 15% in both candidate copies. The value/structure separation is therefore retained.
 - `parallel-create` regressed by approximately 3.6% to 4.2%. The eager per-node `nodeValueLock` object/reference is the leading representation-cost hypothesis.

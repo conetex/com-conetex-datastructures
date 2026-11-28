@@ -39,7 +39,7 @@ scenario=not-calibrated_single-update threads=1 keyRange=200000 prefilled=true o
 
 ## not-calibrated_parallel-create-update
 
-Scenario: [not-calibrated_parallel-create-update.properties](../scenarios/not-calibrated_parallel-create-update.properties)
+Scenario: [not-calibrated_parallel-create-update.properties](../../../../benchmark-commits/scenarios/not-calibrated_parallel-create-update.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -106,7 +106,7 @@ xychart-beta
 
 ## not-calibrated_single-update
 
-Scenario: [not-calibrated_single-update.properties](../scenarios/not-calibrated_single-update.properties)
+Scenario: [not-calibrated_single-update.properties](../../../../benchmark-commits/scenarios/not-calibrated_single-update.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -173,7 +173,7 @@ xychart-beta
 
 ## parallel-create
 
-Scenario: [parallel-create.properties](../scenarios/parallel-create.properties)
+Scenario: [parallel-create.properties](../../../../benchmark-commits/scenarios/parallel-create.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -307,7 +307,7 @@ xychart-beta
 
 ## single-create
 
-Scenario: [single-create.properties](../scenarios/single-create.properties)
+Scenario: [single-create.properties](../../../../benchmark-commits/scenarios/single-create.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

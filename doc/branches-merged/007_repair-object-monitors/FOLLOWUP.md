@@ -6,7 +6,7 @@ This follow-up records the conclusions and next design experiments after separat
 
 ### Benchmark run
 
-- Results: [`../../../benchmark-commits/20261126-151258_005b_decouplingStructureAndValueLock`](../../../benchmark-commits/20261126-151258_005b_decouplingStructureAndValueLock)
+- Results: [`../005_decouplingStructureAndValueLock/20261126-151258_005b_decouplingStructureAndValueLock`](../005_decouplingStructureAndValueLock/20261126-151258_005b_decouplingStructureAndValueLock)
 - Baseline revision: `b6b54582ff3898ddaef1c5ae1a3769be1c71a781` (`b6b5458`, `refactor: remove unused per-node atomic counters`)
 - Candidate revision: `c95cd454e52948fdaabda2f39bdb993575ce98e7` (`c95cd45`, `refactor: added nodeValueLock`)
 

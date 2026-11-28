@@ -23,7 +23,7 @@ scenario=single-create threads=1 keyRange=48000000 prefilled=false operations=60
 
 ## parallel-create
 
-Scenario: [parallel-create.properties](../scenarios/parallel-create.properties)
+Scenario: [parallel-create.properties](../../../../benchmark-commits/scenarios/parallel-create.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -85,7 +85,7 @@ xychart-beta
 
 ## single-create
 
-Scenario: [single-create.properties](../scenarios/single-create.properties)
+Scenario: [single-create.properties](../../../../benchmark-commits/scenarios/single-create.properties)
 
 | Commit | n | Mean ops/s | Median | StdDev | CV | Min | Max | Mean sec | 95% CI | vs baseline | Signal (effect/repeatability) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
