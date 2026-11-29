@@ -529,45 +529,41 @@ public final class AvlTree2mfr2 {
 
             Node<K, V> left = current.left;
             Node<K, V> right = current.right;
-            boolean leftLocked = false;
-            boolean rightLocked = false;
 
-            if (left == null && right == null) {
-                current.recalculateHeightLocked();
-                return null;
-            }
-
-            if (left != null) {
-                left.lockStructureWrite();
-                leftLocked = true;
-            }
-            if (right != null) {
-                right.lockStructureWrite();
-                rightLocked = true;
-            }
-
-            // After acquiring locks, check if current's references changed
-            if (current.left != left || current.right != right) {
-                // Path changed - unlock what we locked and retry
-                if (rightLocked) {
-                    right.unlockStructure();
+            if (left == null) {
+                if (right == null) {
+                    current.recalculateHeightLocked();
+                    return null;
+                } else {
+                    synchronized (right) {
+                        right.lockStructureWrite();
+                        try {
+                            return rebalanceWithLockedChildren(parent, current, left, right);
+                        } finally {
+                            right.unlockStructure();
+                        }
+                    }
                 }
-                if (leftLocked) {
-                    left.unlockStructure();
-                }
-                System.err.println("this can not be, because current is locked");
-            }
-
-            try {
-
-                return rebalanceWithLockedChildren(parent, current, left, right);
-
-            } finally {
-                if (rightLocked) {
-                    right.unlockStructure();
-                }
-                if (leftLocked) {
-                    left.unlockStructure();
+            } else {
+                synchronized (left) {
+                    left.lockStructureWrite();
+                    if (right == null) {
+                        try {
+                            return rebalanceWithLockedChildren(parent, current, left, right);
+                        } finally {
+                            left.unlockStructure();
+                        }
+                    } else {
+                        synchronized (right) {
+                            right.lockStructureWrite();
+                            try {
+                                return rebalanceWithLockedChildren(parent, current, left, right);
+                            } finally {
+                                right.unlockStructure();
+                                left.unlockStructure();
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -662,32 +658,47 @@ public final class AvlTree2mfr2 {
 
             Node<K, V> leftLeft = left.left;
             Node<K, V> leftRight = left.right;
-            boolean leftLeftLocked = false;
-            boolean leftRightLocked = false;
-            if (leftLeft != null) {
-                leftLeft.lockStructureWrite();
-                leftLeftLocked = true;
-            }
-            if (leftRight != null) {
-                leftRight.lockStructureWrite();
-                leftRightLocked = true;
-            }
 
-            // Check if left's children changed during locking
-            if (left.left != leftLeft || left.right != leftRight) {
-                // Unlock and retry
-                if (leftRightLocked) {
-                    leftRight.unlockStructure();
+            if (leftLeft == null) {
+                if (leftRight == null) {
+                    return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                } else {
+                    synchronized (leftRight) {
+                        leftRight.lockStructureWrite();
+                        try {
+                            return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                        } finally {
+                            leftRight.unlockStructure();
+                        }
+                    }
                 }
-                if (leftLeftLocked) {
-                    leftLeft.unlockStructure();
+            } else {
+                synchronized (leftLeft) {
+                    leftLeft.lockStructureWrite();
+                    if (leftRight == null) {
+                        try {
+                            return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                        } finally {
+                            leftLeft.unlockStructure();
+                        }
+                    } else {
+                        synchronized (leftRight) {
+                            leftRight.lockStructureWrite();
+                            try {
+                                return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                            } finally {
+                                leftRight.unlockStructure();
+                                leftLeft.unlockStructure();
+                            }
+                        }
+                    }
                 }
-                System.err.println("this can not be, because left is locked");
             }
+        }
 
-            try {
-                int ll2 = heightOf(leftLeft);
-                int lr2 = heightOf(leftRight);
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLockedImpl1(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftLeft, Node<K, V> leftRight) {
+            int ll2 = heightOf(leftLeft);
+            int lr2 = heightOf(leftRight);
                 /*
 Folgende Prüfung ist auf Balance beschränkt, denn
 Bei einem Knoten mit korrekter Balance, aber zu kleiner gespeicherter Höhe:
@@ -696,76 +707,71 @@ Nach der Rotation ruft rotateLeftLocked ohnehin right.recalculateHeightLocked() 
 Eine zu kleine Höhe lässt balance in rebalanceWithLockedChildren weniger extrem erscheinen. Das führt höchstens dazu, dass eine nötige Rotation ausbleibt — konservativ, nicht gefährlich.
 Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 */
-                if (ll2 - lr2 > 1 || ll2 - lr2 < -1
-                    // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
-                ) {
-                    //System.err.println("HEAVY-RECHECK-L left=" + left.key
-                    //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
-                    return left;
-                }
-                if (lr2 > ll2) {
-
-                    Node<K, V> innerLeft = leftRight.left;
-                    Node<K, V> innerRight = leftRight.right;
-                    boolean innerLeftLocked = false;
-                    boolean innerRightLocked = false;
-                    if (innerLeft != null) {
+            if (ll2 - lr2 > 1 || ll2 - lr2 < -1
+                // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
+            ) {
+                //System.err.println("HEAVY-RECHECK-L left=" + left.key
+                //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
+                return left;
+            }
+            if (lr2 > ll2) {
+                Node<K, V> innerLeft = leftRight.left;
+                Node<K, V> innerRight = leftRight.right;
+                if (innerLeft == null) {
+                    if (innerRight == null) {
+                        return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                    } else {
+                        synchronized (innerRight) {
+                            innerRight.lockStructureWrite();
+                            try {
+                                return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                            } finally {
+                                innerRight.unlockStructure();
+                            }
+                        }
+                    }
+                } else {
+                    synchronized (innerLeft) {
                         innerLeft.lockStructureWrite();
-                        innerLeftLocked = true;
-                    }
-                    if (innerRight != null) {
-                        innerRight.lockStructureWrite();
-                        innerRightLocked = true;
-                    }
-
-                    // Check if leftRight's children changed during locking
-                    if (leftRight.left != innerLeft || leftRight.right != innerRight) {
-                        // Unlock and retry
-                        if (innerRightLocked) {
-                            innerRight.unlockStructure();
-                        }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockStructure();
-                        }
-                        System.err.println("this can not be, because leftRight is locked");
-                    }
-
-                    try {
-
-                        // Additionally checks stored height here: the inner
-                        // grandchild is the pivot and its subtrees are
-                        // redistributed onto current and the heavy child, so a
-                        // stale height can misplace them.
-                        int gl = heightOf(leftRight.left);
-                        int gr = heightOf(leftRight.right);
-                        if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
-                            //System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
-                            //        + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
-                            return leftRight;
-                        }
-
-                        current.rotateLeftRightLocked(parent, current, left, leftRight);
-                        return null;
-                    } finally {
-                        if (innerRightLocked) {
-                            innerRight.unlockStructure();
-                        }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockStructure();
+                        if (innerRight == null) {
+                            try {
+                                return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                            } finally {
+                                innerLeft.unlockStructure();
+                            }
+                        } else {
+                            synchronized (innerRight) {
+                                innerRight.lockStructureWrite();
+                                try {
+                                    return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                                } finally {
+                                    innerRight.unlockStructure();
+                                    innerLeft.unlockStructure();
+                                }
+                            }
                         }
                     }
-                }
-                current.rotateRightLocked(parent, current, left);
-                return null;
-            } finally {
-                if (leftRightLocked) {
-                    leftRight.unlockStructure();
-                }
-                if (leftLeftLocked) {
-                    leftLeft.unlockStructure();
                 }
             }
+            current.rotateRightLocked(parent, current, left);
+            return null;
+        }
 
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLockedImpl2(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            // Additionally checks stored height here: the inner
+            // grandchild is the pivot and its subtrees are
+            // redistributed onto current and the heavy child, so a
+            // stale height can misplace them.
+            int gl = heightOf(leftRight.left);
+            int gr = heightOf(leftRight.right);
+            if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
+                //System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
+                //        + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
+                return leftRight;
+            }
+
+            current.rotateLeftRightLocked(parent, current, left, leftRight);
+            return null;
         }
 
         /**
@@ -779,105 +785,114 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
             Node<K, V> rightLeft = right.left;
             Node<K, V> rightRight = right.right;
-            boolean rightLeftLocked = false;
-            boolean rightRightLocked = false;
-            if (rightLeft != null) {
-                rightLeft.lockStructureWrite();
-                rightLeftLocked = true;
-            }
-            if (rightRight != null) {
-                rightRight.lockStructureWrite();
-                rightRightLocked = true;
-            }
-
-            // Check if right's children changed during locking
-            if (right.left != rightLeft || right.right != rightRight) {
-                // Unlock and retry
-                if (rightRightLocked) {
-                    rightRight.unlockStructure();
-                }
-                if (rightLeftLocked) {
-                    rightLeft.unlockStructure();
-                }
-                System.err.println("this can not be, because right is locked");
-            }
-
-            try {
-                // Balance only: a stale (too small) stored height on the heavy
-                // child does not affect the single/double decision, which reads
-                // the children's heights, and recalculateHeightLocked() fixes it
-                // during the rotation. A balance violation, however, makes the
-                // rotation undefined.
-                int rl2 = heightOf(rightLeft);
-                int rr2 = heightOf(rightRight);
-                if (rl2 - rr2 > 1 || rl2 - rr2 < -1
-                    // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
-                ) {
-                    //System.err.println("HEAVY-RECHECK-R right=" + right.key
-                    //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
-                    return right;
-                }
-                if (rl2 > rr2) {
-
-                    Node<K, V> innerLeft = rightLeft.left;
-                    Node<K, V> innerRight = rightLeft.right;
-                    boolean innerLeftLocked = false;
-                    boolean innerRightLocked = false;
-                    if (innerLeft != null) {
-                        innerLeft.lockStructureWrite();
-                        innerLeftLocked = true;
-                    }
-                    if (innerRight != null) {
-                        innerRight.lockStructureWrite();
-                        innerRightLocked = true;
-                    }
-
-                    // Check if rightLeft's children changed during locking
-                    if (rightLeft.left != innerLeft || rightLeft.right != innerRight) {
-                        // Unlock and retry
-                        if (innerRightLocked) {
-                            innerRight.unlockStructure();
-                        }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockStructure();
-                        }
-                        System.err.println("this can not be, because rightLeft is locked");
-                    }
-
+            if (rightLeft == null) {
+                if (rightRight == null) {
+                    return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                } else {
+                    synchronized (rightRight){
+                    rightRight.lockStructureWrite();
                     try {
-                        // Additionally checks stored height here: the inner
-                        // grandchild is the pivot and its subtrees are
-                        // redistributed onto current and the heavy child, so a
-                        // stale height can misplace them.
-                        int gl = heightOf(rightLeft.left);
-                        int gr = heightOf(rightLeft.right);
-                        if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightRight.unlockStructure();
+                    }}
+                }
+            } else {
+                synchronized (rightLeft){
+                rightLeft.lockStructureWrite();
+                if (rightRight == null) {
+                    try {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightLeft.unlockStructure();
+                    }
+                } else {synchronized (rightRight){
+                    rightRight.lockStructureWrite();
+                    try {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightRight.unlockStructure();
+                        rightLeft.unlockStructure();
+                    }
+                }}}
+            }
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLockedImp1(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft, Node<K, V> rightRight) {
+            // Balance only: a stale (too small) stored height on the heavy
+            // child does not affect the single/double decision, which reads
+            // the children's heights, and recalculateHeightLocked() fixes it
+            // during the rotation. A balance violation, however, makes the
+            // rotation undefined.
+            int rl2 = heightOf(rightLeft);
+            int rr2 = heightOf(rightRight);
+            if (rl2 - rr2 > 1 || rl2 - rr2 < -1
+                // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
+            ) {
+                //System.err.println("HEAVY-RECHECK-R right=" + right.key
+                //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
+                return right;
+            }
+            if (rl2 > rr2) {
+
+                Node<K, V> innerLeft = rightLeft.left;
+                Node<K, V> innerRight = rightLeft.right;
+
+                if (innerLeft == null) {
+                    if (innerRight == null) {
+                        return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                    } else {
+                        synchronized (innerRight) {
+                            innerRight.lockStructureWrite();
+                            try {
+                                return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                            } finally {
+                                innerRight.unlockStructure();
+                            }
+                        }
+                    }
+                } else {
+                    synchronized (innerLeft) {
+                        innerLeft.lockStructureWrite();
+                        if (innerRight == null) {
+                            try {
+                                return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                            } finally {
+                                innerLeft.unlockStructure();
+                            }
+                        } else {
+                            synchronized (innerRight) {
+                                innerRight.lockStructureWrite();
+                                try {
+                                    return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                                } finally {
+                                    innerRight.unlockStructure();
+                                    innerLeft.unlockStructure();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            current.rotateLeftLocked(parent, current, right);
+            return null;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLockedImp2(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            // Additionally checks stored height here: the inner
+            // grandchild is the pivot and its subtrees are
+            // redistributed onto current and the heavy child, so a
+            // stale height can misplace them.
+            int gl = heightOf(rightLeft.left);
+            int gr = heightOf(rightLeft.right);
+            if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
 //                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
 //                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
-                            return rightLeft;
-                        }
-
-                        current.rotateRightLeftLocked(parent, current, right, rightLeft);
-                        return null;
-                    } finally {
-                        if (innerRightLocked) {
-                            innerRight.unlockStructure();
-                        }
-                        if (innerLeftLocked) {
-                            innerLeft.unlockStructure();
-                        }
-                    }
-                }
-                current.rotateLeftLocked(parent, current, right);
-                return null;
-            } finally {
-                if (rightRightLocked) {
-                    rightRight.unlockStructure();
-                }
-                if (rightLeftLocked) {
-                    rightLeft.unlockStructure();
-                }
+                return rightLeft;
             }
+
+            current.rotateRightLeftLocked(parent, current, right, rightLeft);
+            return null;
         }
 
         /**
@@ -1494,6 +1509,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 }
 
                 if (state.current == null) {
+                    synchronized (this.rootroot){
                     this.rootroot.lockStructureWrite();
                     try {
                         if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
@@ -1505,7 +1521,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return;
                     } finally {
                         this.rootroot.unlockStructure();
-                    }
+                    }}
                 }
 
                 state.expectedParent = this.rootroot;
@@ -1614,76 +1630,81 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         continue;
                     }
 
-                    //synchronized (current) {
-                    state.current.lockStructureWrite();
-                    Node<K, V> recoveredTraversalTarget = state.current;
-                    try {
-                        if (state.current.structureVersion != currentVersion + 1L) {
-                            retryAfterPublicationValidation(++insertRetryCount);
-                            if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
+                    Node<K, V> recoveredTraversalTarget = null;
+                    //try {
+                        //synchronized (state.current) {
+                        state.current.lockStructureWrite();
+                        recoveredTraversalTarget = state.current;
+                        try {
+                            if (state.current.structureVersion != currentVersion + 1L) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
+                                    continue;
+                                }
+                                OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                        state.expectedParent, state.expectedParentDownRotationGeneration,
+                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (anchor == null) {
+                                    continue retryInsertAtRoot;
+                                }
+                                // In both recovery branches below, state.current is still the write-locked node.
+                                // recoveredTraversalTarget carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
+                                recoveredTraversalTarget = anchor.current;
+                                state.applyRecoveredAnchor(anchor);
                                 continue;
                             }
-                            OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
-                                    state.expectedParent, state.expectedParentDownRotationGeneration,
-                                    state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
-                                    state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
-                                    null, 0);
-                            if (anchor == null) {
-                                continue retryInsertAtRoot;
+                            if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
+                                    || !isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                        state.expectedParent, state.expectedParentDownRotationGeneration,
+                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (anchor == null) {
+                                    continue retryInsertAtRoot;
+                                }
+                                recoveredTraversalTarget = anchor.current;
+                                state.applyRecoveredAnchor(anchor);
+                                continue;
                             }
-                            // In both recovery branches below, state.current is still the write-locked node.
-                            // recoveredTraversalTarget carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
-                            recoveredTraversalTarget = anchor.current;
-                            state.applyRecoveredAnchor(anchor);
-                            continue;
-                        }
-                        if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
-                                || !isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
-                            retryAfterPublicationValidation(++insertRetryCount);
-                            OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
-                                    state.expectedParent, state.expectedParentDownRotationGeneration,
-                                    state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
-                                    state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
-                                    null, 0);
-                            if (anchor == null) {
-                                continue retryInsertAtRoot;
+
+                            Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
+                            if (actualChild != null) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                continue;
                             }
-                            recoveredTraversalTarget = anchor.current;
-                            state.applyRecoveredAnchor(anchor);
-                            continue;
-                        }
 
-                        Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
-                        if (actualChild != null) {
-                            retryAfterPublicationValidation(++insertRetryCount);
-                            continue;
-                        }
+                            boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
+                            Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
+                            if (cmp < 0) {
+                                state.current.publishChildLocked(inserted, true);
+                            } else {
+                                state.current.publishChildLocked(inserted, false);
+                            }
 
-                        boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
-                        Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
-                        if (cmp < 0) {
-                            state.current.publishChildLocked(inserted, true);
-                        } else {
-                            state.current.publishChildLocked(inserted, false);
+                            // Phase boundary: the fresh node is now reachable and the insert phase
+                            // becomes repair. No other insert could have reached this node before publication.
+                            if (insertedAsOnlyChild) {
+                                state.current.rebalanceRepairWithWriteLocks(inserted);
+                            } else {
+                                state.current.recalculateHeightLocked();
+                            }
+                            return;
+                            // Ownership contract: unlock the originally locked state.current, then hand traversal
+                            // over via recoveredTraversalTarget (either that original node or a recovered node).
+                        } finally {
+                            if (state.current.isStructureLockedByCurrentThread()) {
+                                state.current.unlockStructure();
+                            }
+                            state.current = recoveredTraversalTarget;
                         }
+                        //}
+                    //}finally {
 
-                        // Phase boundary: the fresh node is now reachable and the insert phase
-                        // becomes repair. No other insert could have reached this node before publication.
-                        if (insertedAsOnlyChild) {
-                            state.current.rebalanceRepairWithWriteLocks(inserted);
-                        } else {
-                            state.current.recalculateHeightLocked();
-                        }
-                        return;
-                        // Ownership contract: unlock the originally locked state.current, then hand traversal
-                        // over via recoveredTraversalTarget (either that original node or a recovered node).
-                    } finally {
-                        if (state.current.isStructureLockedByCurrentThread()) {
-                            state.current.unlockStructure();
-                        }
-                        state.current = recoveredTraversalTarget;
-                    }
-
+                    //}
                 }
             }
         }
