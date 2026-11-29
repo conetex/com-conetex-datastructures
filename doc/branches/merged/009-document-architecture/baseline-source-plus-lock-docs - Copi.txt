@@ -1,0 +1,54 @@
+Read the supplied file or files as the complete available description of this concurrent AVL-tree implementation.
+
+Do not use generic assumptions about sequential AVL trees where the supplied implementation may behave differently. Base the answer only on the supplied material. If a conclusion is not established by the supplied material, say so rather than guessing.
+
+Answer the following three questions.
+
+1. How does the insert-repair path move through the tree?
+
+Describe concretely:
+- where repair starts after insertion;
+- when repair moves upward to a parent;
+- when repair retries the same node;
+- when repair moves downward to a child or grandchild;
+- when repair stops.
+
+2. What are the termination conditions for repair?
+
+Describe the semantic conditions under which repair can finish. Also state whether each of the following is sufficient by itself:
+- the current node's stored height equals its computed height;
+- the current node is balanced;
+- one single or double rotation has completed.
+
+3. How are insertion and repair/rebalance coordinated at one node?
+
+Distinguish concretely between:
+- Java object-monitor synchronization;
+- explicit node-local structure ownership;
+- structural mutation marking and structure-version validation;
+- optimistic insertion traversal.
+
+State whether the implementation gives insertion or repair general priority, or whether the supplied material establishes a more specific coordination rule.
+
+Response requirements:
+
+- Answer each question in a separate numbered section.
+- Use two or three sentences per question.
+- Be concrete and implementation-specific.
+- Do not provide a general explanation of AVL trees.
+- Distinguish facts directly established by the supplied files from inferences.
+- At the end of each numbered answer, append exactly one of:
+  - "Evidence: direct"
+  - "Evidence: partial"
+  - "Evidence: inference"
+
+Kontext: AvlTree2mfr2.java locking-at-insert-path.md locking-protocol.md
+Ask MAI-Code-1.1-Flash Low 1.2 Credits
+
+--------------------------------------------------------
+
+1. After insertion, the repair path starts at the inserted node: the insertion code calls rebalanceRepairWithWriteLocks(inserted) only when the new child was the only missing edge, and rebalanceRepairWithWriteLocksImpl then loops with current = repairLocalIteration(current).nextToBalance(). The repair moves upward when the local result chooses nextToBalance as current, current.parent, or parent after checking needsRepair(current), needsRepair(currentParent), and needsRepair(parent); it moves downward when lockChildrenAndRebalance returns the heavy child or a grandchild pivot (leftRight/rightLeft) because that subtree itself must be repaired before the current node can be fixed. It retries the same node when the live relation has changed and the local iteration returns null, forcing a parent re-derivation, and it stops when the loop sees current == null or current.isOverRoot() or a null nextToBalance after no repair condition remains. Evidence: direct
+
+2. The code treats repair as finished only when the current node no longer satisfies the repair predicate: in repairLocalIterationWithParentAndCurrentMonitors, it exits the local-repair path when actualCurrentHeight < 3 or (actualCurrentHeight == current.height && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)); otherwise it recalculates stale height or continues upward/downward. The stored-height equality by itself is not sufficient, because a node can still have balance > 1 or < -1 while its stored height matches the computed height, and “balanced” by itself is not sufficient if the stored height is stale; a single or double rotation also is not a sufficient termination condition because the code immediately checks needsRepair(current), needsRepair(currentParent), and needsRepair(parent) afterward. Evidence: partial
+
+3. At one node, the implementation separates monitor-based admission from explicit structural ownership: repair enters synchronized(parent) then synchronized(current), while optimistic insertion traverses without locks and only acquires lockStructureWrite() just before publishing a child. The explicit structure layer is node-local and non-lexical: lockStructureStable(), lockStructureWrite(), writeOwnerThread, structureVersion parity, and lockedMarkStructureOn()/Off() enforce a structural-ownership protocol and mutation validation, while optimistic insertion rechecks version, parent relation, and empty-edge conditions before commit. The supplied material does not establish a blanket global “insert always wins” or “repair always wins” rule; it establishes a more specific protocol in which insertion validates and publishes under write ownership before repair continues under stable ownership, so the coordination rule is local and protocol-specific rather than a general priority order. Evidence: partial

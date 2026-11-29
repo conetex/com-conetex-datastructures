@@ -1,0 +1,99 @@
+sage mir
+a.) wie der insert-repair-pfad durch den baum läuft
+b.) was die abbruchbedingungen für repair sind
+c.) wie am knoten insert vrs repair/balance priorisiert ist
+
+Kontext: AvlTree2mfr2.java
+Ask MAI-Code-1.1-Flash Low 0.9 Credits
+
+--------------------------------------------------------
+
+Kurz zur konkreten Logik in AvlTree2mfr2.java:
+
+a) Insert-Repair-Pfad durch den Baum
+
+- Der echte Einfügepfad läuft über insertOptimistically(...):
+  - Baum wird entlang der Schlüsselpfade optimistisch traversiert.
+  - Beim Zielknoten wird der Knoten mit lockStructureWrite() gesperrt.
+  - Dann wird das neue Kind per publishChildLocked(...) eingehängt.
+  - Danach wird sofort der Rebalancing-/Repair-Pfad gestartet:
+    - if (insertedAsOnlyChild) state.current.rebalanceRepairWithWriteLocks(inserted);
+    - else nur recalculateHeightLocked();
+- Das heißt: Einfügen ist der Trigger; danach steigt Repair nach oben, nicht vorher.
+
+- Der eigentliche Repair-Loop ist in rebalanceRepairWithWriteLocksImpl(...):
+  - while (current != null && !current.isOverRoot())
+  - current = repairLocalIteration(current).nextToBalance();
+  - Also: immer ein lokaler Fix am aktuellen Knoten, dann weiter nach oben/zu einem betroffenen Eltern-/Kindknoten.
+
+- Eine lokale Iteration macht:
+  - parent = current.parent
+  - parent Monitor + parent/current structure-locks stabilisieren
+  - prüfen: ist Relation noch gültig? ist Knoten noch direktes Child?
+  - dann needsRepair(current) prüfen
+  - falls nötig:
+    - lockChildrenAndRebalance(parent, current, "i")
+    - dort werden linke/rechte Kinder gesperrt
+    - rebalanceWithLockedChildren(...) entscheidet:
+      - balance > 1 => left-heavy
+      - balance < -1 => right-heavy
+      - bei invalidem schweren Kind: nicht rotieren, sondern zuerst das schwere Kind reparieren (return left/right)
+      - sonst single/double rotation
+  - danach wird entschieden, wohin der Repair weiterläuft:
+    - current selbst weiter reparieren
+    - parent reparieren
+    - oder null, wenn fertig
+
+b) Abbruchbedingungen für Repair
+
+Die wichtigsten Stop-/Abort-Kriterien sind:
+
+- current == null oder current.isOverRoot()
+  - Endet der Loop.
+
+- Relation ist ungültig:
+  - if (current.parent != parent || !isDirectChild(parent, current))
+  - dann wird der Repair-Block als ungültig verworfen und neu versucht.
+
+- Kein Repair nötig:
+  - actualCurrentHeight < 3
+  - oder:
+    - actualCurrentHeight == current.height
+    - && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+  - Dann wird nur ggf. Höhe korrigiert und kein weiterer Repair angestoßen.
+
+- Für lokale Rotation:
+  - Wenn das schwere Kind selbst schon invalid ist, wird nicht durchrotierend repariert, sondern:
+    - return left; bzw. return right;
+  - also “erst das schwere Kind reparieren, dann hier weiter”.
+
+- Guard-Sicherheitsgrenze:
+  - guard > 1_000_000 => IllegalStateException("AVL repair did not converge ...")
+  - Das ist der harte Abbruch gegen Endlosschleife.
+
+c) Priorität: Insert vs Repair/Balance
+
+Die Reihenfolge ist eindeutig:
+
+- Insert hat Priorität vor Rotate/Balance:
+  - Die Kommentare im Code sagen es explizit:
+    - “insert ist atomar und hat prio vor rotate+balance”
+    - “warte mit rotate so lange, bis niemand mehr inserted”
+  - Das passiert durch Struktur-Locks und Versionen:
+    - insert sperrt current.lockStructureWrite() vor dem Hängen des neuen Kindes
+    - Repair prüft ebenfalls Struktur-Locks/Relationen und retried, falls sich die Verbindung geändert hat
+- Repair läuft also nicht “während” eines aktiven Inserts an derselben Stelle durch.
+- Erst wenn der Insert das Kind eingehängt und die lokale Struktur konsistent genug ist, startet repair.
+- Wenn beim Repair eine Rotation auf eine noch fehlerhafte Teilstruktur trifft, wird diese Teilstruktur zuerst repariert. Dadurch bleibt die Reihenfolge:
+  - insert
+  - dann local repair
+  - dann ggf. weiter nach oben
+  - und nur repararieren, was aktuell fehlerhaft ist
+
+Kurz gesagt:
+- Insert hängt das neue Blatt an.
+- Danach steigt Repair nach oben.
+- Falls ein Unterbaum selbst fehlerhaft ist, repariert der zuerst.
+- Balance/Rotation läuft nur dann, wenn die Struktur und die Relation stabil sind und das aktuelle Knotenproblem wirklich lokal vorliegt.
+
+Wenn du möchtest, kann ich dir als Nächstes noch den Pfad für einen konkreten Beispielbaum (z. B. 10, 5, 15, 2, 7, …) Schritt für Schritt durch die Methoden verfolgen.

@@ -1,0 +1,415 @@
+Yes, both motives are fully understandable, and I agree with the change of direction.
+
+Your two examples expose the same underlying problem:
+
+Value updates: We initially discussed different implementations of synchronization before asking which semantics actually require synchronization. Once we asked the semantic question, the design space changed. insertOrUpdate and insertOrReplace are not two lock implementations. They are two different operations with different contracts.
+Repair termination: We initially treated repair as if it were a concurrent implementation of the classical sequential AVL insertion unwind. The KI-AVL-001 documents showed that this mental model was incomplete. Repair also acts as a distributed convergence mechanism for obligations created by other publications and rotations.
+
+In both cases, local implementation details concealed the actual algorithm.
+
+The lesson is not merely that more comments were needed. The code failed to make its semantic model, responsibility model, and progress model visible.
+
+A. What code and comments would have led to the KI-AVL-001 understanding?
+1. The missing top-level statement
+
+The most important missing statement should have appeared above the repair entry point:
+
+/**
+* Converges the live tree toward valid AVL state after publication.
+*
+* <p>This is not a private unwind of the insertion that invoked it.
+* Concurrent insertions and rotations may expose locally invalid nodes that
+* were caused by another operation. A repair invocation may therefore:</p>
+*
+* <ul>
+*   <li>continue upward toward ancestors,</li>
+*   <li>retry the same node after concurrent topology changes,</li>
+*   <li>descend into an invalid rotation input, or</li>
+*   <li>repair an imbalance not caused by its originating insertion.</li>
+* </ul>
+*
+* <p>Repair may terminate only when the continuation logic finds no locally
+* involved node that still requires repair. Local height equality at the
+* current node is not, by itself, a valid termination proof.</p>
+  */
+
+
+Had that comment existed, I would not have applied the classical rule:
+
+current height unchanged
+→ parent unaffected
+→ stop
+
+
+without first asking whether the current repair invocation exclusively owned the causal propagation chain.
+
+The critical sentence is:
+
+This is not a private unwind of the insertion that invoked it.
+
+That one sentence changes how the entire method must be read.
+
+2. The code should distinguish repair responsibility from cursor movement
+
+The current code mainly communicates repair through a node cursor:
+
+current = result.nextToBalance();
+
+
+That makes the loop look like ordinary tree traversal. It hides the fact that nextToBalance is a transfer of repair responsibility.
+
+A better name would have been:
+
+nextNodeRequiringRepair
+
+
+or:
+
+repairResponsibilityTarget
+
+
+Then the loop would read approximately:
+
+Node<K, V> nodeRequiringRepair = inserted;
+
+while (nodeRequiringRepair != null
+&& !nodeRequiringRepair.isOverRoot()) {
+
+    LocalRepairResult<K, V> result =
+            repairLocalIteration(nodeRequiringRepair);
+
+    nodeRequiringRepair =
+            result.nextNodeRequiringRepair();
+}
+
+
+This is longer, but it communicates the algorithm:
+
+repair owns an obligation
+→ discharges it locally
+→ either completes it or transfers it to another node
+
+
+With current and nextToBalance, the code suggests location.
+
+With nodeRequiringRepair, the code suggests responsibility.
+
+That distinction is central to KI-AVL-001.
+
+3. LocalRepairResult should encode the semantic outcome
+
+Historically, LocalRepairResult carried values such as:
+
+next node;
+previous parent;
+whether local rebalance ran;
+direction or descending state.
+
+Those fields expose implementation history, but not the algorithmic meaning.
+
+A clearer result would make the responsibility transition explicit:
+
+enum RepairContinuation {
+COMPLETE,
+ASCEND,
+RETRY_SAME_NODE,
+DESCEND_TO_INVALID_ROTATION_INPUT
+}
+
+
+With a result such as:
+
+record LocalRepairResult<K extends Comparable<K>, V>(
+RepairContinuation continuation,
+Node<K, V> target,
+Node<K, V> previousParent,
+boolean localRebalanceExecuted) {
+}
+
+
+The loop would then say:
+
+switch (result.continuation()) {
+case COMPLETE ->
+nodeRequiringRepair = null;
+
+    case ASCEND,
+         RETRY_SAME_NODE,
+         DESCEND_TO_INVALID_ROTATION_INPUT ->
+        nodeRequiringRepair = result.target();
+}
+
+
+This does not necessarily need to be the final implementation. An enum may introduce extra plumbing without runtime benefit.
+
+But conceptually, the code needs to expose these four different meanings. The current nullable node cursor compresses them into one representation:
+
+null          → complete
+same node     → retry
+child         → descend
+parent        → ascend
+
+
+That compression saves code but hides the algorithm from readers.
+
+At minimum, factory methods could expose the semantics without storing an enum:
+
+LocalRepairResult.complete()
+LocalRepairResult.ascendTo(parent)
+LocalRepairResult.retry(current)
+LocalRepairResult.descendTo(invalidInput)
+
+
+That would preserve the compact runtime representation while making each return site explain itself.
+
+4. The loop invariant should have been documented
+
+Above the repair loop, we needed an explicit invariant:
+
+/*
+* Loop invariant:
+*
+* `current` identifies a node for which this repair invocation currently
+* carries a live repair obligation.
+*
+* The obligation does not necessarily originate from this invocation's
+* inserted node. It may have been adopted after detecting an invalid heavy
+* child or inner grandchild under lock.
+*
+* On every iteration, the obligation is either:
+* - discharged completely,
+* - moved to the live parent,
+* - retained on the same node for retry, or
+* - transferred downward to an invalid rotation input.
+*
+* The loop must never discard an obligation merely because the current node's
+* stored height equals its computed height.
+  */
+
+
+This is the comment that would have prevented our failed early-exit patch.
+
+Our patch asked:
+
+Does the current node look locally finished?
+
+
+The actual algorithm requires asking:
+
+Has the currently owned repair obligation been discharged or safely transferred?
+
+
+Those are different questions.
+
+5. Rotation input validation needed a “why”, not only a “what”
+
+The code checks heavy children and inner grandchildren before rotating. From source alone, those checks can look like defensive validation.
+
+The comment needed to say why a failed validation changes the repair cursor:
+
+/*
+* A heavy child or inner grandchild may be temporarily invalid because another
+* insertion published beneath it before that insertion's height change was
+* propagated, or because an overlapping repair changed the local topology.
+*
+* Rotating through such a node would use an unstable AVL premise. Do not
+* rotate. Instead, transfer this repair invocation's responsibility to the
+* invalid input node and repair that node first.
+*
+* This is a convergence step, not a traversal retry.
+  */
+
+
+Without that explanation, returning descendTo appears strange:
+
+Why would upward repair suddenly descend?
+
+
+With the explanation, descent becomes the defining evidence that repair is not a simple upward unwind.
+
+The phrase “transfer repair responsibility” should recur consistently.
+
+6. The code should identify which invariants may temporarily be false
+
+A major source of misunderstanding is assuming that because the final tree must be AVL-valid, every intermediate unlocked node must already satisfy all AVL invariants.
+
+The comments should explicitly classify invariants.
+
+Always required
+
+For example:
+
+- published links must be reachable through a valid parent-child relationship;
+- a completed structural mutation must leave version parity even;
+- lock ownership and release rules must remain valid.
+
+Temporarily violable during convergence
+
+For example:
+
+- stored height may temporarily lag a concurrently published descendant;
+- a node may temporarily have balance magnitude greater than one;
+- a rotation input may be structurally reachable but not locally repair-ready;
+- more than one repair invocation may be capable of discovering the same
+  outstanding inconsistency.
+
+Required after quiescence
+- every stored height equals the recursively computed height;
+- every balance factor is within [-1, 1];
+- parent-child relationships are bidirectionally consistent;
+- all structural versions are stable/even.
+
+
+If this classification had been present, I would not have equated:
+
+actualCurrentHeight == current.height
+
+
+with:
+
+the repair obligation is complete
+
+
+Height consistency is one local invariant. Repair completion is a progress property over a set of possibly affected nodes.
+
+7. The termination contract should have been explicit
+
+A method-level comment should enumerate the actual termination conditions.
+
+Not implementation predicates, but semantic conditions:
+
+/**
+* Terminates when one of the following holds:
+*
+* <ol>
+*   <li>The live repair cursor has moved above the root sentinel.</li>
+*   <li>The local iteration finds no involved node to which an outstanding
+*       repair obligation must be transferred.</li>
+*   <li>A retry or descent target is returned and later iterations eventually
+*       discharge that obligation.</li>
+* </ol>
+*
+* <p>The following facts are not sufficient termination conditions:</p>
+*
+* <ul>
+*   <li>the current node's stored height equals its computed height;</li>
+*   <li>the current node is locally balanced;</li>
+*   <li>one single or double rotation has completed;</li>
+*   <li>the cursor is moving in the direction of the originating insertion.</li>
+* </ul>
+*/
+
+
+The negative statements are especially important because those are the obvious classical AVL intuitions a reader will bring.
+
+Good comments do not only state what is true. For unusual algorithms, comments should also explicitly state which plausible inference is false.
+
+8. The origin of downRotationGeneration should have been stated
+
+A field like:
+
+downRotationGeneration
+
+
+is impossible to understand reliably from its name alone.
+
+The comment needed to identify:
+
+what event increments it;
+what observation it invalidates;
+which historical race required it;
+what it does not guarantee.
+
+For example:
+
+/**
+* Changes when this node is moved downward by a completed rotation.
+*
+* <p>An optimistic insert may retain a node as a recovery anchor while
+* traversing without structural ownership. Even after structureVersion has
+* returned to an even value, the node may no longer occupy the same position
+* in the ancestry chain. A changed generation invalidates that recovery
+* assumption.</p>
+*
+* <p>This field does not indicate imbalance and is not part of repair
+* continuation. It validates optimistic traversal recovery only.</p>
+  */
+
+
+The last sentence is vital. Otherwise, a reader can incorrectly combine it with repair direction or termination.
+
+9. structureVersion needed its algorithmic purpose separated from locking
+
+The comments already described odd/even structural mutation periods reasonably well. But the broader role should have been stated:
+
+structureVersion protects an optimistic traversal's interpretation of topology.
+It does not prove AVL balance, repair completion, or causal ownership of a
+height change.
+
+
+This prevents a reader from assuming:
+
+version stable
+→ node fully repaired
+
+
+Stable topology and valid height/balance metadata are separate properties.
+
+10. The method decomposition should follow algorithmic phases
+
+The code became easier to navigate through extraction, but some method boundaries still reflect locking mechanics more strongly than algorithmic meaning.
+
+A clearer top-level structure would be:
+
+repairAfterPublication(...)
+acquireRepairContext(...)
+validateRepairRelation(...)
+inspectLocalRepairNeed(...)
+repairInvalidRotationInputOrRebalance(...)
+selectRepairResponsibilityTarget(...)
+
+
+Not necessarily these exact names, but the phases should be visible:
+
+Acquire a stable local context
+Validate that context after blocking
+Classify the local repair obligation
+Either repair locally or transfer responsibility downward
+Select the next owner of the remaining obligation
+
+The key phase is not “rebalance”. It is:
+
+repair locally or transfer responsibility
+
+That is the conceptual insight the KI-AVL-001 documents supplied.
+
+What the ideal code would have made obvious in three sentences
+
+If the code and comments were sufficient, an unfamiliar reader should have been able to say:
+
+Insert publishes a new leaf and starts repair from that leaf, but the repair invocation does not exclusively own the consequences of its own insertion. Each local iteration stabilizes and validates a live parent/current neighborhood, then either repairs it, retries it, ascends, or descends into an invalid rotation input whose outstanding inconsistency the invocation adopts. Repair stops only when the continuation logic has no node to which remaining repair responsibility must be transferred, not merely when one node is balanced or has an unchanged height.
+
+That is the understanding I gained only after reading KI-AVL-001.
+
+The code should have made this answer possible.
+
+Concrete answer to A
+
+The missing information was not primarily:
+
+more lock Javadoc;
+more field descriptions;
+more comments on individual if statements.
+
+The missing information was:
+
+Purpose: repair is shared convergence, not insertion-local unwind.
+Responsibility: a repair invocation can adopt work caused by another operation.
+State transition: each iteration discharges or transfers a repair obligation.
+Temporary-invalidity model: published nodes and rotation inputs may be temporarily height- or balance-invalid.
+Termination semantics: local balance, local height equality, and one completed rotation are not sufficient.
+Recovery semantics: downward movement means responsibility transfer, not ordinary traversal.
+Mechanism boundaries: structureVersion, downRotationGeneration, locking, and repair continuation solve different problems.
+Negative knowledge: document the classical AVL conclusions that are unsafe under this concurrent protocol.
+
+Your plan A–D is therefore exactly the right response. Before further optimization, the implementation should be transformed from code that can be followed line by line into code that exposes the algorithm’s responsibilities, phases, allowed temporary states, and convergence rules.

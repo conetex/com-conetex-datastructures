@@ -1,0 +1,20 @@
+sage mir
+a.) wie der insert-repair-pfad durch den baum läuft
+b.) was die abbruchbedingungen für repair sind
+c.) wie am knoten insert vrs repair/balance priorisiert ist
+
+Kontext: Alles
+
+--------------------------------------------------------
+
+a) How the insert-repair path moves through the tree
+
+After publishing a new leaf, repair starts at that inserted node. Each iteration stabilizes and validates the live parent/current neighborhood, then either ascends to an ancestor, retries the same node after a concurrent topology change, or descends into an invalid heavy child or inner grandchild that must be repaired before a safe rotation can proceed.
+
+b) Repair termination conditions
+
+Repair stops when the continuation logic finds no remaining node to which the current repair responsibility must be transferred, or when the cursor reaches beyond the root sentinel. A balanced current node, unchanged local height, or one completed single/double rotation is not sufficient by itself, because overlapping insertions and rotations can leave another involved node with an outstanding repair obligation.
+
+c) Insert versus repair/rebalance priority at a node
+
+There is no simple global rule that insert always wins or repair always wins. Repair uses the node’s Java monitor as an admission layer and then obtains explicit stable structure ownership; insert traverses optimistically without those locks, but must validate versions and relationships and acquire structurally marked ownership before publishing, so the operation that obtains the required structure ownership proceeds while the other waits, retries, or recovers.

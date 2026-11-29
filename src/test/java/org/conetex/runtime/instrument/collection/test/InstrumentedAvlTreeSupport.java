@@ -115,8 +115,8 @@ public final class InstrumentedAvlTreeSupport {
         repairContinuationSelectedTestHook = null;
         TEST_REPAIR_DIRECTION.remove();
     }
-    private static <A extends Comparable<A>, B> int testRepairDirection(
-            AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+    private static <K extends Comparable<K>, V> int testRepairDirection(
+            AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
             boolean descending, int incoming) {
         if (descending) return 0;
         if (next != null) {
@@ -139,7 +139,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
+        public void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
             if (skipRepair) {
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
                 return;
@@ -163,17 +163,18 @@ public final class InstrumentedAvlTreeSupport {
             return new TestNode<>(this, null, key, value, null, 1);
         }
 
-        protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+        protected int selectRepairContinuationDirection(
+                AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
                 boolean descending, int incoming) {
             int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
             if (hook != null) hook.afterContinuationSelected(current, next, selected);
             return selected;
         }
+        
         @Override
-        protected <A extends Comparable<A>, B> void repairContinuationSelected(
-                AvlTree2mfr2.Node<A, B> previousCurrent, AvlTree2mfr2.Node<A, B> nextCurrent) {
+        protected void repairContinuationSelected(
+                AvlTree2mfr2.Node<K, V> previousCurrent, AvlTree2mfr2.Node<K, V> nextCurrent) {
             int selected = testRepairDirection(previousCurrent, nextCurrent, false,
                     TEST_REPAIR_DIRECTION.get());
             TEST_REPAIR_DIRECTION.set(selected);
@@ -182,9 +183,9 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                AvlTree2mfr2.Node<A, B> current) {
-            LocalRepairResult<A, B> step = super.repairLocalIteration(current);
+        protected LocalRepairResult<K, V> repairLocalIteration(
+                AvlTree2mfr2.Node<K, V> current) {
+            LocalRepairResult<K, V> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
                 hook.afterLocalRebalance(current, step.previousParent(),
@@ -194,8 +195,8 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> void rebalanceRepairWithWriteLocksImpl(
-                AvlTree2mfr2.Node<A, B> current) {
+        public void rebalanceRepairWithWriteLocksImpl(
+                AvlTree2mfr2.Node<K, V> current) {
             long previous = ACTIVE_REPAIR_ID.get();
             boolean identify = rotationCompletedTestHook != null;
             if (identify) ACTIVE_REPAIR_ID.set(REPAIR_ID_SEQUENCE.incrementAndGet());
@@ -224,8 +225,8 @@ public final class InstrumentedAvlTreeSupport {
 
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateLeftLocked(parent, current, right);
+        public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
@@ -233,8 +234,8 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateRightLocked(parent, current, left);
+        public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
@@ -242,8 +243,8 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left, AvlTree2mfr2.Node<A, B> leftRight) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+        public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
@@ -251,8 +252,8 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right, AvlTree2mfr2.Node<A, B> rightLeft) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+        public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
@@ -282,17 +283,18 @@ public final class InstrumentedAvlTreeSupport {
             return new TestNode<>(this, null, key, value, null, 1);
         }
 
-        protected <A extends Comparable<A>, B> int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> next,
+        protected int selectRepairContinuationDirection(
+                AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
                 boolean descending, int incoming) {
             int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
             if (hook != null) hook.afterContinuationSelected(current, next, selected);
             return selected;
         }
+        
         @Override
-        protected <A extends Comparable<A>, B> void repairContinuationSelected(
-                AvlTree2mfr2.Node<A, B> previousCurrent, AvlTree2mfr2.Node<A, B> nextCurrent) {
+        protected void repairContinuationSelected(
+                AvlTree2mfr2.Node<K, V> previousCurrent, AvlTree2mfr2.Node<K, V> nextCurrent) {
             int selected = testRepairDirection(previousCurrent, nextCurrent, false,
                     TEST_REPAIR_DIRECTION.get());
             TEST_REPAIR_DIRECTION.set(selected);
@@ -301,9 +303,9 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                AvlTree2mfr2.Node<A, B> current) {
-            LocalRepairResult<A, B> step = super.repairLocalIteration(current);
+        protected LocalRepairResult<K, V> repairLocalIteration(
+                AvlTree2mfr2.Node<K, V> current) {
+            LocalRepairResult<K, V> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
                 hook.afterLocalRebalance(current, step.previousParent(),
@@ -313,7 +315,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(
+        public void rebalanceRepairWithWriteLocks(
                 AvlTree2mfr2.Node<K, V> current) {
             if (skipRepair) {
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
@@ -323,8 +325,8 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> void rebalanceRepairWithWriteLocksImpl(
-                AvlTree2mfr2.Node<A, B> current) {
+        public void rebalanceRepairWithWriteLocksImpl(
+                AvlTree2mfr2.Node<K, V> current) {
             long previous = ACTIVE_REPAIR_ID.get();
             boolean identify = rotationCompletedTestHook != null;
             if (identify) ACTIVE_REPAIR_ID.set(REPAIR_ID_SEQUENCE.incrementAndGet());
@@ -339,32 +341,32 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateLeftLocked(parent, current, right);
+        public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
             return result;
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateRightLocked(parent, current, left);
+        public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
             return result;
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateLeftRightLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> left, AvlTree2mfr2.Node<A, B> leftRight) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+        public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return result;
         }
 
         @Override
-        public <A extends Comparable<A>, B> AvlTree2mfr2.Node<A, B> rotateRightLeftLocked(AvlTree2mfr2.Node<A, B> parent, AvlTree2mfr2.Node<A, B> current, AvlTree2mfr2.Node<A, B> right, AvlTree2mfr2.Node<A, B> rightLeft) {
-            AvlTree2mfr2.Node<A, B> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+        public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+            AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return result;

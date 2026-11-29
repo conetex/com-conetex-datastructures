@@ -3,31 +3,23 @@ package org.conetex.runtime.instrument.collection;
 import java.util.Iterator;
 import java.util.function.Consumer;
 
-/*
-TODO: remove System.err.println
- */
-
-/*
-next:
-rotate+balance ist atomar.
-es werden alle syncs vorher erworben. von oben nach unten (+ von links nach rechts ?)
-es gibt kein retry
-
-insert ist atomar und hat prio vor rotate+balance
-warte mit rotate so lange, bis niemand mehr inserted (setze also eine sperre bei insert - es darf nicht rotiert werden)
-insert first
-repair on next level muss warte auf insert.
-*/
-
-
 /**
- * Experimental AVL tree implementation that keeps node identities stable.
+ * Concurrent AVL tree with stable node identities and optimistic insertion.
  *
- * <p>The important difference to {@link AvlTree} is that rotations do not build
- * replacement subtrees. A rotation keeps the upper node object as the root of
- * the rotated subtree and swaps/distributes the content between the two nodes
- * involved in the edge rotation. Therefore a parent pointer, including the tree
- * root pointer, does not need to be committed after a rotation.</p>
+ * <p>Insert traverses optimistically, performs one short structurally owned publication commit
+ * at an empty edge, and then leaves the insert phase and enters repair. Repair is shared
+ * convergence, not the private upward unwind of the insertion that invoked it.</p>
+ *
+ * <p>A repair invocation may adopt an inconsistency exposed by another publication or rotation,
+ * retry the same node, ascend, or descend into an invalid rotation input. Local height equality,
+ * local balance, or one completed rotation is not by itself a termination proof.</p>
+ *
+ * <p>Active repair has priority over optimistic traversal: an invalidated insert snapshot retries
+ * or recovers. The narrow insert-side exception is the atomic publication commit that creates the
+ * fresh node and therefore the repair obligation.</p>
+ *
+ * <p>See {@code architecture.md}, {@code locking-at-insert-path.md},
+ * {@code locking-protocol.md}, {@code repair-convergence.md}, and {@code known-issues.md}.</p>
  */
 public final class AvlTree2mfr2 {
 
@@ -41,6 +33,7 @@ public final class AvlTree2mfr2 {
 
     public interface Entry<K extends Comparable<K>, V> extends AvlTree.Entry<K, V> {
         K key();
+
         V value();
     }
 
@@ -50,8 +43,8 @@ public final class AvlTree2mfr2 {
 
     public static class MapNode<K extends Comparable<K>, V> extends Node<K, V> {
 
-        public MapNode(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int heigh) {
-            super(parent, left, key, value, right, heigh);
+        public MapNode(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+            super(parent, left, key, value, right, height);
         }
 
     }
@@ -66,34 +59,39 @@ public final class AvlTree2mfr2 {
     public static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
 
         /*
-         * Node-local concurrency protocol with independent value and structure domains:
-         * - a lazily initialized nodeValueLock serializes atomic updates of this node's value
-         * - nodeStructureLock provides non-reentrant exclusive structure ownership
-         * - stable structure ownership does not change structureVersion
-         * - structureVersion parity is the single source of truth for structural marking
-         *
-         * Value updates may overlap structural repair and rotation on the same node. Optimistic
-         * traversal validates volatile structural state and does not participate in either lock.
+         * Independent value and structure domains:
+         * - nodeValueLock serializes exactly-once atomic value updates;
+         * - this monitor coordinates repair admission and ownership-state changes;
+         * - writeOwnerThread represents non-reentrant structure ownership beyond monitor exit;
+         * - stable ownership leaves structureVersion unchanged;
+         * - structureVersion parity is the complete structural-marking state.
          */
-        //private final Object nodeStructureLock = this;//new Object();
 
         private volatile Object nodeValueLock;
 
-        /** Current non-reentrant structure-lock owner thread, if any. */
+        /**
+         * Current non-reentrant structure-lock owner thread, if any.
+         */
         private volatile Thread writeOwnerThread;
+
         /**
          * Optimistic snapshots expect an even value. Structurally marked mutation periods are
          * represented by odd values. Value updates use {@link #nodeValueLock} independently and
-         * never change this version.
+         * never change this version. An even value validates topology stability only; it does not
+         * prove AVL balance, height consistency, or completion of repair responsibility.
          */
         private volatile long structureVersion;
 
-
-        public volatile int height = 1;
+        public volatile int height;
         public volatile Node<K, V> left;
         public volatile Node<K, V> right;
         public volatile AbstractNode<K, V> parent;
 
+        /**
+         * Changes when a completed rotation moves this node downward, invalidating optimistic
+         * recovery anchors that assumed the previous ancestry position. This is traversal recovery
+         * metadata, not imbalance or repair-continuation state.
+         */
         private volatile int downRotationGeneration = Integer.MIN_VALUE;
 
         /**
@@ -149,8 +147,7 @@ public final class AvlTree2mfr2 {
                 while (this.writeOwnerThread != null) {
                     try {
                         this.wait();
-                    }
-                    catch (InterruptedException e) {
+                    } catch (InterruptedException e) {
                         interrupted = true;
                     }
                 }
@@ -223,7 +220,8 @@ public final class AvlTree2mfr2 {
          * Ends a structural mutation window while retaining stable structure ownership.
          *
          * <p>The caller must own the structure lock and marking must be active. Incrementing
-         * {@link #structureVersion} restores even parity before clearing the marking flag.</p>
+         * {@link #structureVersion} restores even parity while stable ownership remains held.
+         * No separate marking flag exists.</p>
          */
         private void lockedMarkStructureOff() {
             if (this.writeOwnerThread != Thread.currentThread()) {
@@ -236,6 +234,7 @@ public final class AvlTree2mfr2 {
             }
             this.structureVersion++;
         }
+
         /**
          * Releases the current thread's exclusive structure ownership.
          *
@@ -255,13 +254,15 @@ public final class AvlTree2mfr2 {
                 this.writeOwnerThread = null;
                 this.notifyAll();
             }
-            //System.out.println("wnock " + Thread.currentThread() + " " + this);
         }
 
         /**
          * Returns the lazily initialized monitor that serializes atomic updates of this node's
          * value. The volatile fast path avoids the node monitor after initialization; the first
          * initializer uses the node monitor to publish one stable lock identity.
+         *
+         * <p>This short first-use synchronization is the documented KI-AVL-002 exception to strict
+         * value/structure separation. The user callback never executes under this monitor.</p>
          */
         private Object valueUpdateLock() {
             Object lock = this.nodeValueLock;
@@ -278,7 +279,9 @@ public final class AvlTree2mfr2 {
             }
         }
 
-        /** Applies one exactly-once read-modify-write update to this node's value. */
+        /**
+         * Applies one exactly-once read-modify-write update to this node's value.
+         */
         private void updateValue(ValueUpdate<V> valueUpdate) {
             synchronized (this.valueUpdateLock()) {
                 this.value = valueUpdate.update(this.value);
@@ -289,7 +292,7 @@ public final class AvlTree2mfr2 {
             return node == null ? 0 : node.height;
         }
 
-        private static boolean needsRepair(Node<?, ?> node) {
+        private static boolean hasOutstandingRepair(Node<?, ?> node) {
             int leftHeight = heightOf(node.left);
             int rightHeight = heightOf(node.right);
             int actualHeight = Math.max(leftHeight, rightHeight) + 1;
@@ -300,8 +303,7 @@ public final class AvlTree2mfr2 {
         private static void retryBackoff(int retryCount) {
             if ((retryCount & 63) == 0) {
                 Thread.yield();
-            }
-            else {
+            } else {
                 Thread.onSpinWait();
             }
         }
@@ -315,11 +317,11 @@ public final class AvlTree2mfr2 {
             super(key, value);
             this.parent = parent;
             this.left = left;
-            if(left != null) {
+            if (left != null) {
                 left.parent = this;
             }
             this.right = right;
-            if(right != null) {
+            if (right != null) {
                 right.parent = this;
             }
             this.height = height;
@@ -340,13 +342,14 @@ public final class AvlTree2mfr2 {
         }
 
         /**
-         * Repair entry wrapper.
-         * May release structure ownership currently held on {@code current.parent} before delegating
-         * (and on the skip-repair fast-return path).
-         * The delegated implementation manages its own repair-loop locks.
-         * Callers must not assume a previously held parent lock is still held after return.
+         * Crosses the publication-to-repair phase boundary.
+         *
+         * <p>The fresh node was unreachable before publication and cannot already be blocked by
+         * another insert. This wrapper releases publication ownership retained on the parent and
+         * starts shared convergence at the fresh node. Repair may later adopt obligations caused by
+         * other concurrent operations.</p>
          */
-        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocks(Node<K, V> current){
+        public void rebalanceRepairWithWriteLocks(Node<K, V> current) {
             // TODO visibility cleanup:
             // public only for cross-module test instrumentation;
             // replace with a narrower supported access design.
@@ -354,23 +357,27 @@ public final class AvlTree2mfr2 {
             rebalanceRepairWithWriteLocksImpl(current);
         }
 
-        protected <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
-            if (current.parent instanceof Node<K, V> parent) {
-                if(parent.isStructureLockedByCurrentThread()){
-                    parent.unlockStructure();
+        protected void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
+            if (current.parent instanceof Node<K, V> parentNode) {
+                if (parentNode.isStructureLockedByCurrentThread()) {
+                    parentNode.unlockStructure();
                 }
             }
         }
 
         /**
-         * Iterative repair implementation.
-         * Each iteration derives {@code parent} from the live {@code current.parent} reference,
-         * then acquires stable structure ownership of {@code parent} and {@code current} for that
-         * iteration. That ownership is released before retrying or advancing.
-         * Child/grandchild locks needed for local rebalance are managed by called methods.
-         * This method intentionally returns without retaining an iteration lock.
+         * Converges the live tree toward valid AVL state after publication.
+         *
+         * <p>Loop invariant: {@code current} identifies a live repair obligation. Each iteration
+         * must discharge that obligation or transfer it by ascending, retrying the same node, or
+         * descending into an invalid rotation input. The obligation need not originate from the
+         * insertion that started this invocation.</p>
+         *
+         * <p>Repair stops when the cursor moves above the root sentinel or continuation selection
+         * returns no target. Local height equality, local balance, one completed rotation, or the
+         * originating insertion direction is not sufficient by itself.</p>
          */
-        public <K extends Comparable<K>, V> void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
+        public void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
             int guard = 0;
             while (current != null && !current.isOverRoot()) {
                 if (guard > 100_000) {
@@ -379,35 +386,43 @@ public final class AvlTree2mfr2 {
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                Node<K, V> previousCurrent = current;
+                Node<K, V> previousRepairTarget = current;
                 current = repairLocalIteration(current).nextToBalance();
-                repairContinuationSelected(previousCurrent, current);
+                repairContinuationSelected(previousRepairTarget, current);
             }
         }
 
-        /** Test extension point invoked after continuation selection and lock release. */
-        protected <A extends Comparable<A>, B> void repairContinuationSelected(
-                Node<A, B> previousCurrent, Node<A, B> nextCurrent) {
+        /**
+         * Test extension point invoked after continuation selection and lock release.
+         */
+        protected void repairContinuationSelected(
+                Node<K, V> previousRepairTarget, Node<K, V> nextRepairTarget) {
             // production no-op
         }
 
-        /** Result of one local repair iteration after all iteration locks have been released. */
+        /**
+         * Result after all iteration locks are released. The first component is a repair-responsibility
+         * target: null completes, the same node retries, a descendant adopts invalid-input work,
+         * and a parent continues convergence upward.
+         */
         protected record LocalRepairResult<A extends Comparable<A>, B>(
                 Node<A, B> nextToBalance, Node<A, B> previousParent,
-                boolean localRebalanceExecuted) { }
+                boolean localRebalanceExecuted) {
+        }
 
-        /** Executes one repair iteration including relation retries.
-         * Returns after iteration structure ownership and object monitors have been released.
-         * Continuation direction is intentionally calculated by the caller.
+        /**
+         * Executes one repair iteration, retrying acquisition when the live relation changes.
+         * Returns after ownership and monitors are released; the target identifies where the
+         * outstanding repair obligation continues.
          */
-        protected <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIteration(
-                Node<A, B> current) {
+        protected LocalRepairResult<K, V> repairLocalIteration(
+                Node<K, V> current) {
             while (true) {
-                if (!(current.parent instanceof Node<A, B> parent)) {
+                if (!(current.parent instanceof Node<K, V> parentNode)) {
                     System.err.println("this does not happen");
                     return new LocalRepairResult<>(null, null, false);
                 }
-                LocalRepairResult<A, B> result = repairLocalIterationWithParentMonitor(current, parent);
+                LocalRepairResult<K, V> result = repairLocalIterationWithParentMonitor(current, parentNode);
                 if (result != null) {
                     return result;
                 }
@@ -418,7 +433,7 @@ public final class AvlTree2mfr2 {
          * Executes one repair attempt while holding {@code parent}'s intrinsic monitor.
          *
          * @return the completed iteration result, or {@code null} when the live relation changed
-         *         and the caller must derive a new parent and retry
+         * and the caller must derive a new parent and retry
          */
         private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentMonitor(
                 Node<A, B> current, Node<A, B> parent) {
@@ -432,8 +447,7 @@ public final class AvlTree2mfr2 {
                         return null;
                     }
                     return repairLocalIterationWithParentAndCurrentMonitors(current, parent);
-                }
-                finally {
+                } finally {
                     parent.unlockStructure();
                 }
             }
@@ -445,7 +459,7 @@ public final class AvlTree2mfr2 {
          * remain governed by the node's logical structure-ownership protocol.
          *
          * @return the completed iteration result, or {@code null} when the live relation changed
-         *         and the caller must retry
+         * and the caller must retry
          */
         private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentAndCurrentMonitors(
                 Node<A, B> current, Node<A, B> parent) {
@@ -458,51 +472,47 @@ public final class AvlTree2mfr2 {
                         System.err.println("this can not happen since parent is locked - but looks like it can");
                         return null;
                     }
-                    int actualCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
-                    int actualCurrentBalance = heightOf(current.left) - heightOf(current.right);
-                    if (actualCurrentHeight < 3 ||
+                    int computedCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                    int computedCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                    // This skips local rebalance only. Returning the parent transfers the
+                    // outstanding repair obligation upward; it does not terminate repair globally.
+                    if (computedCurrentHeight < 3 ||
                             (
-                                    actualCurrentHeight == current.height
-                                            && !(actualCurrentBalance > 1 || actualCurrentBalance < -1)
+                                    computedCurrentHeight == current.height
+                                            && !(computedCurrentBalance > 1 || computedCurrentBalance < -1)
                             )
                     ) {
-                        if (actualCurrentHeight != current.height) {
+                        if (computedCurrentHeight != current.height) {
                             current.recalculateHeightLocked();
                         }
                         return new LocalRepairResult<>(parent, null, false);
                     }
                     parent.lockedMarkStructureOn();
                     current.lockedMarkStructureOn();
-                    Node<A, B> previousParentAfterLocalRebalance = parent;
-                    Node<A, B> descendTo = lockChildrenAndRebalance(parent, current, "i");
+                    Node<A, B> invalidRotationInput = lockChildrenAndRebalance(parent, current);
                     current.lockedMarkStructureOff();
                     parent.lockedMarkStructureOff();
-                    Node<A, B> nextToBalance;
-                    if (descendTo != null) {
-                        nextToBalance = descendTo;
-                    }
-                    else if (needsRepair(current)) {
-                        nextToBalance = current;
-                    }
-                    else {
-                        Node<A, B> currentParent = (Node<A, B>) current.parent;
-                        if (needsRepair(currentParent)) {
-                            nextToBalance = currentParent;
-                        }
-                        else if (currentParent == parent) {
-                            nextToBalance = null;
-                        }
-                        else if (needsRepair(parent)) {
-                            nextToBalance = parent;
-                        }
-                        else {
-                            nextToBalance = null;
+                    Node<A, B> nextRepairTarget;
+                    if (invalidRotationInput != null) {
+                        // Invalid rotation input: transfer responsibility downward and repair it first.
+                        nextRepairTarget = invalidRotationInput;
+                    } else if (hasOutstandingRepair(current)) {
+                        nextRepairTarget = current;
+                    } else {
+                        Node<A, B> liveParentAfterLocalRepair = (Node<A, B>) current.parent;
+                        if (hasOutstandingRepair(liveParentAfterLocalRepair)) {
+                            nextRepairTarget = liveParentAfterLocalRepair;
+                        } else if (liveParentAfterLocalRepair == parent) {
+                            nextRepairTarget = null;
+                        } else if (hasOutstandingRepair(parent)) {
+                            nextRepairTarget = parent;
+                        } else {
+                            nextRepairTarget = null;
                         }
                     }
-                    return new LocalRepairResult<>(nextToBalance,
-                            previousParentAfterLocalRebalance, true);
-                }
-                finally {
+                    return new LocalRepairResult<>(nextRepairTarget,
+                            parent, true);
+                } finally {
                     current.unlockStructure();
                 }
             }
@@ -515,52 +525,51 @@ public final class AvlTree2mfr2 {
          * decisions to the five-argument overload, and releases only child locks acquired here.
          * Ownership of {@code parent}/{@code current} locks remains with the caller.
          */
-        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current, String info) {
+        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current) {
 
-                Node<K, V> left = current.left;
-                Node<K, V> right = current.right;
-                boolean leftLocked = false;
-                boolean rightLocked = false;
+            Node<K, V> left = current.left;
+            Node<K, V> right = current.right;
+            boolean leftLocked = false;
+            boolean rightLocked = false;
 
-                if (left == null && right == null) {
-                    current.recalculateHeightLocked();
-                    return null;
+            if (left == null && right == null) {
+                current.recalculateHeightLocked();
+                return null;
+            }
+
+            if (left != null) {
+                left.lockStructureWrite();
+                leftLocked = true;
+            }
+            if (right != null) {
+                right.lockStructureWrite();
+                rightLocked = true;
+            }
+
+            // After acquiring locks, check if current's references changed
+            if (current.left != left || current.right != right) {
+                // Path changed - unlock what we locked and retry
+                if (rightLocked) {
+                    right.unlockStructure();
                 }
-
-                if (left != null) {
-                    left.lockStructureWrite();
-                    leftLocked = true;
+                if (leftLocked) {
+                    left.unlockStructure();
                 }
-                if (right != null) {
-                    right.lockStructureWrite();
-                    rightLocked = true;
-                }
+                System.err.println("this can not be, because current is locked");
+            }
 
-                // After acquiring locks, check if current's references changed
-                if (current.left != left || current.right != right) {
-                    // Path changed - unlock what we locked and retry
-                    if (rightLocked) {
-                        right.unlockStructure();
-                    }
-                    if (leftLocked) {
-                        left.unlockStructure();
-                    }
-                    System.err.println("this can not be, because current is locked");
-                }
+            try {
 
-                try {
+                return rebalanceWithLockedChildren(parent, current, left, right);
 
-                    return rebalanceWithLockedChildren(parent, current, left, right);
-
+            } finally {
+                if (rightLocked) {
+                    right.unlockStructure();
                 }
-                finally {
-                    if (rightLocked) {
-                        right.unlockStructure();
-                    }
-                    if (leftLocked) {
-                        left.unlockStructure();
-                    }
+                if (leftLocked) {
+                    left.unlockStructure();
                 }
+            }
         }
 
         /**
@@ -585,8 +594,8 @@ public final class AvlTree2mfr2 {
                 if (ll - lr > 1 || ll - lr < -1
                         || Math.max(ll, lr) + 1 != left.height
                 ) {
-                    // heavy child is itself invalid: rotating through it is undefined.
-                    // repair it first, do not rotate here.
+                    // Concurrent work can leave the heavy child temporarily invalid. Rotating
+                    // through it is undefined; transfer repair responsibility downward first.
                     return left;
                 }
                 // not needed. helps it for performance?
@@ -599,20 +608,19 @@ public final class AvlTree2mfr2 {
                         return innerGrandchild;
                     }
                 }*/
-                Node<K, V> descendTo = rebalanceLeftHeavyLocked(parent, current, left);
-                if (descendTo != null) {
-                    return descendTo;
+                Node<K, V> invalidRotationInput = rebalanceLeftHeavyLocked(parent, current, left);
+                if (invalidRotationInput != null) {
+                    return invalidRotationInput;
                 }
                 return null;
-            }
-            else if (balance < -1) {
+            } else if (balance < -1) {
                 int rl = heightOf(right.left);
                 int rr = heightOf(right.right);
                 if (rl - rr > 1 || rl - rr < -1
                         || Math.max(rl, rr) + 1 != right.height
                 ) {
-                    // heavy child is itself invalid: rotating through it is undefined.
-                    // repair it first, do not rotate here.
+                    // Concurrent work can leave the heavy child temporarily invalid. Rotating
+                    // through it is undefined; transfer repair responsibility downward first.
                     return right;
                 }
                 // not needed. helps it for performance?
@@ -625,9 +633,9 @@ public final class AvlTree2mfr2 {
                         return innerGrandchild;
                     }
                 }*/
-                Node<K, V> descendTo = rebalanceRightHeavyLocked(parent, current, right);
-                if (descendTo != null) {
-                    return descendTo;
+                Node<K, V> invalidRotationInput = rebalanceRightHeavyLocked(parent, current, right);
+                if (invalidRotationInput != null) {
+                    return invalidRotationInput;
                 }
                 return null;
             }
@@ -635,7 +643,7 @@ public final class AvlTree2mfr2 {
         }
 
         protected static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
-            if (! parent.isStructureLockedByCurrentThread()) {
+            if (!parent.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             return parent.left == child || parent.right == child;
@@ -689,7 +697,7 @@ Eine zu kleine Höhe lässt balance in rebalanceWithLockedChildren weniger extre
 Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 */
                 if (ll2 - lr2 > 1 || ll2 - lr2 < -1
-                // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
+                    // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
                 ) {
                     //System.err.println("HEAVY-RECHECK-L left=" + left.key
                     //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
@@ -803,7 +811,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 int rl2 = heightOf(rightLeft);
                 int rr2 = heightOf(rightRight);
                 if (rl2 - rr2 > 1 || rl2 - rr2 < -1
-                // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
+                    // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
                 ) {
                     //System.err.println("HEAVY-RECHECK-R right=" + right.key
                     //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
@@ -880,19 +888,17 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Performs no lock acquisition or release.
          */
         private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
-            if (! parent.isStructureLockedByCurrentThread()) {
+            if (!parent.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             if (parent.left == oldChild) {
                 parent.left = newChild;
-            }
-            else if (parent.right == oldChild) {
+            } else if (parent.right == oldChild) {
                 parent.right = newChild;
-            }
-            else {
+            } else {
                 throw new IllegalStateException("AVL rotation parent/child link changed while locked");
             }
-            if (! newChild.isStructureLockedByCurrentThread()) {
+            if (!newChild.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             newChild.parent = parent;
@@ -952,7 +958,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return this;
         }
 
-        /** rotateLeftNEW
+        /**
+         * rotateLeftNEW
          * Left rotation returns the new root r
          *
          * <pre>
@@ -962,23 +969,23 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          *        / \         /  \
          *      rl   y       x    rl
          * </pre>
-         *
+         * <p>
          * Lock contract: {@code parent}, {@code current}, and {@code right} must be structure-locked.
          * Optional transfer subtree {@code right.left} must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        public <K extends Comparable<K>, V> Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
-            if (! right.isStructureLockedByCurrentThread()) {
+        public Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            if (!right.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> rightLeft = right.left;
-            if (! current.isStructureLockedByCurrentThread()) {
+            if (!current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.right = rightLeft;
             if (rightLeft != null) {
-                if (! rightLeft.isStructureLockedByCurrentThread()) {
+                if (!rightLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 rightLeft.parent = current;
@@ -995,7 +1002,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return right;
         }
 
-        /** rotateRightNEW
+        /**
+         * rotateRightNEW
          * Right rotation returns the new root l
          *
          * <pre>
@@ -1005,23 +1013,23 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          *       / \                    /  \
          *      x   lr                lr    y
          * </pre>
-         *
+         * <p>
          * Lock contract: {@code parent}, {@code current}, and {@code left} must be structure-locked.
          * Optional transfer subtree {@code left.right} must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        public <K extends Comparable<K>, V> Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
-            if (! left.isStructureLockedByCurrentThread()) {
+        public Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            if (!left.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> leftRight = left.right;
-            if (! current.isStructureLockedByCurrentThread()) {
+            if (!current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.left = leftRight;
             if (leftRight != null) {
-                if (! leftRight.isStructureLockedByCurrentThread()) {
+                if (!leftRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 leftRight.parent = current;
@@ -1046,29 +1054,29 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        public <K extends Comparable<K>, V> Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
-            if (! leftRight.isStructureLockedByCurrentThread()) {
+        public Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            if (!leftRight.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> middleLeft = leftRight.left;
             Node<K, V> middleRight = leftRight.right;
 
-            if (! left.isStructureLockedByCurrentThread()) {
+            if (!left.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             left.right = middleLeft;
             if (middleLeft != null) {
-                if (! middleLeft.isStructureLockedByCurrentThread()) {
+                if (!middleLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleLeft.parent = left;
             }
-            if (! current.isStructureLockedByCurrentThread()) {
+            if (!current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.left = middleRight;
             if (middleRight != null) {
-                if (! middleRight.isStructureLockedByCurrentThread()) {
+                if (!middleRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleRight.parent = current;
@@ -1101,29 +1109,29 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        public <K extends Comparable<K>, V> Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
-            if (! rightLeft.isStructureLockedByCurrentThread()) {
+        public Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            if (!rightLeft.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             Node<K, V> middleLeft = rightLeft.left;
             Node<K, V> middleRight = rightLeft.right;
 
-            if (! current.isStructureLockedByCurrentThread()) {
+            if (!current.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             current.right = middleLeft;
             if (middleLeft != null) {
-                if (! middleLeft.isStructureLockedByCurrentThread()) {
+                if (!middleLeft.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleLeft.parent = current;
             }
-            if (! right.isStructureLockedByCurrentThread()) {
+            if (!right.isStructureLockedByCurrentThread()) {
                 System.err.println("not locked");
             }
             right.left = middleRight;
             if (middleRight != null) {
-                if (! middleRight.isStructureLockedByCurrentThread()) {
+                if (!middleRight.isStructureLockedByCurrentThread()) {
                     System.err.println("not locked");
                 }
                 middleRight.parent = right;
@@ -1248,7 +1256,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         void assign(Node<K, V> newNode);
     }
 
-    public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V>{
+    public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V> {
 
         protected RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
@@ -1273,7 +1281,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             this(new RootRoot<>(null, null, null, null, null, 1));
         }
 
-        /** Supplies a fresh, empty sentinel without calling overridable methods. */
+        /**
+         * Supplies a fresh, empty sentinel without calling overridable methods.
+         */
         protected AbstractTree(RootRoot<K, V> rootroot) {
             if (rootroot == null || rootroot.parent != null
                     || rootroot.left != null || rootroot.right != null
@@ -1302,7 +1312,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return 0;
         }
 
-        /** @deprecated use {@link #insertOrUpdate(Comparable, ValueFactory, ValueUpdate)} */
+        /**
+         * @deprecated use {@link #insertOrUpdate(Comparable, ValueFactory, ValueUpdate)}
+         */
         @Deprecated
         public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             return this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
@@ -1316,7 +1328,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             return node.structureVersion;
         }
 
-        private static final class OptimisticInsertPosition<K extends Comparable<K>, V> {
+        private static final class OptimisticTraversalAnchor<K extends Comparable<K>, V> {
             private final Node<K, V> current;
             private final Node<K, V> parent;
             private final long parentVersion;
@@ -1324,8 +1336,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             private final int parentDownRotationGeneration;
             private final boolean currentIsLeft;
 
-            private OptimisticInsertPosition(Node<K, V> current, Node<K, V> parent, long parentVersion,
-                    int currentDownRotationGeneration, int parentDownRotationGeneration, boolean currentIsLeft) {
+            private OptimisticTraversalAnchor(Node<K, V> current, Node<K, V> parent, long parentVersion,
+                                              int currentDownRotationGeneration, int parentDownRotationGeneration, boolean currentIsLeft) {
                 this.current = current;
                 this.parent = parent;
                 this.parentVersion = parentVersion;
@@ -1365,13 +1377,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 expectedCurrentDownRotationGeneration = childDownRotationGeneration;
             }
 
-            private void applyRecoveredPositionMetadata(
-                    OptimisticInsertPosition<K, V> position) {
-                expectedParent = position.parent;
-                expectedParentVersion = position.parentVersion;
-                expectedCurrentDownRotationGeneration = position.currentDownRotationGeneration;
-                expectedParentDownRotationGeneration = position.parentDownRotationGeneration;
-                expectedLeft = position.currentIsLeft;
+            private void applyRecoveredAnchor(
+                    OptimisticTraversalAnchor<K, V> anchor) {
+                expectedParent = anchor.parent;
+                expectedParentVersion = anchor.parentVersion;
+                expectedCurrentDownRotationGeneration = anchor.currentDownRotationGeneration;
+                expectedParentDownRotationGeneration = anchor.parentDownRotationGeneration;
+                expectedLeft = anchor.currentIsLeft;
                 // Recovery re-anchors traversal at parent/current, so older ancestor candidates are no longer valid.
                 // Their generation values stay unchanged because they are ignored while the candidate reference is null.
                 expectedGrandParent = null;
@@ -1379,7 +1391,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             }
         }
 
-        private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> tryRecoveryPosition(
+        private static <K extends Comparable<K>, V> OptimisticTraversalAnchor<K, V> tryCreateRecoveryAnchor(
                 Node<K, V> candidate, int expectedDownRotationGeneration) {
             if (candidate == null || candidate instanceof AvlTree2mfr2.RootRoot<?, ?>) {
                 return null;
@@ -1408,60 +1420,68 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return null;
             }
 
-            return new OptimisticInsertPosition<>(candidate, parent, parentVersion,
+            return new OptimisticTraversalAnchor<>(candidate, parent, parentVersion,
                     expectedDownRotationGeneration, parentDownRotationGeneration, currentIsLeft);
         }
 
-        private static <K extends Comparable<K>, V> OptimisticInsertPosition<K, V> findRecoveryPosition(
+        private static <K extends Comparable<K>, V> OptimisticTraversalAnchor<K, V> findRecoveryAnchor(
                 Node<K, V> candidate1, int candidate1DownRotationGeneration,
                 Node<K, V> candidate2, int candidate2DownRotationGeneration,
                 Node<K, V> candidate3, int candidate3DownRotationGeneration,
                 Node<K, V> candidate4, int candidate4DownRotationGeneration) {
-            OptimisticInsertPosition<K, V> position =
-                    tryRecoveryPosition(candidate1, candidate1DownRotationGeneration);
-            if (position == null) {
-                position = tryRecoveryPosition(candidate2, candidate2DownRotationGeneration);
+            OptimisticTraversalAnchor<K, V> anchor =
+                    tryCreateRecoveryAnchor(candidate1, candidate1DownRotationGeneration);
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate2, candidate2DownRotationGeneration);
             }
-            if (position == null) {
-                position = tryRecoveryPosition(candidate3, candidate3DownRotationGeneration);
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate3, candidate3DownRotationGeneration);
             }
-            if (position == null) {
-                position = tryRecoveryPosition(candidate4, candidate4DownRotationGeneration);
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate4, candidate4DownRotationGeneration);
             }
-            return position;
+            return anchor;
         }
 
-        private static void retryRootBusy(int retryCount) {
-            Node.retryBackoff(retryCount);
+        private static void retryRootBusy(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
         }
 
-        private static void retryNodeBusy(int retryCount) {
-            Node.retryBackoff(retryCount);
+        private static void retryNodeBusy(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
         }
 
-        private static void retryEdgeChanged(int retryCount) {
-            Node.retryBackoff(retryCount);
+        private static void retryEdgeChanged(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
         }
 
-        private static void retryAfterWriteValidation(int retryCount) {
-            Node.retryBackoff(retryCount);
+        private static void retryAfterPublicationValidation(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
         }
 
         /**
-         * Traverses without structure ownership. A stable even structureVersion validates every
-         * snapshot; structurally marked ownership and a second validation protect publication.
-         * Existing-key atomic updates are serialized independently by the node's value lock.
-         * A null valueUpdate selects last-write-wins replacement using valueFactory.
+         * Performs optimistic descent, the publication commit, and the transition to repair.
+         *
+         * <p>Active marked repair takes precedence during descent: insert owns no structure lock and
+         * retries or recovers when versions, relations, or rotation generations invalidate its
+         * snapshot.</p>
+         *
+         * <p>At an empty edge, insert briefly acquires marked ownership, revalidates, and publishes
+         * the fresh node. This is the only insert-side structural commit and the narrow exception to
+         * repair priority. Publication ends the insert phase and creates the repair obligation.</p>
+         *
+         * <p>Existing-key replacement is last-write-wins and lock-free with respect to value state;
+         * atomic update is independently serialized by the lazy node value lock.</p>
          */
         private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            int retryCount = 0;
+            int insertRetryCount = 0;
             OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
 
             retryInsertAtRoot:
             while (true) {
                 long rootVersion = structureVersionOf(this.rootroot);
                 if ((rootVersion & 1L) != 0L) {
-                    retryRootBusy(++retryCount);
+                    retryRootBusy(++insertRetryCount);
                     continue;
                 }
 
@@ -1469,7 +1489,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 state.expectedCurrentDownRotationGeneration =
                         state.current == null ? 0 : state.current.downRotationGeneration;
                 if (structureVersionOf(this.rootroot) != rootVersion) {
-                    retryEdgeChanged(++retryCount);
+                    retryEdgeChanged(++insertRetryCount);
                     continue;
                 }
 
@@ -1477,14 +1497,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     this.rootroot.lockStructureWrite();
                     try {
                         if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
-                            retryAfterWriteValidation(++retryCount);
+                            retryAfterPublicationValidation(++insertRetryCount);
                             continue;
                         }
                         this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
                         this.rootroot.recalculateHeightLocked();
                         return;
-                    }
-                    finally {
+                    } finally {
                         this.rootroot.unlockStructure();
                     }
                 }
@@ -1500,39 +1519,39 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 while (true) {
                     long currentVersion = state.current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
-                        retryNodeBusy(++retryCount);
+                        retryNodeBusy(++insertRetryCount);
                         continue;
                     }
 
                     int currentDownRotationGeneration = state.current.downRotationGeneration;
 
                     if (structureVersionOf(state.expectedParent) != state.expectedParentVersion) {
-                        retryEdgeChanged(++retryCount);
-                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
                                 state.current, state.expectedCurrentDownRotationGeneration,
                                 state.expectedParent, state.expectedParentDownRotationGeneration,
                                 state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
                                 state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
-                        if (position == null) {
+                        if (anchor == null) {
                             continue retryInsertAtRoot;
                         }
-                        state.current = position.current;
-                        state.applyRecoveredPositionMetadata(position);
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
                         continue;
                     }
 
                     if (!isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
-                        retryEdgeChanged(++retryCount);
-                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
                                 state.current, state.expectedCurrentDownRotationGeneration,
                                 state.expectedParent, state.expectedParentDownRotationGeneration,
                                 state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
                                 state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
-                        if (position == null) {
+                        if (anchor == null) {
                             continue retryInsertAtRoot;
                         }
-                        state.current = position.current;
-                        state.applyRecoveredPositionMetadata(position);
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
                         continue;
                     }
 
@@ -1544,43 +1563,42 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     // cmp and selectedChild came from an optimistic snapshot of state.current;
                     // this version recheck closes the race before acting on that snapshot.
                     if (state.current.structureVersion != currentVersion) {
-                        retryEdgeChanged(++retryCount);
+                        retryEdgeChanged(++insertRetryCount);
                         if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
                             continue;
                         }
-                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
                                 state.expectedParent, state.expectedParentDownRotationGeneration,
                                 state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
                                 state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
                                 null, 0);
-                        if (position == null) {
+                        if (anchor == null) {
                             continue retryInsertAtRoot;
                         }
-                        state.current = position.current;
-                        state.applyRecoveredPositionMetadata(position);
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
                         continue;
                     }
 
                     if (structureVersionOf(state.expectedParent) != state.expectedParentVersion) {
-                        retryEdgeChanged(++retryCount);
-                        OptimisticInsertPosition<K, V> position = findRecoveryPosition(
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
                                 state.current, state.expectedCurrentDownRotationGeneration,
                                 state.expectedParent, state.expectedParentDownRotationGeneration,
                                 state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
                                 state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
-                        if (position == null) {
+                        if (anchor == null) {
                             continue retryInsertAtRoot;
                         }
-                        state.current = position.current;
-                        state.applyRecoveredPositionMetadata(position);
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
                         continue;
                     }
 
                     if (cmp == 0) {
                         if (valueUpdate == null) {
                             state.current.value = valueFactory.create();
-                        }
-                        else {
+                        } else {
                             state.current.updateValue(valueUpdate);
                         }
                         return;
@@ -1597,72 +1615,74 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     //synchronized (current) {
-                        state.current.lockStructureWrite();
-                        Node<K, V> traversalHandoff = state.current;
-                        try {
-                            if (state.current.structureVersion != currentVersion + 1L) {
-                                retryAfterWriteValidation(++retryCount);
-                                if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
-                                    continue;
-                                }
-                                OptimisticInsertPosition<K, V> position = findRecoveryPosition(
-                                        state.expectedParent, state.expectedParentDownRotationGeneration,
-                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
-                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
-                                        null, 0);
-                                if (position == null) {
-                                    continue retryInsertAtRoot;
-                                }
-                                // In both recovery branches below, state.current is still the write-locked node.
-                                // traversalHandoff carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
-                                traversalHandoff = position.current;
-                                state.applyRecoveredPositionMetadata(position);
+                    state.current.lockStructureWrite();
+                    Node<K, V> recoveredTraversalTarget = state.current;
+                    try {
+                        if (state.current.structureVersion != currentVersion + 1L) {
+                            retryAfterPublicationValidation(++insertRetryCount);
+                            if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
                                 continue;
                             }
-                            if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
-                                    || !isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
-                                retryAfterWriteValidation(++retryCount);
-                                OptimisticInsertPosition<K, V> position = findRecoveryPosition(
-                                        state.expectedParent, state.expectedParentDownRotationGeneration,
-                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
-                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
-                                        null, 0);
-                                if (position == null) {
-                                    continue retryInsertAtRoot;
-                                }
-                                traversalHandoff = position.current;
-                                state.applyRecoveredPositionMetadata(position);
-                                continue;
+                            OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                    state.expectedParent, state.expectedParentDownRotationGeneration,
+                                    state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                    state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                    null, 0);
+                            if (anchor == null) {
+                                continue retryInsertAtRoot;
                             }
-
-                            Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
-                            if (actualChild != null) {
-                                retryAfterWriteValidation(++retryCount);
-                                continue;
-                            }
-
-                            boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
-                            Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
-                            if (cmp < 0) {
-                                state.current.publishChildLocked(inserted, true);
-                            } else {
-                                state.current.publishChildLocked(inserted, false);
-                            }
-
-                            if (insertedAsOnlyChild) {
-                                state.current.rebalanceRepairWithWriteLocks(inserted);
-                            } else {
-                                state.current.recalculateHeightLocked();
-                            }
-                            return;
-                        // Ownership contract: unlock the originally locked state.current, then hand traversal
-                        // over via traversalHandoff (either that original node or a recovered node).
-                        } finally {
-                            if (state.current.isStructureLockedByCurrentThread()) {
-                                state.current.unlockStructure();
-                            }
-                            state.current = traversalHandoff;
+                            // In both recovery branches below, state.current is still the write-locked node.
+                            // recoveredTraversalTarget carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
+                            recoveredTraversalTarget = anchor.current;
+                            state.applyRecoveredAnchor(anchor);
+                            continue;
                         }
+                        if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
+                                || !isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
+                            retryAfterPublicationValidation(++insertRetryCount);
+                            OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                    state.expectedParent, state.expectedParentDownRotationGeneration,
+                                    state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                    state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                    null, 0);
+                            if (anchor == null) {
+                                continue retryInsertAtRoot;
+                            }
+                            recoveredTraversalTarget = anchor.current;
+                            state.applyRecoveredAnchor(anchor);
+                            continue;
+                        }
+
+                        Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
+                        if (actualChild != null) {
+                            retryAfterPublicationValidation(++insertRetryCount);
+                            continue;
+                        }
+
+                        boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
+                        Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
+                        if (cmp < 0) {
+                            state.current.publishChildLocked(inserted, true);
+                        } else {
+                            state.current.publishChildLocked(inserted, false);
+                        }
+
+                        // Phase boundary: the fresh node is now reachable and the insert phase
+                        // becomes repair. No other insert could have reached this node before publication.
+                        if (insertedAsOnlyChild) {
+                            state.current.rebalanceRepairWithWriteLocks(inserted);
+                        } else {
+                            state.current.recalculateHeightLocked();
+                        }
+                        return;
+                        // Ownership contract: unlock the originally locked state.current, then hand traversal
+                        // over via recoveredTraversalTarget (either that original node or a recovered node).
+                    } finally {
+                        if (state.current.isStructureLockedByCurrentThread()) {
+                            state.current.unlockStructure();
+                        }
+                        state.current = recoveredTraversalTarget;
+                    }
 
                 }
             }
@@ -1673,7 +1693,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         public int deleteRecursiveNEW(K keyToDelete) {
             this.rootroot.deleteRecursiveNEW((theSuccessor) -> {
                 synchronized (this) {
-                    ;
                 }
             }, keyToDelete);
             return 0;
@@ -1686,7 +1705,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 if (cmp == 0) {
                     return selectedChild.value;
                 }
-                selectedChild = cmp < 0 ? selectedChild.left : cmp > 0 ? selectedChild.right : null;
+                selectedChild = cmp < 0 ? selectedChild.left : selectedChild.right;
             }
             return null;
         }
@@ -1917,7 +1936,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         public int insertOrUpdate(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory,
-                AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
+                                  AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
             if (keyToInsert == null) {
                 return 0;
             }
@@ -1929,7 +1948,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         public void insertIntoTree(K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory,
-                AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
+                                   AvlTree2mfr2.ValueUpdate<V> valueUpdate) {
             this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
         }
 

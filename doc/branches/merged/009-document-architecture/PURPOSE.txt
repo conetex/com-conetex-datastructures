@@ -1,0 +1,39 @@
+ich habe den eindruck, dass wir mit erneuter analyse eher darauf hinarbeiten,
+ die aktuelle implementierung auf detailebene zu optimieren.
+ noch ist das projekt aber in einem zustand, in dem auf höherer  algorithmischer ebene
+ optimiert werden kann. schau dir zwei beispiele an:
+
+ 1. was ist daraus erwachsen, mal nicht über die verschiedenen möglichkeiten nachzudenken
+ lock-anforderung zu implementierung (eager, optimistic, CAS, lazy...), sondern stattdessen
+ grundsätzlich zu fragen "ist update schützenswert?" ? daraus ist erwachsen, dass wir update
+ als sonderfall von insert betrachtet haben und dadurch merkten, dass update und replace zwei
+ verschiedene fälle sind.  das ermöglichte großartiges: wir sind jetzt für replace lock-frei.
+
+ 2. was müssen wir daraus schließen, dass der patch repair-early-exit-on-unchanged-height.patch
+ scheitert und du dann nach dem lesen der KI001 dokumente den plan sofort fallen lässt,
+ abbruchbedingungen von repair zu optimieren? Aus meiner sicht müssen wir daraus schließen,
+ dass aus code und documentation noch immer kein hinreichendes verständnis für den algorithmus
+ gewonnen werden kann. ohne hinreichendes grundverständnis werden optimierungsversuche zu
+ hemdsärmlich, naiv und in dieser projketphase zu kleinteilig.Lass uns deswegen versuchen,
+ den bestehenden code so verständlich und klar zu gestalten, dass wir die algorithmischen fragen
+ zuerst angehen können - detail-optimierung kommt dann später.
+
+ Ich möchte daher
+
+ A) zuerst verstehen, wie code+comment hätte aussehen müssen, damit du zu den gleichen
+ erkenntnissen gekommen wärest, wie durch das lesen der KI001-dokumente.
+
+ B) daraus leiten  wir ein lessons-learned ab: wie muss im code kommentiert werden.
+ wie muss dokumentiert werden. lass uns ein paar einfache projekt-vorgehensregeln aufstellen.
+
+ C) wir verbessern die dokumentation und machen ein rein mechanisches
+ code-refactoring (verschönern), bis der code auf algorithmus-ebene verständlich ist.
+
+ D) wir überprüfen unser verschönern+dokumentation, indem wir code+doku einer
+ leistungsschwachen AI geben, die den kontext nicht kennt. Unser refactoring und doku ist gut,
+ wenn die AI in jeweils zwei drei Sätzen vollständig und konkret beantworten kann
+ a.) wie der insert-repair-pfad durch den baum läuft
+ b.) was die abbruchbedingungen für repair sind
+ c.) wie am knoten insert vrs repair/balance priorisiert istsind meine motive 1+2 nachvollziehbar?
+
+ wenn ja, lass uns meinen plan A, B, C, D loslegen. also beantworte bitte A)

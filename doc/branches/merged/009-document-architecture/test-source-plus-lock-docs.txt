@@ -1,0 +1,95 @@
+sage mir
+a.) wie der insert-repair-pfad durch den baum läuft
+b.) was die abbruchbedingungen für repair sind
+c.) wie am knoten insert vrs repair/balance priorisiert ist
+
+Kontext: AvlTree2mfr2.java locking-at-insert-path.md locking-protocol.md
+Ask MAI-Code-1.1-Flash Low 1.1 Credits
+
+--------------------------------------------------------
+
+Kurz gesagt:
+
+a) Der Insert-Repair-Pfad
+
+1. Optimistische Suche
+- Der Insert läuft ohne Struktur-Locks durch den Baum.
+- Er validiert nur Snapshot-Daten: `structureVersion`, Parent/Child-Relation, `downRotationGeneration`, leere Kante etc.
+- Wenn ein Snapshot ungültig wird, startet er Recovery oder retry.
+
+2. Publication am leeren Edge
+- Wenn eine leere Kante erreicht ist, nimmt `insertOptimistically(...)` kurz `lockStructureWrite()` am Parent.
+- Danach prüft er erneut:
+  - Parent noch derselbe,
+  - Edge noch leer,
+  - `structureVersion` noch konsistent.
+- Dann publiziert er das neue Kind per `publishChildLocked(...)`.
+- Das ist der einzige echte Struktur-Commit auf der Insert-Seite.
+
+3. Übergang in Repair
+- Nach `publishChildLocked(...)` wird der neue Knoten „reachable“.
+- Wenn es das einzige Kind war, ruft der Parent `rebalanceRepairWithWriteLocks(inserted)` auf.
+- Danach ist die Insert-Phase vorbei; es beginnt shared repair convergence.
+
+4. Repair-Schleife
+`rebalanceRepairWithWriteLocksImpl(current)`:
+- while current != null && !current.isOverRoot()
+- pro Iteration:
+  - `repairLocalIteration(current)`
+  - kontrolliert relation/ownership am Parent
+  - holt `synchronized(parent)`, `lockStructureStable(parent)`
+  - `synchronized(current)`, `lockStructureStable(current)`
+  - prüft lokale Höhe/Balance
+  - falls nötig:
+    - `lockedMarkStructureOn()`,
+    - `lockChildrenAndRebalance(...)`,
+    - Rotation / Rebalance,
+    - `lockedMarkStructureOff()`
+  - dann entscheidet, was als Nächstes zu reparieren ist:
+    - same node wieder,
+    - parent weiter nach oben,
+    - descendant transfer downwards,
+    - oder fertig.
+
+Wichtiger Punkt aus den Kommentaren:
+- Repair ist kein rein lokales „upward unwind“ eines Inserts.
+- Es kann auch Aufgaben von anderen Publikationen oder Rotationen übernehmen.
+- „nextToBalance“ ist das eigentliche Transfer-Target.
+
+b) Abbruchbedingungen für Repair
+
+Die eigentliche Repair-Loop endet, wenn:
+- `current == null`
+- `current.isOverRoot() == true`
+
+Zusätzlich sind interne Abbruch/Retry-Fälle:
+- `current.parent != parent` oder Parent/Kind-Relation nicht mehr gültig
+  -> Relation changed, retry with fresh parent
+- lokale Höhe und Balance sind bereits konsistent
+  -> kein Repair nötig, weiter nach oben/geschlossen
+- eine Rotation wurde erfolgreich ausgeführt und keine weitere Repair-Obligation bleibt
+  -> `nextToBalance == null`
+- ein Rotation-Input ist temporär ungültig (heavy child / inner grandchild)
+  -> Repair „descends“ in diesen Knoten, statt zu rotieren
+- `guard` läuft in die Millionen, dann `IllegalStateException`
+
+Wichtig: Nicht nur „balance == 0“ ist Abbruch, sondern: gültiger lokaler Zustand + kein weiterführender Repair-Obligation-Target. Die Doku sagt explizit: lokale Höhe gleich, lokale Balance okay, eine Rotation abgeschlossen, oder Einfüge-Richtung allein reichen nicht als Abschlussbeweis.
+
+c) Priorität: Insert vs Repair/Balance
+
+Die Regel ist nicht „immer Repair wins“ oder „immer Insert wins“, sondern:
+- Während der Optimistischen Descent-Phase hat Repair Vorrang für gültige Knoten/Owner-Checks.
+- Aber die eigentliche Publikation eines neuen Kindes ist der enge Ausnahmefall: dort darf Insert strukturell committen.
+- Danach ist die neue Repair-Obligation aktiv und bekommt Priorität gegenüber weiterem optimistischem Traversal.
+
+Die Aussagen im Code/Doku sind klar:
+- „Active repair generally has priority over optimistic insert“
+- „Publication is the narrow exception because it creates the fresh node and therefore the repair obligation.“
+- „The fresh node could not have been reached or owned by another insert before publication.“
+
+Also:
+- Insert hat nur kurz Vorrecht beim atomaren Publish.
+- Danach dominiert repair/balance, solange die Knotenstruktur noch nicht stabil ist.
+- Optimistische Inserts laufen nur weiter, wenn sie ihre Snapshot-Validierung aufrechterhalten; sonst retry/recover.
+
+Wenn du willst, kann ich dir daraus noch einen „Sequenzdiagramm-artigen Ablauf“ in einer 10-Schritt-Liste mit den konkreten Methoden (`insertOptimistically`, `repairLocalIteration`, `rebalanceWithLockedChildren`, `nextToBalance`) bauen.

@@ -1,0 +1,99 @@
+sage mir
+a.) wie der insert-repair-pfad durch den baum läuft
+b.) was die abbruchbedingungen für repair sind
+c.) wie am knoten insert vrs repair/balance priorisiert ist
+
+Kontext: AvlTree2mfr2.java
+Ask MAI-Code-1.1-Flash Low 0.9 Credits
+
+--------------------------------------------------------
+
+Ja — die Logik ist in dieser Klasse klar als “optimistischer Insert + shared Repair-Loop” modelliert.
+
+a) Insert-Repair-Pfad durch den Baum
+
+Der Ablauf in `AbstractTree.insertOptimistically(...)` ist:
+
+- Von `rootroot.right` aus wird optimistisch nach dem Einfügepfad heruntergegangen.
+- Vor jedem Schritt werden zwei Dinge validiert:
+  - `structureVersion` des aktuellen Knotens/Parents darf nicht ungerade sein (`& 1L != 0`),
+  - Parent/Child-Beziehung muss noch exakt die erwartete sein (`isExpectedChild(...)`).
+- Wenn die Snapshot-Informationen nicht mehr stimmen, wird ein Recovery-Pfad versucht (`findRecoveryPosition(...)`), d. h. Traversal auf einen noch gültigen Kandidaten zurückgesetzt.
+- Wenn am Zielknoten ein leerer Edge gefunden wird:
+  - wird dieser Knoten mit `lockStructureWrite()` stabilisiert,
+  - erneut validiert,
+  - dann `publishChildLocked(...)` ausführt,
+  - und danach sofort in den Repair-Teil wechselt:
+    - `state.current.rebalanceRepairWithWriteLocks(inserted);`
+    - also: die Veröffentlichung markiert das Ende des Insert-Phasen, aber nicht das Ende der Baumkorrektur.
+
+Danach läuft der Repair-Loop:
+
+- `rebalanceRepairWithWriteLocksImpl(current)`
+- `while (current != null && !current.isOverRoot())`
+- pro Iteration:
+  - `repairLocalIteration(current)`
+  - nimmt Parent/Current-Monitore,
+  - prüft, ob Beziehung noch aktiv ist,
+  - prüft `actualCurrentHeight` und `actualCurrentBalance`,
+  - wenn nötig: lokale Rotation (`lockChildrenAndRebalance(...)`),
+  - danach entscheidet es, wo der Repair fortgesetzt wird:
+    - same node,
+    - child (falls Rotation durch invalides Unterteil nicht definiert ist),
+    - parent/ancestor.
+
+Kurz: Insert geht “nach unten”, Repair arbeitet danach “nach oben/vertikal” auf der Korrektheit des AVL-Baums.
+
+b) Abbruchbedingungen für Repair
+
+Die wesentlichen Stop/Weiter-Entscheidungen stehen in `repairLocalIterationWithParentAndCurrentMonitors(...)` und `rebalanceRepairWithWriteLocksImpl(...)`.
+
+Repair endet bzw. setzt sich nicht fort, wenn:
+
+- `current == null`
+- `current.isOverRoot()` true ist
+- am aktuellen Knoten:
+  - `actualCurrentHeight < 3` und
+  - keine Balance-Verletzung vorliegt
+  - dann: “nichts zu tun” → weiter nach oben/zu Parent
+- keine Rotation nötig ist und auch Parent/Ancestor nicht mehr reparaturbedürftig sind
+  - dann `nextToBalance = null` und der Loop endet
+
+Die “Transfer”-Abbruchbedingung für invalides Subproblem:
+
+- wenn beim Rebalancing das schwere Kind selbst oder ein Grandchild einen ungültigen Zwischenzustand hat,
+  - z. B. `ll - lr > 1 || ll - lr < -1` bzw. bei den Grandchildren,
+  - oder gespeicherte `height` nicht konsistent mit den tatsächlichen Kinderhöhen
+- dann darf keine Rotation durch dieses Kind erfolgen,
+- stattdessen: `return left` / `return right` / `return leftRight` / `return rightLeft`
+- also “Repair nach unten delegieren” statt auf diesem Knoten zu rotieren.
+
+Wichtig: “lokale Höhe stimmt” oder “einzelne Rotation fertig” ist keine Garantie für Ende; erst eine volle Nicht-Reparatur-Entscheidung bzw. Root-Sentinel-Exit stoppt.
+
+c) Priorisierung: Insert vs Repair/Balance
+
+Die Priorität ist hier:
+
+1. Active repair wins
+2. Optimistic insert only proceeds when the structure is stable
+3. Only the publication of a fresh child at an empty edge is a short insert-owned mutation window
+
+Die Belege im Code:
+
+- `insertOptimistically` prüft ständig:
+  - `if ((currentVersion & 1L) != 0L) retryNodeBusy`
+  - `if (structureVersionOf(expectedParent) != expectedParentVersion) ... recover`
+- Repair selbst verlangt außerdem:
+  - `parent.lockStructureStable();`
+  - `current.lockStructureStable();`
+  - danach `lockedMarkStructureOn()` auf Parent + Current
+  - nur dann darf `lockChildrenAndRebalance(...)` laufen
+
+Also: Insert darf nicht durch eine bereits markierte/aktive Mutationsphase laufen. Er versucht nur noch zu retry/recover. Der einzige „Insert-Exception“-Punkt ist genau die kurze Publication am freien Edge, weil dort der neue Knoten erst entsteht und dadurch die Repair-Verpflichtung entsteht.
+
+Kurz gesagt:
+- Insert: optimistisch, wegbereitend, aber defensiv
+- Repair: aktive Korrektur, hat Priorität
+- Balance/Rotation: Teil von Repair, nicht von Insert
+
+Wenn du willst, kann ich dir als Nächstes noch den konkreten Pfad für ein kleines Beispiel (z. B. Linkslast/Einfuegen von 10, 20, 30) Schritt für Schritt durch `repairLocalIteration` / `rebalanceLeftHeavyLocked` durchgehen.

@@ -1,0 +1,109 @@
+sage mir
+a.) wie der insert-repair-pfad durch den baum läuft
+b.) was die abbruchbedingungen für repair sind
+c.) wie am knoten insert vrs repair/balance priorisiert ist
+
+Kontext: AvlTree2mfr2.java locking-at-insert-path.md locking-protocol.md
+Ask MAI-Code-1.1-Flash Low 1.1 Credits
+
+--------------------------------------------------------
+
+Kurz gesagt:
+
+a.) Insert-Repair-Pfad durch den Baum
+
+Der Ablauf ist in `insertOptimistically(...)` als optimistic descent aufgebaut:
+
+- Start am `rootroot.right` (Wurzelkind).
+- Auf jedem Schritt:
+  - `structureVersion` muss gerade (ungerade = struktur-locked/mutation) sein.
+  - `parent/child`-Relation und `downRotationGeneration` werden erneut validiert.
+  - Wenn `key == current.key`: Update/Replace, kein Insert.
+  - Wenn der passende Nachfolgerpfad noch nicht existiert:
+    - aktueller Knoten bekommt `lockStructureWrite()`
+    - nochmalige Validierung des Elternknotens + der Zielkante
+    - neues Blatt wird angehängt mit `publishChildLocked(...)`
+    - falls dieses Blatt das einzige Kind war, wird sofort `rebalanceRepairWithWriteLocks(inserted)` aufgerufen
+
+Das ist der entscheidende Pfad:
+- Insert geht zuerst in der Tiefe bis zur leeren Kante.
+- Erst danach tritt Repair/Balance ein, aber nur für diese betroffene Knotenlinie.
+
+Der Repair-Lauf selbst (`rebalanceRepairWithWriteLocksImpl`):
+- nimmt `current`
+- holt aus `current.parent` den aktuellen `parent`
+- `synchronized(parent)`, dann `lockStructureStable(parent)`
+- `synchronized(current)`, dann `lockStructureStable(current)`
+- prüft:
+  - ist `current.parent == parent`?
+  - ist `current` wirklich direktes Kind?
+  - ist `current` überhaupt unbalanciert?
+- falls ja:
+  - `lockedMarkStructureOn()` auf `parent` und `current`
+  - `lockChildrenAndRebalance(...)`
+  - `lockedMarkStructureOff()`
+  - danach entscheidet der Repair-Loop weiter:
+    - wenn tieferes Kind selbst noch invalid ist → dorthin weitergehen
+    - sonst ggf. `current`/`parent` weiter nach oben prüfen
+    - sonst fertig
+
+b.) Abbruchbedingungen für Repair
+
+Die wichtigsten Abbruch-/Retry-Bedingungen sind:
+
+- `current == null` oder `current.isOverRoot()`
+  → Ende
+
+- `current.parent` ist kein `Node`
+  → abnormal, endet mit Rückgabe / Retry
+
+- `current.parent != parent` oder `!isDirectChild(parent, current)`
+  → Relation wurde geändert, dieser Repair-Schritt ist ungültig, Retry
+
+- `actualCurrentHeight` und Balance sind okay:
+  - `actualCurrentHeight == current.height`
+  - und kein `balance > 1` / `balance < -1`
+  → kein Repair nötig, Rückgabe
+
+- Beim lokalen Rebalance:
+  - schwere Seite selbst ist noch invalid (`left`/`right` child wegen Tiefe/Balance ungültig)
+  → nicht rotieren, sondern zuerst tiefere Reparatur: `return left/right`
+
+- Kinder/Grandchildren ändern sich während des Lockens
+  → ungültiger Snapshot, erneuter Retry
+
+- Guard-Checks:
+  - `guard > 100_000`: log
+  - `guard > 1_000_000`: `IllegalStateException("AVL repair did not converge")`
+
+Wichtig: Der echte Repair läuft nicht „blind“ weiter; er bricht ab, sobald die Snapshot-Beziehungen nicht mehr gelten oder die Substruktur schon wieder stabil ist.
+
+c.) Priorität: Insert vs Repair/Balance
+
+Die Priorität ist:
+1. Insert first
+2. dann Repair/Balance
+
+Das ist im Code deutlich:
+
+- In `insertOptimistically`:
+  - `state.current.lockStructureWrite()`
+  - `publishChildLocked(inserted, ...)`
+  - danach:
+    - `if (insertedAsOnlyChild) state.current.rebalanceRepairWithWriteLocks(inserted);`
+    - else `recalculateHeightLocked()`
+
+Also:
+- Der eigentliche Einfüge-Schritt ist atomar und erhält Priorität.
+- Repair startet nur nach erfolgreichem Publizieren des neuen Kindes.
+- Repair selbst priorisiert „Besorgniserkennung vor Rotation“:
+  - wenn ein unmittelbares Child selbst defekt ist, wird dieses zuerst repariert
+  - erst danach wird am aktuellen Knoten rotiert
+  - Kommentar im Code sagt genau das: “repair it first, do not rotate here.”
+
+Kurzform:
+- Insert hat Priorität auf der Kante.
+- Innerhalb des Repairs hat die Strukturkorrektur Priorität vor der Rotation.
+- Rotation passiert nur, wenn der lokale Snapshot bereits konsistent genug ist, um einen gültigen AVL-Schritt zuzulassen.
+
+Wenn du willst, kann ich dir das auch noch als konkrete Ablaufskette (mit Beispielbaum: root → left/right → …) in pseudocode bzw. mit „aktuelle Knoten, Locks, dann Repair-Entscheidung“ darstellen.

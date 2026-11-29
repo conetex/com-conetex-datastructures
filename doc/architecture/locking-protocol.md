@@ -1,0 +1,146 @@
+
+  ## AvlTree2mfr2 locking protocol
+
+  Start with [avl-tree-architecture.md](architecture.md). Repair semantics: [repair-convergence.md](repair-convergence.md). Constraints: [KIs/known-issues.md](KIs/known-issues.md).
+
+  ### Status
+
+  This document describes the accepted **Option A** protocol after cleanup of the rejected lexical-ownership experiment. The final post-cleanup source hash must be inserted after the committed Java file is uploaded.
+
+  ### Synchronization domains
+
+  Each node has two independent domains:
+  - **Value domain:** nodeValueLock serializes updates of the same node value.
+  - **Structure domain:** the node's intrinsic monitor coordinates explicit non-reentrant structure ownership through writeOwnerThread, wait(), and notifyAll().
+  Value update and structural repair/rotation may overlap on the same node. This relies on stable node identity, immutable keys, and the current absence of deletion.
+
+  ### Why repair still uses outer `synchronized(node)` blocks
+
+  The outer `synchronized(parent)` and `synchronized(current)` blocks are a **performance workaround**. They do not provide a second correctness guarantee and have no separate algorithmic responsibility.
+
+  Without them, many repair threads repeatedly reach `lockStructureStable()` and use the expensive `wait()` / `notifyAll()` path. Removing the outer blocks passed correctness tests but caused a large `parallel-create` regression, so they were restored.
+
+  ```text
+  synchronized(node)
+      reduce how often repair contenders reach the expensive wait path
+
+  lockStructureStable(node) / unlockStructure(node)
+      current structural ownership mechanism
+  ```
+
+  Do not describe the outer monitor as "admission control". Its only established reason for remaining is measured performance.
+
+  ### Structure ownership states
+  UNOWNED
+    ├─ lockStructureStable() → STABLE\_EXCLUSIVE, version remains even
+    └─ lockStructureWrite()  → STRUCTURAL\_MUTATION, version becomes odd
+  STABLE\_EXCLUSIVE
+    └─ lockedMarkStructureOn() → STRUCTURAL\_MUTATION, even → odd
+  STRUCTURAL\_MUTATION
+    ├─ lockedMarkStructureOff() → STABLE\_EXCLUSIVE, odd → even
+    └─ unlockStructure()        → UNOWNED, odd → even
+  STABLE\_EXCLUSIVE
+    └─ unlockStructure() → UNOWNED
+  Structure ownership is non-reentrant. Nested acquisition by the current owner fails fast.
+  structureVersion parity is the only structural-marking state. No separate marking flag exists.
+
+  ### Repair protocol
+
+  ```text
+  synchronized(parent)          performance workaround
+  → lockStructureStable(parent) structural ownership
+  → synchronized(current)       performance workaround
+  → lockStructureStable(current)
+  → mark parent/current odd only when topology changes
+  → explicitly structure-lock dynamic descendants
+  → rebalance/rotate
+  → mark parent/current even
+  → calculate continuation under stable ownership
+  → unlock current and parent
+  → exit monitors
+  ```
+
+  Correctness currently comes from explicit structural ownership. The outer monitors remain only because removing them made repair enter the expensive ownership wait path more often and caused a large `parallel-create` regression.
+
+  The rejected Stage 3 experiment removed explicit stable ownership while explicit writers could still retain ownership beyond monitor exit. Repair then encountered already-odd nodes, threw `structure mutation is already marked`, and stalled.
+
+  ### Structural marking
+
+  Repair parent/current use the explicit-owner methods:lockedMarkStructureOn();
+  lockedMarkStructureOff();
+  These require writeOwnerThread == Thread.currentThread() and validate version parity.
+  The transient monitorMarkStructureOn/Off() experiment has been removed. Monitor ownership alone is not a sufficient structural-ownership contract in the hybrid protocol.
+  lockedMarkStructureOff() remains intentional. It ends optimistic-traversal invalidation immediately after topology mutation while stable ownership remains held for post-rebalance continuation analysis.
+
+  ### Optimistic insertion
+
+  Insertion traverses without locks and validates:
+  - even and unchanged structureVersion;
+  - parent-child direction and reverse parent relation;
+  - downRotationGeneration for recovery anchors.
+  Before child publication it acquires lockStructureWrite() and repeats target, parent, relation, and empty-edge validation.
+
+  ### Value update
+
+  Existing-key updates synchronize only on nodeValueLock:synchronized (node.nodeValueLock) {
+      node.value = valueUpdate.update(node.value);
+  }
+  This preserves exactly-once callback execution and prevents lost updates while remaining independent from structure ownership.
+
+  ### Waiting and release
+
+  writeOwnerThread represents non-lexical ownership. The intrinsic node monitor provides atomic owner transitions and the waiter set.
+  notifyAll() remains required by the current predicate-loop protocol. Clearing writeOwnerThread does not wake waiters. Replacing notifyAll() would require a deliberate waiter-queue redesign.
+  Interruption does not cancel acquisition. Interrupt status is restored after ownership has been obtained.
+
+  ### Current state and long-term simplification direction
+
+  Retain for now:
+  - the outer repair monitors as a measured performance workaround;
+  - `lockStructureStable()`;
+  - `lockStructureWrite()`;
+  - `unlockStructure()`;
+  - `writeOwnerThread`;
+  - `structureVersion` and `downRotationGeneration`;
+  - `notifyAll()`;
+  - explicit descendant structure locks.
+
+  This is not the desired final locking shape. The longer-term goal is to return to one simple intrinsic-lock model where possible, without hand-over-hand ownership transfer and without separate read-lock machinery. If ownership no longer needs to outlive a lexical `synchronized` scope, most `lock...()` / `try` / `finally` / `unlock...()` scaffolding can disappear.
+
+  Progress toward that goal already includes:
+
+  1. migration away from `ReentrantLock`;
+  2. removal of the obsolete read locks;
+  3. repair correctness after KI001.
+
+  Further simplification must preserve KI001 convergence behavior and first prove that the remaining ownership handoff is unnecessary. Until then, document the outer `synchronized(...)` scopes honestly as a performance workaround, not as an independent lock responsibility.
+
+  ### Why mutation marking ends before repair ownership
+
+  Odd structureVersion parity announces that topology may be changing. Once links and affected heights are published consistently, keeping the version odd would make optimistic inserts reject a stable topology for longer than necessary.
+  Repair nevertheless retains stable exclusive ownership while selecting continuation. This prevents another structural writer from changing the inspected neighborhood before the remaining repair obligation is classified.
+
+  ```text
+  stable ownership acquired
+          |
+  mark odd -> mutate topology -> mark even
+                                   |
+                                   v
+                       continuation analysis
+                                   |
+                           release ownership
+  ```
+
+  Marking and ownership deliberately have different lifetimes: marking protects optimistic readers from mutation; ownership protects repair's post-mutation reasoning from other writers.
+
+  ### Why structure ownership is non-reentrant
+
+  Every acquisition has one release scope and one responsibility for restoring even parity. Reentrancy would obscure whether a nested caller inherited stable or marked ownership, which call must end mutation marking, and which call may finally wake waiters. Failing fast makes ownership mistakes visible instead of converting them into parity or release bugs.
+
+  ### Why notifyAll() is used
+
+  Waiters share one monitor and recheck the predicate writeOwnerThread == null. They are not classified by operation type, node role, or acquisition mode. Clearing the owner field does not wake any waiter, and notify() could repeatedly wake a thread that cannot make useful progress while leaving other eligible waiters asleep. notifyAll() wakes the predicate wait set; each thread then competes and revalidates normally.
+
+  ### Why interruption does not cancel acquisition
+
+  The current protocol treats structure acquisition as part of an operation that must reach a cleanup-safe ownership boundary. An interrupt observed while waiting is remembered, acquisition continues, and interrupt status is restored after ownership is obtained. This avoids introducing a partially cancelled acquisition path into publication or repair cleanup. Changing this policy requires an explicit cancellation contract for every caller.

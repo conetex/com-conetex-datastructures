@@ -1,0 +1,56 @@
+Read the supplied file or files as the complete available description of this concurrent AVL-tree implementation.
+
+Do not use generic assumptions about sequential AVL trees where the supplied implementation may behave differently. Base the answer only on the supplied material. If a conclusion is not established by the supplied material, say so rather than guessing.
+
+Answer the following three questions.
+
+1. How does the insert-repair path move through the tree?
+
+Describe concretely:
+- where repair starts after insertion;
+- when repair moves upward to a parent;
+- when repair retries the same node;
+- when repair moves downward to a child or grandchild;
+- when repair stops.
+
+2. What are the termination conditions for repair?
+
+Describe the semantic conditions under which repair can finish. Also state whether each of the following is sufficient by itself:
+- the current node's stored height equals its computed height;
+- the current node is balanced;
+- one single or double rotation has completed.
+
+3. How are insertion and repair/rebalance coordinated at one node?
+
+Distinguish concretely between:
+- Java object-monitor synchronization;
+- explicit node-local structure ownership;
+- structural mutation marking and structure-version validation;
+- optimistic insertion traversal.
+
+State whether the implementation gives insertion or repair general priority, or whether the supplied material establishes a more specific coordination rule.
+
+Response requirements:
+
+- Answer each question in a separate numbered section.
+- Use two or three sentences per question.
+- Be concrete and implementation-specific.
+- Do not provide a general explanation of AVL trees.
+- Distinguish facts directly established by the supplied files from inferences.
+- At the end of each numbered answer, append exactly one of:
+  - "Evidence: direct"
+  - "Evidence: partial"
+  - "Evidence: inference"
+
+Kontext: AvlTree2mfr2.java locking-at-insert-path.md locking-protocol.md
+Ask MAI-Code-1.1-Flash Low 1.0 Credits
+
+--------------------------------------------------------
+
+1. After publication at an empty edge, repair starts at the newly inserted child: the insert path publishes the child under the parent’s structure lock and immediately calls `rebalanceRepairWithWriteLocks(inserted)`, which passes the fresh node as `current` and starts the repair loop at that node. The loop in `rebalanceRepairWithWriteLocksImpl` keeps `current` as the live obligation; `repairLocalIteration` checks `current.parent`, re-acquires a stable parent lock, and if the obligation is discharged it selects `parent` as the continuation, if `current` remains invalid it retries the same node, and if a local rotation exposes invalid child input it returns a descendant (`descendTo`) to repair first. Repair stops when `current` becomes `null` or `isOverRoot()` or the continuation selection yields no target; the code comments explicitly say the stop condition is not “height equal,” “balanced,” or “one rotation completed.” Evidence: direct
+
+2. Repair finishes when a local iteration returns `nextToBalance == null` or `current` reaches `null`/over-root, and the implementation comment states that local height equality, local balance, one rotation, or the insertion direction is not by itself sufficient. Therefore, neither “stored height equals computed height” nor “current is balanced” is sufficient alone, and one single/double rotation completing is also not sufficient because the obligation may still transfer to the parent or a descendant before the loop exits. Evidence: direct
+
+3. At one node, Java object monitors gate admission (`synchronized(parent)` / `synchronized(current)`), while explicit structure ownership is established by `lockStructureStable()`/`lockStructureWrite()` with `writeOwnerThread` and `structureVersion` parity checks, and topology changes are marked with `lockedMarkStructureOn()/Off()` before/after rebalance. Insertion does optimistic descent with no structure lock and retries on version/relation/generation invalidation, but the supplied code explicitly states that active repair has priority during descent and only the atomic publication commit at an empty edge is the insert-side exception; thus the specific rule is “repair priority during descent, not blanket insertion priority.” Evidence: direct
+
+
