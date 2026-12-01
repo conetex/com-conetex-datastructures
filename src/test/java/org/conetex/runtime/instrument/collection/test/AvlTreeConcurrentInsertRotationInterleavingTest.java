@@ -38,6 +38,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     @BeforeEach
     void setUp() {
         InstrumentedAvlTreeSupport.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setConservativeRepair(false);
         InstrumentedAvlTreeSupport.resetRotationCounters();
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();
@@ -52,6 +53,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
         InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();
         InstrumentedAvlTreeSupport.setSkipRepair(false);
+        InstrumentedAvlTreeSupport.setConservativeRepair(false);
     }
 
     private static final class AbortAfterPublication extends RuntimeException {
@@ -1594,6 +1596,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     @Test
     void repairContinuesCorrectlyAfterForeignLeftRotationChangesAncestorPath()
             throws Exception {
+        // pre-broken start tree, relies on heal-on-pass
+        InstrumentedAvlTreeSupport.setConservativeRepair(true);
 
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
@@ -2021,6 +2025,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     @Test
     void repairContinuesCorrectlyAfterForeignRotationChangesAncestorPath()
             throws Exception {
+        // pre-broken start tree, relies on heal-on-pass
+        InstrumentedAvlTreeSupport.setConservativeRepair(true);
 
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
@@ -3177,6 +3183,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
     @Test
     void secondInsertRepairsAndRotatesAbovePausedFirstInsert() throws Exception {
+        // pre-broken start tree, relies on heal-on-pass
+        InstrumentedAvlTreeSupport.setConservativeRepair(true);
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
@@ -4331,6 +4339,144 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         assertStoredHeightsMatchActualHeights(map.rootroot.right);
         assertNoBalanceFactorTwo(map.rootroot.right);
         AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void secondChildPublicationWithRaisedSiblingHeightStartsRepair() {
+        InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
+                new InstrumentedAvlTreeSupport.TestMap<>();
+
+        // 50/3 [30/2 [20/2 [10/1], -], 70/2 [60/1, -]]; 30 is stale (child 20 already has h=2)
+        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 3);
+        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n50, 30, 2);
+        AvlTree2mfr2.Node<Integer, String> n70 = testNode(n50, 70, 2);
+        AvlTree2mfr2.Node<Integer, String> n20 = testNode(n30, 20, 2);
+        AvlTree2mfr2.Node<Integer, String> n10 = testNode(n20, 10, 1);
+        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n70, 60, 1);
+        map.rootroot.right = n50;
+        n50.left = n30;
+        n50.right = n70;
+        n30.left = n20;
+        n20.left = n10;
+        n70.left = n60;
+
+        map.insertIntoTree(40, "40");
+
+        assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(map.getInternalRootForTest());
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void descentLeavesStaleCurrentHeightForRevisit() {
+        InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
+                new InstrumentedAvlTreeSupport.TestMap<>();
+
+        // 20/2 [-, 40/2 [30/1, 50/2 [-, 60/1]]]; 40 is an invalid heavy child (stored 2, computed 3)
+        AvlTree2mfr2.Node<Integer, String> n20 = testNode(map.rootroot, 20, 2);
+        AvlTree2mfr2.Node<Integer, String> n40 = testNode(n20, 40, 2);
+        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n40, 30, 1);
+        AvlTree2mfr2.Node<Integer, String> n50 = testNode(n40, 50, 2);
+        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n50, 60, 1);
+        map.rootroot.right = n20;
+        n20.right = n40;
+        n40.left = n30;
+        n40.right = n50;
+        n50.right = n60;
+
+        List<Integer> heightAtDescent = Collections.synchronizedList(new ArrayList<>());
+        InstrumentedAvlTreeSupport.setLocalRebalanceCompletedTestHook(
+                (current, previousParent, nextToBalance, incoming) -> {
+                    if (current == n20 && nextToBalance == n40) {
+                        heightAtDescent.add(n20.height());
+                    }
+                });
+
+        InstrumentedAvlTreeSupport.TestMap.repairNodeForTest(n20);
+
+        assertEquals(List.of(2), heightAtDescent, "descent must leave the stale height of 20 untouched");
+        assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(map.getInternalRootForTest());
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void repairStopsAtAbsorbingParentOfTarget() {
+        InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
+                new InstrumentedAvlTreeSupport.TestMap<>();
+
+        // 50/4 [30/3 [20/1, 40/2 [35/1, 45/1]], 70/2 [60/1, 80/1]]
+        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 4);
+        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n50, 30, 3);
+        AvlTree2mfr2.Node<Integer, String> n70 = testNode(n50, 70, 2);
+        AvlTree2mfr2.Node<Integer, String> n20 = testNode(n30, 20, 1);
+        AvlTree2mfr2.Node<Integer, String> n40 = testNode(n30, 40, 2);
+        AvlTree2mfr2.Node<Integer, String> n35 = testNode(n40, 35, 1);
+        AvlTree2mfr2.Node<Integer, String> n45 = testNode(n40, 45, 1);
+        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n70, 60, 1);
+        AvlTree2mfr2.Node<Integer, String> n80 = testNode(n70, 80, 1);
+        map.rootroot.right = n50;
+        n50.left = n30;
+        n50.right = n70;
+        n30.left = n20;
+        n30.right = n40;
+        n40.left = n35;
+        n40.right = n45;
+        n70.left = n60;
+        n70.right = n80;
+
+        AtomicReference<AvlTree2mfr2.Node<?, ?>> lastPrevious = new AtomicReference<>();
+        AtomicReference<AvlTree2mfr2.Node<?, ?>> lastNext = new AtomicReference<>();
+        AtomicInteger iterationsAt50 = new AtomicInteger();
+        InstrumentedAvlTreeSupport.setRepairContinuationSelectedTestHook(
+                (previousCurrent, nextCurrent, direction) -> {
+                    lastPrevious.set(previousCurrent);
+                    lastNext.set(nextCurrent);
+                    if (previousCurrent == n50) {
+                        iterationsAt50.incrementAndGet();
+                    }
+                });
+
+        map.insertIntoTree(10, "10");
+
+        assertEquals(n30, lastPrevious.get(), "repair must end at 30");
+        assertNull(lastNext.get(), "repair must stop at 30");
+        assertEquals(0, iterationsAt50.get(), "repair must not iterate at 50");
+        assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(map.getInternalRootForTest());
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    @Test
+    void sequentialInsertsUseAtMostOneRotationPerRepair() {
+        InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
+                new InstrumentedAvlTreeSupport.TestMap<>();
+        ConcurrentHashMap<Long, AtomicInteger> rotationsPerRepair = new ConcurrentHashMap<>();
+        InstrumentedAvlTreeSupport.setRotationCompletedTestHook(
+                (type, repairId, outerParent, originalRoot, heavyChild, innerGrandchild,
+                        newLocalRoot, rotatedDown) ->
+                        rotationsPerRepair.computeIfAbsent(repairId, id -> new AtomicInteger())
+                                .incrementAndGet());
+
+        for (int i = 1; i <= 2000; i++) {
+            map.insertIntoTree(i, "v" + i);
+        }
+
+        int max = rotationsPerRepair.values().stream().mapToInt(AtomicInteger::get).max().orElse(0);
+        assertTrue(max <= 1, "at most one rotation per repair expected, but saw " + max);
+        assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(map.getInternalRootForTest());
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
+    private static AvlTree2mfr2.Node<Integer, String> testNode(
+            AvlTree2mfr2.Node<Integer, String> parent, int key, int height
+    ) {
+        return new InstrumentedAvlTreeSupport.TestNode<>(parent, null, key, "" + key, null, height);
     }
 
     private static void assertParentLinks(

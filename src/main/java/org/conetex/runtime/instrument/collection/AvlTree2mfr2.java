@@ -374,10 +374,16 @@ public final class AvlTree2mfr2 {
          * insertion that started this invocation.</p>
          *
          * <p>Repair stops when the cursor moves above the root sentinel or continuation selection
-         * returns no target. Local height equality, local balance, one completed rotation, or the
-         * originating insertion direction is not sufficient by itself.</p>
+         * returns no target. Local height equality or balance is sufficient only together with the
+         * run conditions: the run has already changed something, the previous iteration ascended
+         * to this node, and no obligation was deferred (descent to an invalid rotation input, or
+         * retry after a rotation). A deferred obligation forces the run to continue to the root.</p>
          */
         public void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
+            boolean earlyExit = earlyRepairExitAllowed();
+            boolean changed = false;
+            boolean ascended = false;
+            boolean deferred = false;
             int guard = 0;
             while (current != null && !current.isOverRoot()) {
                 if (guard > 100_000) {
@@ -387,7 +393,21 @@ public final class AvlTree2mfr2 {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
                 Node<K, V> previousRepairTarget = current;
-                current = repairLocalIteration(current).nextToBalance();
+                LocalRepairResult<K, V> result = repairLocalIteration(current);
+                Node<K, V> next = result.nextToBalance();
+                if (earlyExit) {
+                    deferred |= result.obligationDeferred();
+                    if (deferred) {
+                        if (next == null) {
+                            next = result.previousParent();
+                        }
+                    } else if (result.consistentUnchanged() && changed && ascended) {
+                        next = null;
+                    }
+                }
+                changed |= !result.consistentUnchanged();
+                ascended = next != null && next == result.previousParent();
+                current = next;
                 repairContinuationSelected(previousRepairTarget, current);
             }
         }
@@ -403,11 +423,21 @@ public final class AvlTree2mfr2 {
         /**
          * Result after all iteration locks are released. The first component is a repair-responsibility
          * target: null completes, the same node retries, a descendant adopts invalid-input work,
-         * and a parent continues convergence upward.
+         * and a parent continues convergence upward. {@code consistentUnchanged} reports that the
+         * iteration found the node consistent and wrote nothing; {@code obligationDeferred}
+         * reports a duty postponed by descending or by retrying after a rotation.
          */
         protected record LocalRepairResult<A extends Comparable<A>, B>(
                 Node<A, B> nextToBalance, Node<A, B> previousParent,
-                boolean localRebalanceExecuted) {
+                boolean localRebalanceExecuted,
+                boolean consistentUnchanged, boolean obligationDeferred) {
+        }
+
+        /**
+         * Test extension point: {@code false} disables early repair termination.
+         */
+        protected boolean earlyRepairExitAllowed() {
+            return true;
         }
 
         /**
@@ -420,7 +450,7 @@ public final class AvlTree2mfr2 {
             while (true) {
                 if (!(current.parent instanceof Node<K, V> parentNode)) {
                     System.err.println("this does not happen");
-                    return new LocalRepairResult<>(null, null, false);
+                    return new LocalRepairResult<>(null, null, false, false, false);
                 }
                 LocalRepairResult<K, V> result = repairLocalIterationWithParentMonitor(current, parentNode);
                 if (result != null) {
@@ -482,10 +512,11 @@ public final class AvlTree2mfr2 {
                                             && !(computedCurrentBalance > 1 || computedCurrentBalance < -1)
                             )
                     ) {
-                        if (computedCurrentHeight != current.height) {
+                        boolean unchanged = computedCurrentHeight == current.height;
+                        if (!unchanged) {
                             current.recalculateHeightLocked();
                         }
-                        return new LocalRepairResult<>(parent, null, false);
+                        return new LocalRepairResult<>(parent, parent, false, unchanged, false);
                     }
                     parent.lockedMarkStructureOn();
                     current.lockedMarkStructureOn();
@@ -510,8 +541,11 @@ public final class AvlTree2mfr2 {
                             nextRepairTarget = null;
                         }
                     }
+                    boolean rotated = current.parent != parent;
+                    boolean obligationDeferred = invalidRotationInput != null
+                            || (rotated && nextRepairTarget == current);
                     return new LocalRepairResult<>(nextRepairTarget,
-                            parent, true);
+                            parent, true, false, obligationDeferred);
                 } finally {
                     current.unlockStructure();
                 }

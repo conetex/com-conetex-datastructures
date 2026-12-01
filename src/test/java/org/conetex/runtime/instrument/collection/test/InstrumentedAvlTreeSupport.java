@@ -14,6 +14,11 @@ public final class InstrumentedAvlTreeSupport {
     private static final AtomicInteger rotateRightLeftLockedCount = new AtomicInteger();
     // Test mode: when true, repairWithWriteLocks() will return immediately without repairing
     private static volatile boolean skipRepair = false;
+    private static volatile boolean conservativeRepair;
+
+    public static void setConservativeRepair(boolean conservative) {
+        conservativeRepair = conservative;
+    }
 
     public static void resetRotationCounters() {
         rotateLeftLockedCount.set(0);
@@ -136,6 +141,11 @@ public final class InstrumentedAvlTreeSupport {
                         AvlTree2mfr2.Node<K, V> left, K key, V value,
                         AvlTree2mfr2.Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
+        }
+
+        @Override
+        protected boolean earlyRepairExitAllowed() {
+            return !conservativeRepair;
         }
 
         @Override
@@ -270,6 +280,11 @@ public final class InstrumentedAvlTreeSupport {
             extends AvlTree2mfr2.RootRoot<K, V> {
         public TestRootRoot() {
             super(null, null, null, null, null, 1);
+        }
+
+        @Override
+        protected boolean earlyRepairExitAllowed() {
+            return !conservativeRepair;
         }
 
         public void setHeightForTest(int height) {
