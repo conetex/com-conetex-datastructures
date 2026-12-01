@@ -1740,7 +1740,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                                 if (anchor == null) {
                                     continue retryInsertAtRoot;
                                 }
-                                // In both recovery branches below, state.current is still the write-locked node.
+                                // In both recovery branches below, state.current is still the structure-owned node.
                                 // recoveredTraversalTarget carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
                                 recoveredTraversalTarget = anchor.current;
                                 state.applyRecoveredAnchor(anchor);
