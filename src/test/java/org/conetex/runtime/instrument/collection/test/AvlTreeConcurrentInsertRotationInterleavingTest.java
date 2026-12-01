@@ -4473,6 +4473,62 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         AvlTreeValidator.validateTree(map);
     }
 
+    @Test
+    void valueFactoryDoesNotBlockTraversalThroughTarget() throws Exception {
+        InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
+                new InstrumentedAvlTreeSupport.TestMap<>();
+
+        // 50/2 [-, 60/1]; insert A targets the empty left edge of 50 and traps in its factory.
+        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 2);
+        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n50, 60, 1);
+        map.rootroot.right = n50;
+        n50.right = n60;
+
+        CountDownLatch factoryEntered = new CountDownLatch(1);
+        CountDownLatch releaseFactory = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<?> insertA = null;
+        try {
+            insertA = executor.submit(() -> map.insertIntoTree(
+                    40,
+                    () -> {
+                        factoryEntered.countDown();
+                        awaitOrFail(releaseFactory, "factory release");
+                        return "40";
+                    },
+                    existing -> {
+                        throw new AssertionError("unexpected ValueUpdate");
+                    }));
+            assertTrue(factoryEntered.await(TRAP_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert A did not reach its ValueFactory trap");
+
+            // Replacing 60 traverses through the owned target 50; ownership alone must not block it.
+            executor.submit(() -> map.insertIntoTree(60, "60b"))
+                    .get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertFalse(insertA.isDone(), "insert A completed while its factory was trapped");
+            assertNull(n50.left, "key 40 was published while its factory was trapped");
+            assertEquals("60b", map.findInTree(60));
+
+            releaseFactory.countDown();
+            insertA.get(COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            releaseFactory.countDown();
+            if (insertA != null && !insertA.isDone()) {
+                insertA.cancel(true);
+            }
+            assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(
+                    executor, COMPLETION_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "insert workers did not terminate");
+        }
+
+        assertEquals(List.of(40, 50, 60), keysInOrder(map));
+        assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
+        assertNoBalanceFactorTwo(map.getInternalRootForTest());
+        assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+        AvlTreeValidator.validateTree(map);
+    }
+
     private static AvlTree2mfr2.Node<Integer, String> testNode(
             AvlTree2mfr2.Node<Integer, String> parent, int key, int height
     ) {
