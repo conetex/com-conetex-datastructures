@@ -32,6 +32,8 @@
 | `4782200` | **O1:** Lecks L1 und L2 geschlossen (verhaltensneutral); 47/47 Tests grün; Benchmark noch offen |
 | `b423e79` | Doku: dieses HANDOFF, O2/O3 in `optimize.md`, `repair-convergence.md` |
 | `c4e88bb` | **O3:** früher Repair-Abbruch (Variante A); 51/51 Tests grün (4 neue), `AvlTreeConcurrencyInsertTest` 2× grün. Benchmark gegen `4782200`: `single-create` +22,8 % (CI 21,9–23,8 %), `parallel-create` +28,2 % (CI 25,7–30,6 %), `parallel-atomic-update` +3,9 % und `parallel-replace` +3,7 % (inkonklusiv/verrauscht) |
+| `cbd5462` | Doku: O3-Benchmark nachgetragen |
+| `0479b74` | **O2b:** Publikations-Repair startet am gesperrten Parent statt am Blatt; 51/51 Tests grün ohne Testanpassung. Benchmark (Lauf `20261201-131824`, Baseline `4782200`, nicht `c4e88bb`): `single-create` +32,8 % (noisy, CV 5,8 %; O3 allein: +22,8 %, anderer Lauf), `parallel-create` +29,3 % (noisy), `parallel-atomic-update` −1,9 % und `parallel-replace` +0,2 % (inkonklusiv). Kein belegter Zusatznutzen gegenüber O3 (Läufe nicht direkt vergleichbar) |
 
 - **Analyse-Branch** `analysis/010b-phase0-metrics` (`496e80d`): Zähler-Instrumentierung und `AvlTreePhase0MetricsAnalyse`. **Nicht mergen.**
 - **Phase 0 (pro publiziertem Knoten):**
