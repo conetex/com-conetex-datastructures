@@ -30,7 +30,8 @@
 | `ea2a3a1` | Plan und Ist-Analyse |
 | `6d41390` | Phase 0: Messung (`phase0-baseline.md`) |
 | `4782200` | **O1:** Lecks L1 und L2 geschlossen (verhaltensneutral); 47/47 Tests grün; Benchmark noch offen |
-| (nächster) | Doku: dieses HANDOFF, O2/O3 in `optimize.md`, `repair-convergence.md` |
+| `b423e79` | Doku: dieses HANDOFF, O2/O3 in `optimize.md`, `repair-convergence.md` |
+| `c4e88bb` | **O3:** früher Repair-Abbruch (Variante A); 51/51 Tests grün (4 neue), `AvlTreeConcurrencyInsertTest` 2× grün. Benchmark gegen `4782200`: `single-create` +22,8 % (CI 21,9–23,8 %), `parallel-create` +28,2 % (CI 25,7–30,6 %), `parallel-atomic-update` +3,9 % und `parallel-replace` +3,7 % (inkonklusiv/verrauscht) |
 
 - **Analyse-Branch** `analysis/010b-phase0-metrics` (`496e80d`): Zähler-Instrumentierung und `AvlTreePhase0MetricsAnalyse`. **Nicht mergen.**
 - **Phase 0 (pro publiziertem Knoten):**
@@ -219,6 +220,7 @@ Falls später `mvn test` (volle Suite) laufen soll: `AvlTreeConcurrencyInsertWit
   - `single-create` ist für Repair-Änderungen aussagekräftiger.
   - `parallel-create` zeigt Regime-Wechsel (KI004) und taugt nur für große Effekte.
 - **Wenn der Agent selbst startet:** `mode="async"`, nicht pollen, auf die Abschlussmeldung warten.
+- **Erledigt:** O3 `c4e88bb` gegen `4782200` (siehe Abschnitt 2).
 - **Offen:** O1 `4782200` gegen Baseline `6d41390`.
 
 ## 7. Empfohlene Einstellungen
