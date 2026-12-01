@@ -1,11 +1,14 @@
 
   ## AvlTree2mfr2 locking protocol
 
-  Start with [avl-tree-architecture.md](architecture.md). Repair semantics: [repair-convergence.md](repair-convergence.md). Constraints: [KIs/known-issues.md](KIs/known-issues.md).
+  Start with [avl-tree-architecture.md](architecture.md). Repair semantics: [repair-convergence.md](repair-convergence.md). Constraints: [../KIs/known-issues.md](../KIs/known-issues.md).
 
   ### Status
 
-  This document describes the accepted **Option A** protocol after cleanup of the rejected lexical-ownership experiment. The final post-cleanup source hash must be inserted after the committed Java file is uploaded.
+  This document describes the accepted **Option A** protocol after cleanup of the rejected lexical-ownership experiment, updated for branch 011:
+
+  - Production paths acquire only stable ownership.
+  - Production paths mark structure explicitly, and only around child-pointer writes (invariant I2, see [ADR](../ADRs/ADR002-structural-marking-only-for-pointer-writes.md)).
 
   ### Synchronization domains
 
@@ -43,6 +46,7 @@
     └─ unlockStructure() → UNOWNED
   Structure ownership is non-reentrant. Nested acquisition by the current owner fails fast.
   structureVersion parity is the only structural-marking state. No separate marking flag exists.
+  Since branch 011, production code acquires only `lockStructureStable()` and enters STRUCTURAL\_MUTATION exclusively via `lockedMarkStructureOn()` around child-pointer writes. `lockStructureWrite()` has no production caller; it is retained for test support (`RotationStressTreeSupport`).
 
   ### Repair protocol
 
@@ -51,12 +55,13 @@
   → lockStructureStable(parent) structural ownership
   → synchronized(current)       performance workaround
   → lockStructureStable(current)
-  → mark parent/current odd only when topology changes
-  → explicitly structure-lock dynamic descendants
-  → rebalance/rotate
-  → mark parent/current even
-  → calculate continuation under stable ownership
-  → unlock current and parent
+  → validate relation
+  → fast path: height correction only, no marking
+  → otherwise: synchronized + lockStructureStable(children, grandchildren, pivot children)
+  → validate rotation inputs; descend if invalid (no marking)
+  → rotation only: mark parent, current, heavy child (+pivot) → rotate → mark off
+  → calculate continuation (incl. early stop) under stable ownership
+  → unlock descendants, current, and parent
   → exit monitors
   ```
 
@@ -66,9 +71,9 @@
 
   ### Structural marking
 
-  Repair parent/current use the explicit-owner methods:lockedMarkStructureOn();
-  lockedMarkStructureOff();
+  Rotations and publications use the explicit-owner methods `lockedMarkStructureOn()` and `lockedMarkStructureOff()`.
   These require writeOwnerThread == Thread.currentThread() and validate version parity.
+  Invariant I2: a node is marked exactly while its child pointers are written or its downRotationGeneration is raised. Heights and parent fields need no marking. Test nodes verify the marks before every rotation and publication (`isStructureMarkedByCurrentThread()`).
   The transient monitorMarkStructureOn/Off() experiment has been removed. Monitor ownership alone is not a sufficient structural-ownership contract in the hybrid protocol.
   lockedMarkStructureOff() remains intentional. It ends optimistic-traversal invalidation immediately after topology mutation while stable ownership remains held for post-rebalance continuation analysis.
 
@@ -78,7 +83,7 @@
   - even and unchanged structureVersion;
   - parent-child direction and reverse parent relation;
   - downRotationGeneration for recovery anchors.
-  Before child publication it acquires lockStructureWrite() and repeats target, parent, relation, and empty-edge validation.
+  Before child publication it acquires lockStructureStable(). It repeats target-version (unchanged), parent, relation, and empty-edge validation, and runs the value factory once. Only the child-pointer write is marked.
 
   ### Value update
 
@@ -98,7 +103,7 @@
   Retain for now:
   - the outer repair monitors as a measured performance workaround;
   - `lockStructureStable()`;
-  - `lockStructureWrite()`;
+  - `lockStructureWrite()` (test support only since branch 011);
   - `unlockStructure()`;
   - `writeOwnerThread`;
   - `structureVersion` and `downRotationGeneration`;
@@ -111,7 +116,8 @@
 
   1. migration away from `ReentrantLock`;
   2. removal of the obsolete read locks;
-  3. repair correctness after KI001.
+  3. repair correctness after KI001;
+  4. version-silent ownership by default, with marking only around pointer writes (branch 011).
 
   Further simplification must preserve KI001 convergence behavior and first prove that the remaining ownership handoff is unnecessary. Until then, document the outer `synchronized(...)` scopes honestly as a performance workaround, not as an independent lock responsibility.
 

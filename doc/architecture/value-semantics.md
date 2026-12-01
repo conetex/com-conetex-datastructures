@@ -35,3 +35,19 @@ Replacement intentionally does not join the atomic-update serialization order. A
 ### Why the value-update lock remains
 
 The tree does not control `V` or `ValueUpdate`. A callback may be stateful, mutate its argument, perform side effects, or return different values for the same input. A CAS retry loop could therefore invoke the callback more than once or expose mutations from a failed attempt. The lazy per-node monitor preserves exactly-once semantics and is allocated only when atomic update is first used.
+
+### When the value factory runs for a new key
+
+For a new key, `ValueFactory.create()` runs exactly once per created node, during the publication commit:
+
+- **After:** the publication target is structure-owned (stable ownership, even version) and the empty edge is validated. Failed validations and retries before the commit never invoke the factory.
+- **Before:** the child pointer is written.
+
+Effects on other threads:
+
+- Traversals through the target are not blocked.
+- Repair iterations and publications that need the target wait until the factory returns.
+
+Factories must therefore be short, must not block, and must not access the same tree ([KI007](../KIs/KI007-value-factory-runs-under-structure-ownership.md)).
+
+For an existing key, `insertOrReplace` invokes the factory without any structure ownership.

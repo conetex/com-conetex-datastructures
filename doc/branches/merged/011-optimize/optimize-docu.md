@@ -4,7 +4,7 @@
 
 ## 0. Stand und Kennzeichnung
 
-- Code-Stand: `src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`, Branch `010b-tryout-optimize`, HEAD `86032bb` („feat: added synchronized to repair path“). Alle Zeilennummern beziehen sich auf diesen Stand.
+- Code-Stand: `../../../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`, Branch `011-optimize`, HEAD `86032bb` („feat: added synchronized to repair path“). Alle Zeilennummern beziehen sich auf diesen Stand.
 - Gelesen wurden:
   - `AvlTree2mfr2.java`;
   - `AvlTreeConcurrentInsertRotationInterleavingTest.java` und die zugehörigen Hooks in `InstrumentedAvlTreeSupport.java`;
@@ -14,7 +14,7 @@
   - **[Doku]**: in der Projektdokumentation festgehalten;
   - **[Hypothese]**: abgeleitet, noch nicht gemessen oder durch einen Test belegt.
 - Für die aktuelle Revision gibt es **keine Messung** der Retry-, Root-Neustart- oder Repair-Pfad-Häufigkeiten.
-  - Das einzige Profil (VisualVM, `doc/legacy/SESSION_HANDOFF_2026-10-24.md` §6) ist älter als lokale Recovery, Stable-Ownership und der KI001-Fix.
+  - Das einzige Profil (VisualVM, `../../../legacy/SESSION_HANDOFF_2026-10-24.md` §6) ist älter als lokale Recovery, Stable-Ownership und der KI001-Fix.
   - Häufigkeitsaussagen sind deshalb Hypothesen (siehe `optimize.md`, Phase 0).
 
 ## 1. Referenzmodell (Soll)
@@ -162,7 +162,7 @@ Herkunft [Doku]: Die versionsstille Stable-Ownership wurde für Repair-Parent un
 
 ### 3.3 Früherer Versuch „nur echte Zeigeränderungen versionieren“
 
-[Doku] `doc/legacy/SESSION_HANDOFF_2026-10-24.md` §7:
+[Doku] `../../../legacy/SESSION_HANDOFF_2026-10-24.md` §7:
 
 - Strukturphasen wurden nur um die Publikation und die vier Rotationen gelegt.
 - Ergebnis: Balance-Fehler („Knoten 300: Linke Höhe = 2, Rechte Höhe = 0“); der Umbau wurde vollständig zurückgenommen.

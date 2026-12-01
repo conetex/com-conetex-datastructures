@@ -1,4 +1,4 @@
-# HANDOFF: Branch `010b-tryout-optimize` (Insert/Repair-Optimierung)
+# HANDOFF: Branch `011-optimize` (Insert/Repair-Optimierung)
 
 > Einstieg für eine neue Sitzung. **Diese Datei ist die verbindliche Arbeitsanweisung.**
 > Hintergrund nur bei Bedarf: [`optimize.md`](optimize.md) (Plan), [`optimize-docu.md`](optimize-docu.md) (Ist-Analyse), [`phase0-baseline.md`](phase0-baseline.md) (Messung).
@@ -15,10 +15,10 @@
   ```
   - Dauer ≈ 3–4 min. Als **ein** synchroner Aufruf mit `initial_wait` 600 starten, nicht pollen.
   - Neue Tests sind erwünscht.
-- **Benchmark:** nach jedem Commit mit Codeänderung mit `benchmark-commits/run.ps1` (Abschnitt 6).
+- **Benchmark:** nach jedem Commit mit Codeänderung mit `../../../../benchmark-commits/run.ps1` (Abschnitt 6).
 - **Commits:**
   - Immer mit expliziten Pfaden: `git commit -m "…" -- <dateien>`.
-  - Nie `git add -A` oder `git commit -a`: Im Index liegen fremde Änderungen (`skills/*.zip`), und `doc/branches/010-get-synchronized-again/` ist untracked.
+  - Nie `git add -A` oder `git commit -a`: Im Index liegen fremde Änderungen (`skills/*.zip`), und `../010-get-synchronized-again` ist untracked.
   - Trailer: `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 - **Nicht improvisieren:** Bricht ein Test aus einem anderen als dem in Abschnitt 4 beschriebenen Grund, oder ist eine Designfrage offen: anhalten, berichten, fragen. Nie eine Schutzbedingung entfernen, nur damit ein Test grün wird.
 
@@ -104,7 +104,7 @@ Vier lokale Variablen in `rebalanceRepairWithWriteLocksImpl` – keine neue Date
    }
    ```
    - Alle `new LocalRepairResult<>(...)` anpassen; der Notfallzweig in `repairLocalIteration` bekommt `(null, null, false, false, false)`.
-   - In `src/test` per grep prüfen, dass niemand den Record selbst konstruiert (erwartet: nur Accessor-Aufrufe).
+   - In `../../../../src/test` per grep prüfen, dass niemand den Record selbst konstruiert (erwartet: nur Accessor-Aufrufe).
 2. **Fast Path** in `repairLocalIterationWithParentAndCurrentMonitors`:
    ```java
    boolean unchanged = computedCurrentHeight == current.height;
@@ -240,8 +240,8 @@ Falls später `mvn test` (volle Suite) laufen soll: `AvlTreeConcurrencyInsertWit
 ## 8. Initialer Prompt für die neue Sitzung
 
 ```text
-Arbeite im Repo d:\github\com-conetex-datastructures auf Branch 010b-tryout-optimize (Agent-Modus).
-Lies zuerst nur doc\branches\010b-tryout-optimize\HANDOFF.md – das ist die verbindliche Arbeitsanweisung.
+Arbeite im Repo d:\github\com-conetex-datastructures auf Branch 011-optimize (Agent-Modus).
+Lies zuerst nur doc\branches\011-optimize\HANDOFF.md – das ist die verbindliche Arbeitsanweisung.
 Große Dateien (AvlTree2mfr2.java, AvlTreeConcurrentInsertRotationInterleavingTest.java) nur gezielt mit grep/view_range lesen.
 Führe den nächsten offenen Schritt aus Abschnitt 4 aus (Phase 4 / O3) und halte dich an die Arbeitsregeln aus Abschnitt 1.
 Bei offenen Designfragen oder unerwarteten Testbrüchen: nicht improvisieren, sondern anhalten, berichten und fragen.

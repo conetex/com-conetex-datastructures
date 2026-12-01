@@ -1,6 +1,6 @@
 # Optimierungsplan: Insert-Retries vermeiden, Repair-Pfad verkürzen
 
-> Ist-Analyse und Begründungen: [`optimize-docu.md`](optimize-docu.md). Zeilenangaben beziehen sich auf `AvlTree2mfr2.java` @ `86032bb` (Branch `010b-tryout-optimize`).
+> Ist-Analyse und Begründungen: [`optimize-docu.md`](optimize-docu.md). Zeilenangaben beziehen sich auf `AvlTree2mfr2.java` @ `86032bb` (Branch `011-optimize`).
 
 ## 0. Zusammenfassung
 
@@ -194,7 +194,7 @@ Die Struktur entspricht der versionsbasierten optimistischen Validierung aus der
 
 - das Override `TestNode.repairLocalIteration` sieht Fast- **und** markierte Iterationen;
 - dazu der Rotation-Hook;
-- Vorlage: `doc/branches/planned/001-test-only-classification-of-repair-iterations/FOLLOWUP.md`.
+- Vorlage: `../../planned/001-test-only-classification-of-repair-iterations/FOLLOWUP.md`.
 
 **O1 Lecks schließen – korrektheitsneutral, solange der Aufstieg bedingungslos bleibt.**
 
@@ -214,7 +214,7 @@ Die Struktur entspricht der versionsbasierten optimistischen Validierung aus der
 
 **O3 Early Exit.** Der Fast Path endet, wenn `current` konsistent und unverändert ist **und** der Lauf schon etwas geändert hat (`changed`), in diesen Knoten aufgestiegen ist (`ascended`) und keine Pflicht zurückgestellt hat (`!deferred`).
 
-- Begründung jeder Bedingung, zusätzliche Lecks (L4, L5) und Code-Gerüst: [`HANDOFF.md`](HANDOFF.md), Abschnitt 4.
+- Begründung jeder Bedingung, zusätzliche Lecks (L4, L5) und Code-Gerüst: [`session_handoff.md`](session_handoff.md), Abschnitt 4.
 
 **O4 Nach einer Rotation nur P prüfen (unter Lock).** Die ungesperrten Prüfungen von C und L sind Hilfe für fremde Pflichten; sie entfallen oder werden optional.
 
@@ -294,7 +294,7 @@ Die Struktur entspricht der versionsbasierten optimistischen Validierung aus der
 
 ### Benchmark je Phase
 
-- `benchmark-commits/run.ps1` mit benachbarten, vollständigen Commit-Hashes; doppelte Einträge als Plausibilitätskontrolle.
+- `../../../../benchmark-commits/run.ps1` mit benachbarten, vollständigen Commit-Hashes; doppelte Einträge als Plausibilitätskontrolle.
 - Szenarien: `single-create`, `parallel-create`, `parallel-replace`, `parallel-atomic-update`.
 - `parallel-create` zeigt Regime-Wechsel (KI004) und taugt nur für große Effekte; für kleine Repair-Änderungen ist `single-create` aussagekräftiger.
 

@@ -4,7 +4,9 @@ This directory contains architecture decisions for the project. Each architectur
 
 ## Records
 
-- [Centralize AVL validation without coupling it to the test-node hierarchy](ADR-test-validation-and-node-hierarchy.md)
+- [Centralize AVL validation without coupling it to the test-node hierarchy](ADR001-test-validation-and-node-hierarchy.md)
+- [Terminate insert repair at the first unchanged ancestor](ADR003-early-repair-termination.md)
+- [Mark structure versions only while child pointers are written](ADR002-structural-marking-only-for-pointer-writes.md)
 
 ## Adding a record
 

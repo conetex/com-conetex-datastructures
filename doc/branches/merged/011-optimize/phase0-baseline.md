@@ -77,4 +77,4 @@ Die Entscheidungsregel aus Phase 0 greift: Iterationen pro Publikation ≈ 6 ≫
 
 ## Benchmark
 
-Auf `010b-tryout-optimize` wurde in Phase 0 nur Dokumentation committet; der Produktionscode ist unverändert. Ein Benchmark-Vergleich ist daher erst ab der ersten Code-Phase sinnvoll. Der instrumentierte Analyse-Branch ist kein Kandidat; ein Benchmark würde dort nur den Zähler-Overhead messen.
+Auf `011-optimize` wurde in Phase 0 nur Dokumentation committet; der Produktionscode ist unverändert. Ein Benchmark-Vergleich ist daher erst ab der ersten Code-Phase sinnvoll. Der instrumentierte Analyse-Branch ist kein Kandidat; ein Benchmark würde dort nur den Zähler-Overhead messen.

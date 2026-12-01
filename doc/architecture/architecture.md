@@ -5,14 +5,22 @@ This is the entry point for `AvlTree2mfr2`. It states the global model and deleg
 ### Three phases
 
 - **Optimistic descent:** insert reads volatile topology without structure ownership.
-- **Publication commit:** at an empty edge, insert briefly owns and marks the parent, revalidates, and publishes one fresh leaf.
-- **Repair convergence:** the operation leaves the insert phase and discharges or transfers repair responsibility.
+- **Publication commit:** at an empty edge, insert acquires stable, version-silent ownership of the target and revalidates. It creates the value exactly once, marks the target only while writing the child pointer, and publishes one fresh leaf.
+- **Repair convergence:** if the target's height changed, the operation leaves the insert phase. It repairs from the target upward and discharges or transfers repair responsibility.
 
 Active repair generally has priority over optimistic insert: invalidated traversal retries or recovers. Publication is the narrow exception because it creates the fresh node and therefore the repair obligation.
 
 ### Shared repair convergence
 
-Repair is not the private upward unwind of one insertion. Concurrent publications and rotations may expose temporarily invalid nodes. A repair iteration must complete, ascend, retry, or transfer responsibility downward. See [repair-convergence.md](repair-convergence.md) for the full continuation and termination model.
+Repair is not the private upward unwind of one insertion. Concurrent publications and rotations may expose temporarily invalid nodes. A repair iteration must complete, ascend, retry, or transfer responsibility downward.
+
+A run stops at the first consistent, unchanged ancestor, provided that:
+
+- it has already changed something;
+- it ascended to that node;
+- it deferred no obligation.
+
+A deferred obligation (descent to an invalid rotation input, or a retry after a rotation) makes the run continue to the root. See [repair-convergence.md](repair-convergence.md) for the full continuation and termination model.
 
 ### Invariants
 
@@ -20,6 +28,8 @@ Repair is not the private upward unwind of one insertion. Concurrent publication
 
 - ownership is released by its owner;
 - completed mutation windows leave `structureVersion` even;
+- **I2:** `structureVersion` is odd exactly while the node's child pointers are written or its `downRotationGeneration` is raised;
+- **I4:** whoever writes a node's height or child pointers checks that node's parent under lock or continues there;
 - every repair obligation is completed or explicitly transferred.
 
 **Temporarily allowed during convergence**
@@ -38,9 +48,9 @@ Repair is not the private upward unwind of one insertion. Concurrent publication
 
 ### Mechanism boundaries
 
-- `structureVersion` validates topology snapshots; it does not prove balance or repair completion.
-- `downRotationGeneration` invalidates optimistic recovery anchors moved downward; it is not repair state.
-- intrinsic node monitors control repair admission and ownership-state transitions.
+- `structureVersion` validates topology snapshots; it does not prove balance or repair completion. Stable ownership never changes it (I2).
+- `downRotationGeneration` invalidates optimistic recovery anchors whose key range shrank in a rotation; it is not repair state.
+- intrinsic node monitors make ownership transitions atomic and host the waiters; the outer `synchronized` blocks in repair are a measured performance workaround.
 - `writeOwnerThread` is explicit non-reentrant structure ownership.
 - `nodeValueLock` serializes atomic value updates.
 
@@ -53,4 +63,5 @@ Repair is not the private upward unwind of one insertion. Concurrent publication
 - [locking-at-insert-path.md](locking-at-insert-path.md): locks along the insert lifecycle.
 - [locking-protocol.md](locking-protocol.md): ownership states, marking, waiting, and release.
 - [locking-interleavings.puml](locking-interleavings.puml): selected synchronization interleavings.
-- [KIs/known-issues.md](KIs/known-issues.md): central Known Issues index.
+- [../KIs/known-issues.md](../KIs/known-issues.md): central Known Issues index.
+- [../ADRs/architecture-decision-records.md](../ADRs/architecture-decision-records.md): architecture decisions.

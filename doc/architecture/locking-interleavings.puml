@@ -6,40 +6,58 @@ state "Unowned\nversion even" as U
 state "Stable exclusive\nexplicit owner\nversion even" as S
 state "Structural mutation\nexplicit owner\nversion odd" as M
 U --> S : lockStructureStable()
-U --> M : lockStructureWrite() / version++
+U --> M : lockStructureWrite() / version++ (test support only)
 S --> M : lockedMarkStructureOn() / version++
 M --> S : lockedMarkStructureOff() / version++
 S --> U : unlockStructure() / clear owner, notifyAll
 M --> U : unlockStructure() / version++, clear owner, notifyAll
 S --> S : nested acquire / exception
 M --> M : nested acquire / exception
+note bottom of M
+Invariant I2: odd only while child pointers are written
+(publication, rotation) or downRotationGeneration is raised.
+end note
 @enduml
 
 @startuml repair_layers
 !theme plain
-title Repair uses admission and explicit ownership
+title Repair uses monitors and explicit ownership
 actor Repair
 actor ExplicitWriter
 participant Parent
 participant Current
+participant Descendants
 
-Repair -> Parent : synchronized(parent) admission
+Repair -> Parent : synchronized(parent) (performance workaround)
 Repair -> Parent : lockStructureStable()
 alt explicit owner already active
   Repair -> Parent : wait() until writeOwnerThread clears
   ExplicitWriter -> Parent : unlockStructure() / notifyAll()
 end
-Repair -> Current : synchronized(current) admission
+Repair -> Current : synchronized(current)
 Repair -> Current : lockStructureStable()
 Repair -> Parent : validate relation
-alt topology mutation required
-  Repair -> Parent : lockedMarkStructureOn()
-  Repair -> Current : lockedMarkStructureOn()
-  Repair -> Repair : lock dynamic descendants and rotate
-  Repair -> Current : lockedMarkStructureOff()
-  Repair -> Parent : lockedMarkStructureOff()
+alt fast path
+  Repair -> Current : correct height (no marking)
+else rebalance needed
+  Repair -> Descendants : synchronized + lockStructureStable()
+  Repair -> Repair : validate rotation inputs
+  alt input invalid
+    Repair -> Repair : descend (no marking, obligation deferred)
+  else rotation
+    Repair -> Parent : lockedMarkStructureOn()
+    Repair -> Current : lockedMarkStructureOn()
+    Repair -> Descendants : lockedMarkStructureOn() heavy child (+pivot)
+    Repair -> Repair : rotate
+    Repair -> Descendants : lockedMarkStructureOff()
+    Repair -> Current : lockedMarkStructureOff()
+    Repair -> Parent : lockedMarkStructureOff()
+  else height only
+    Repair -> Current : correct height (no marking)
+  end
+  Repair -> Descendants : unlockStructure()
 end
-Repair -> Repair : continuation analysis under stable ownership
+Repair -> Repair : continuation analysis (early stop) under stable ownership
 Repair -> Current : unlockStructure(), exit monitor
 Repair -> Parent : unlockStructure(), exit monitor
 @enduml
@@ -70,9 +88,10 @@ actor Writer
 participant Node
 Updater -> Node : synchronized(nodeValueLock)
 Updater -> Node : valueUpdate(existingValue)
-Writer -> Node : lockStructureWrite()
-Writer -> Node : publish/rotate links and metadata
-Writer -> Node : unlockStructure()
+Writer -> Node : lockStructureStable()
+Writer -> Node : lockedMarkStructureOn()
+Writer -> Node : publish/rotate links
+Writer -> Node : lockedMarkStructureOff(), unlockStructure()
 Updater -> Node : volatile value assignment
 Updater -> Node : exit nodeValueLock
 @enduml
@@ -85,14 +104,21 @@ participant Parent
 participant Current
 Inserter -> Parent : sample even version and relation
 Inserter -> Current : sample even version and empty edge
-Inserter -> Current : lockStructureWrite() / version odd
-Inserter -> Current : validate observedVersion + 1
+Inserter -> Current : lockStructureStable() / version stays even
+Inserter -> Current : validate observedVersion (unchanged)
 Inserter -> Parent : validate parent version/relation
 alt invalid
-  Inserter -> Current : unlockStructure()
+  Inserter -> Current : unlockStructure() / version unchanged
   Inserter -> Inserter : recover or restart
 else valid
+  Inserter -> Inserter : ValueFactory.create() (exactly once)
+  Inserter -> Current : lockedMarkStructureOn() / version odd
   Inserter -> Current : publish child
-  Inserter -> Current : unlockStructure() / version even
+  Inserter -> Current : lockedMarkStructureOff() / version even
+  alt target height changed
+    Inserter -> Current : unlockStructure(), repair from Current
+  else unchanged
+    Inserter -> Current : unlockStructure()
+  end
 end
 @enduml
