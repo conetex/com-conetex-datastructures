@@ -259,7 +259,7 @@ public final class AvlTree2mfr2 {
         public void unlockStructure() {
             synchronized (this) {
                 if (this.writeOwnerThread != Thread.currentThread()) {
-                    throw new IllegalMonitorStateException("current thread does not hold the write lock");
+                    throw new IllegalMonitorStateException("current thread does not own the structure lock");
                 }
                 if ((this.structureVersion & 1L) != 0L) {
                     this.structureVersion++;
