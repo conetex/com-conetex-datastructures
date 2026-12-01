@@ -525,11 +525,7 @@ public final class AvlTree2mfr2 {
                         }
                         return new LocalRepairResult<>(parent, parent, false, unchanged, false);
                     }
-                    parent.lockedMarkStructureOn();
-                    current.lockedMarkStructureOn();
                     Node<A, B> invalidRotationInput = lockChildrenAndRebalance(parent, current);
-                    current.lockedMarkStructureOff();
-                    parent.lockedMarkStructureOff();
                     Node<A, B> nextRepairTarget;
                     if (invalidRotationInput != null) {
                         // Invalid rotation input: transfer responsibility downward and repair it first.
@@ -797,9 +793,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 }
             }
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
             left.lockedMarkStructureOn();
             current.rotateRightLocked(parent, current, left);
             left.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
             return null;
         }
 
@@ -816,11 +816,15 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return leftRight;
             }
 
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
             left.lockedMarkStructureOn();
             leftRight.lockedMarkStructureOn();
             current.rotateLeftRightLocked(parent, current, left, leftRight);
             leftRight.lockedMarkStructureOff();
             left.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
             return null;
         }
 
@@ -924,9 +928,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 }
             }
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
             right.lockedMarkStructureOn();
             current.rotateLeftLocked(parent, current, right);
             right.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
             return null;
         }
 
@@ -943,11 +951,15 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return rightLeft;
             }
 
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
             right.lockedMarkStructureOn();
             rightLeft.lockedMarkStructureOn();
             current.rotateRightLeftLocked(parent, current, right, rightLeft);
             rightLeft.lockedMarkStructureOff();
             right.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
             return null;
         }
 
