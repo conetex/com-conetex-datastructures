@@ -204,18 +204,17 @@ Die Struktur entspricht der versionsbasierten optimistischen Validierung aus der
   - Beim Abstieg bleibt die Höhe von C veraltet. Der spätere Besuch von C nimmt dann den markierten Pfad und prüft P.
 - **L3:** siehe O2 (P als offene Pflicht, wenn nach einer Rotation C wiederholt wird).
 
-**O2 Explizite Pflichten.**
+**O2 Pflichten ohne zusätzliche Datenstruktur (Variante A).** Ersetzt den zunächst geplanten Pflichten-Stack.
 
-- Ein kleiner, lazily allokierter Stack in `rebalanceRepairWithWriteLocksImpl`.
-- Ein Abstieg legt `current` ab; „Retry C nach Rotation“ legt P ab.
-- Der Einstieg aus der Publikation beginnt direkt mit der Iteration (Ziel, Parent); die Seed-Iteration entfällt.
-  - Erhalten bleiben müssen dabei der `skipRepair`-Override (`TestNode`/`TestRootRoot`) und die Semantik von `repairNodeForTest`.
+- Alle offenen Pflichten eines Laufs liegen auf dem Vorfahrenpfad des Cursors; die `parent`-Referenzen bilden diesen Pfad bereits.
+- Drei lokale Flags in `rebalanceRepairWithWriteLocksImpl` genügen: `changed`, `ascended`, `deferred`.
+- `deferred` (nach Abstieg oder Rotation + Retry von C) schaltet für den Rest des Laufs auf das heutige Verhalten: kein früher Abbruch, Stopps werden zu Aufstiegen. Laut Phase 0 ist das selten (Abstiege 3–7 pro 4 M Inserts, Rotation + Retry 0).
+- Rekursion wäre nur ein versteckter Stack und bringt keinen Korrektheitsgewinn.
+- **O2b (optional):** Seed-Iteration sparen; nur im Publikationspfad am Ziel statt am Blatt starten. `repairNodeForTest` muss weiter am übergebenen Knoten starten.
 
-**O3 Early Exit.**
+**O3 Early Exit.** Der Fast Path endet, wenn `current` konsistent und unverändert ist **und** der Lauf schon etwas geändert hat (`changed`), in diesen Knoten aufgestiegen ist (`ascended`) und keine Pflicht zurückgestellt hat (`!deferred`).
 
-- Der Fast Path endet, wenn `current` konsistent ist, in dieser Iteration nicht verändert wurde und der Stack leer ist.
-- Ist der Stack nicht leer, wird er abgearbeitet.
-- Wurde `current` verändert, folgt der Aufstieg wie heute.
+- Begründung jeder Bedingung, zusätzliche Lecks (L4, L5) und Code-Gerüst: [`HANDOFF.md`](HANDOFF.md), Abschnitt 4.
 
 **O4 Nach einer Rotation nur P prüfen (unter Lock).** Die ungesperrten Prüfungen von C und L sind Hilfe für fremde Pflichten; sie entfallen oder werden optional.
 

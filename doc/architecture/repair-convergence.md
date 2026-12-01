@@ -19,7 +19,9 @@ Starting at the leaf gives repair one uniform loop entry and one responsibility-
 
 Adding the first child changes the publication parent's actual height from `1` to `2` and may affect every ancestor. Full repair therefore starts.
 
-Adding a second leaf to a parent that already has one leaf normally leaves the parent's height at `2`. That case updates local height without starting full convergence. This is a safe early-start optimization because it is decided at the validated publication edge, not inferred later from a locally stable repair snapshot.
+Adding a second leaf to a parent that already has one leaf normally leaves the parent's height at `2`. That case starts no repair. This is a safe early-start optimization because it is decided at the validated publication edge, not inferred later from a locally stable repair snapshot.
+
+The decision compares the target's computed and stored height after publication. If an in-flight repair has already raised the other child's stored height, the second leaf changes the target's height as well, and full repair starts. Updating the height locally without repair would drop the obligation towards the target's parent.
 
 ### Responsibility transitions
 
