@@ -1554,13 +1554,15 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
                 if (state.current == null) {
                     synchronized (this.rootroot){
-                    this.rootroot.lockStructureWrite();
+                    ((Node<K, V>) this.rootroot).lockStructureStable();
                     try {
-                        if (structureVersionOf(this.rootroot) != rootVersion + 1L || this.rootroot.right != null) {
+                        if (structureVersionOf(this.rootroot) != rootVersion || this.rootroot.right != null) {
                             retryAfterPublicationValidation(++insertRetryCount);
                             continue;
                         }
-                        this.rootroot.right = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        Node<K, V> first = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        ((Node<K, V>) this.rootroot).lockedMarkStructureOn();
+                        this.rootroot.right = first;
                         this.rootroot.recalculateHeightLocked();
                         return;
                     } finally {
@@ -1677,10 +1679,10 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     Node<K, V> recoveredTraversalTarget = null;
                     //try {
                         //synchronized (state.current) {
-                        state.current.lockStructureWrite();
+                        state.current.lockStructureStable();
                         recoveredTraversalTarget = state.current;
                         try {
-                            if (state.current.structureVersion != currentVersion + 1L) {
+                            if (state.current.structureVersion != currentVersion) {
                                 retryAfterPublicationValidation(++insertRetryCount);
                                 if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
                                     continue;
@@ -1722,11 +1724,13 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                             }
 
                             Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
+                            state.current.lockedMarkStructureOn();
                             if (cmp < 0) {
                                 state.current.publishChildLocked(inserted, true);
                             } else {
                                 state.current.publishChildLocked(inserted, false);
                             }
+                            state.current.lockedMarkStructureOff();
 
                             // Phase boundary: the fresh node is now reachable and the insert phase
                             // becomes repair. No other insert could have reached this node before publication.
