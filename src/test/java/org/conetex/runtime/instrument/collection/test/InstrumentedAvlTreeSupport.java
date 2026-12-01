@@ -141,6 +141,11 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         public void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
             if (skipRepair) {
+                // Keeps the former skip-repair semantics: a second-child publication still
+                // updates the publication target's own height without propagating it.
+                if (this.left != null && this.right != null) {
+                    this.recalculateHeightLocked();
+                }
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
                 return;
             }

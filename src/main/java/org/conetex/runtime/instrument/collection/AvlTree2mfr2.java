@@ -581,7 +581,6 @@ public final class AvlTree2mfr2 {
                 Node<K, V> left, Node<K, V> right) {
             int leftHeight = heightOf(left);
             int rightHeight = heightOf(right);
-            current.height = Math.max(leftHeight, rightHeight) + 1;
             int balance = leftHeight - rightHeight;
 
             if (balance > 1) {
@@ -635,6 +634,10 @@ public final class AvlTree2mfr2 {
                 }
                 return null;
             }
+            // Only the no-rotation outcome writes the height here. Rotations recalculate the nodes
+            // they move. A descent must leave this height stale: writing it would make current look
+            // consistent on its revisit, and the change would never be propagated to its parent.
+            current.height = Math.max(leftHeight, rightHeight) + 1;
             return null;
         }
 
@@ -1677,7 +1680,6 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                                 continue;
                             }
 
-                            boolean insertedAsOnlyChild = cmp < 0 ? state.current.right == null : state.current.left == null;
                             Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
                             if (cmp < 0) {
                                 state.current.publishChildLocked(inserted, true);
@@ -1687,10 +1689,15 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
                             // Phase boundary: the fresh node is now reachable and the insert phase
                             // becomes repair. No other insert could have reached this node before publication.
-                            if (insertedAsOnlyChild) {
+                            // Repair starts whenever the target's height changes: always for a first child,
+                            // and for a second child when an in-flight repair already raised the other
+                            // child's stored height. Updating the height here without repair would drop
+                            // the obligation towards the target's parent.
+                            boolean targetHeightChanges =
+                                    Math.max(Node.heightOf(state.current.left), Node.heightOf(state.current.right)) + 1
+                                            != state.current.height;
+                            if (targetHeightChanges) {
                                 state.current.rebalanceRepairWithWriteLocks(inserted);
-                            } else {
-                                state.current.recalculateHeightLocked();
                             }
                             return;
                             // Ownership contract: unlock the originally locked state.current, then hand traversal
