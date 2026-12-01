@@ -577,7 +577,7 @@ public final class AvlTree2mfr2 {
                     return null;
                 } else {
                     synchronized (right) {
-                        right.lockStructureWrite();
+                        right.lockStructureStable();
                         try {
                             return rebalanceWithLockedChildren(parent, current, left, right);
                         } finally {
@@ -587,7 +587,7 @@ public final class AvlTree2mfr2 {
                 }
             } else {
                 synchronized (left) {
-                    left.lockStructureWrite();
+                    left.lockStructureStable();
                     if (right == null) {
                         try {
                             return rebalanceWithLockedChildren(parent, current, left, right);
@@ -596,7 +596,7 @@ public final class AvlTree2mfr2 {
                         }
                     } else {
                         synchronized (right) {
-                            right.lockStructureWrite();
+                            right.lockStructureStable();
                             try {
                                 return rebalanceWithLockedChildren(parent, current, left, right);
                             } finally {
@@ -708,7 +708,7 @@ public final class AvlTree2mfr2 {
                     return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
                 } else {
                     synchronized (leftRight) {
-                        leftRight.lockStructureWrite();
+                        leftRight.lockStructureStable();
                         try {
                             return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
                         } finally {
@@ -718,7 +718,7 @@ public final class AvlTree2mfr2 {
                 }
             } else {
                 synchronized (leftLeft) {
-                    leftLeft.lockStructureWrite();
+                    leftLeft.lockStructureStable();
                     if (leftRight == null) {
                         try {
                             return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
@@ -727,7 +727,7 @@ public final class AvlTree2mfr2 {
                         }
                     } else {
                         synchronized (leftRight) {
-                            leftRight.lockStructureWrite();
+                            leftRight.lockStructureStable();
                             try {
                                 return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
                             } finally {
@@ -766,7 +766,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
                     } else {
                         synchronized (innerRight) {
-                            innerRight.lockStructureWrite();
+                            innerRight.lockStructureStable();
                             try {
                                 return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
                             } finally {
@@ -776,7 +776,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 } else {
                     synchronized (innerLeft) {
-                        innerLeft.lockStructureWrite();
+                        innerLeft.lockStructureStable();
                         if (innerRight == null) {
                             try {
                                 return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
@@ -785,7 +785,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                             }
                         } else {
                             synchronized (innerRight) {
-                                innerRight.lockStructureWrite();
+                                innerRight.lockStructureStable();
                                 try {
                                     return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
                                 } finally {
@@ -797,7 +797,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 }
             }
+            left.lockedMarkStructureOn();
             current.rotateRightLocked(parent, current, left);
+            left.lockedMarkStructureOff();
             return null;
         }
 
@@ -814,7 +816,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return leftRight;
             }
 
+            left.lockedMarkStructureOn();
+            leftRight.lockedMarkStructureOn();
             current.rotateLeftRightLocked(parent, current, left, leftRight);
+            leftRight.lockedMarkStructureOff();
+            left.lockedMarkStructureOff();
             return null;
         }
 
@@ -834,7 +840,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
                 } else {
                     synchronized (rightRight){
-                    rightRight.lockStructureWrite();
+                    rightRight.lockStructureStable();
                     try {
                         return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
                     } finally {
@@ -843,7 +849,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 }
             } else {
                 synchronized (rightLeft){
-                rightLeft.lockStructureWrite();
+                rightLeft.lockStructureStable();
                 if (rightRight == null) {
                     try {
                         return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
@@ -851,7 +857,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         rightLeft.unlockStructure();
                     }
                 } else {synchronized (rightRight){
-                    rightRight.lockStructureWrite();
+                    rightRight.lockStructureStable();
                     try {
                         return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
                     } finally {
@@ -887,7 +893,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
                     } else {
                         synchronized (innerRight) {
-                            innerRight.lockStructureWrite();
+                            innerRight.lockStructureStable();
                             try {
                                 return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
                             } finally {
@@ -897,7 +903,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 } else {
                     synchronized (innerLeft) {
-                        innerLeft.lockStructureWrite();
+                        innerLeft.lockStructureStable();
                         if (innerRight == null) {
                             try {
                                 return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
@@ -906,7 +912,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                             }
                         } else {
                             synchronized (innerRight) {
-                                innerRight.lockStructureWrite();
+                                innerRight.lockStructureStable();
                                 try {
                                     return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
                                 } finally {
@@ -918,7 +924,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
                 }
             }
+            right.lockedMarkStructureOn();
             current.rotateLeftLocked(parent, current, right);
+            right.lockedMarkStructureOff();
             return null;
         }
 
@@ -935,7 +943,11 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 return rightLeft;
             }
 
+            right.lockedMarkStructureOn();
+            rightLeft.lockedMarkStructureOn();
             current.rotateRightLeftLocked(parent, current, right, rightLeft);
+            rightLeft.lockedMarkStructureOff();
+            right.lockedMarkStructureOff();
             return null;
         }
 

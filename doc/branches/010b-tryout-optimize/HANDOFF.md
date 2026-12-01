@@ -33,6 +33,7 @@
 | `b423e79` | Doku: dieses HANDOFF, O2/O3 in `optimize.md`, `repair-convergence.md` |
 | `c4e88bb` | **O3:** früher Repair-Abbruch (Variante A); 51/51 Tests grün (4 neue), `AvlTreeConcurrencyInsertTest` 2× grün. Benchmark gegen `4782200`: `single-create` +22,8 % (CI 21,9–23,8 %), `parallel-create` +28,2 % (CI 25,7–30,6 %), `parallel-atomic-update` +3,9 % und `parallel-replace` +3,7 % (inkonklusiv/verrauscht) |
 | `cbd5462` | Doku: O3-Benchmark nachgetragen |
+| `ba6896d` | **V1:** Publikation unter versionsstiller Ownership, Markierung nur um das Zeigerschreiben; 51/51 Tests grün, Multi3 100× grün. Benchmark (Lauf `20261201-144527`, Baseline `0479b74`, Duplikate): `single-create` +0,1 % / −2,1 %, `parallel-create` −1,1 % / −0,3 %, alle „equivalent“ (erwartet: kein Durchsatzeffekt, Nutzen liegt bei Wartezeit und Benutzercode außerhalb des Schreibfensters). V1-Tests aus `optimize.md` Abschnitt 5 noch offen |
 | `0479b74` | **O2b:** Publikations-Repair startet am gesperrten Parent statt am Blatt; 51/51 Tests grün ohne Testanpassung. Benchmark (Lauf `20261201-131824`, Baseline `4782200`, nicht `c4e88bb`): `single-create` +32,8 % (noisy, CV 5,8 %; O3 allein: +22,8 %, anderer Lauf), `parallel-create` +29,3 % (noisy), `parallel-atomic-update` −1,9 % und `parallel-replace` +0,2 % (inkonklusiv). Kein belegter Zusatznutzen gegenüber O3 (Läufe nicht direkt vergleichbar) |
 
 - **Analyse-Branch** `analysis/010b-phase0-metrics` (`496e80d`): Zähler-Instrumentierung und `AvlTreePhase0MetricsAnalyse`. **Nicht mergen.**
