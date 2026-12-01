@@ -88,10 +88,13 @@ class AvlTreeConcurrencyInsertWithRotationStressTest {
     void runStressTest(int insertThreads, int unbalanceThreads, int rebalanceThreads,
                        int operationsInsertPerThread, int prefillKeyCount, long timeoutSeconds) throws InterruptedException {
         InstrumentedAvlTreeSupport.setSkipRepair(true);
+        // deliberately unbalanced trees, relies on heal-on-pass
+        InstrumentedAvlTreeSupport.setConservativeRepair(true);
         try {
             runStressTestImpl(insertThreads, unbalanceThreads, rebalanceThreads, operationsInsertPerThread, prefillKeyCount, timeoutSeconds);
         } finally {
             InstrumentedAvlTreeSupport.setSkipRepair(false);
+            InstrumentedAvlTreeSupport.setConservativeRepair(false);
         }
     }
 
