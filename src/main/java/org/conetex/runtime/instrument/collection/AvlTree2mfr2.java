@@ -353,8 +353,15 @@ public final class AvlTree2mfr2 {
             // TODO visibility cleanup:
             // public only for cross-module test instrumentation;
             // replace with a narrower supported access design.
+            // Publication path: the fresh leaf is trivially consistent, so repair starts at the
+            // parent whose structure lock this thread still holds. Otherwise start at the given node.
+            Node<K, V> start = current;
+            if (current.parent instanceof Node<K, V> parentNode
+                    && parentNode.isStructureLockedByCurrentThread()) {
+                start = parentNode;
+            }
             rebalanceRepairWithWriteLocksParentUnlock(current);
-            rebalanceRepairWithWriteLocksImpl(current);
+            rebalanceRepairWithWriteLocksImpl(start);
         }
 
         protected void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
