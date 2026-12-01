@@ -177,6 +177,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
+            assertStructureMarkedI2(this);
             super.publishChildLocked(inserted, leftSide);
             ChildPublishedTestHook hook = childPublishedTestHook;
             if (hook != null) hook.afterChildPublished(inserted);
@@ -315,6 +316,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
+            assertStructureMarkedI2(this);
             super.publishChildLocked(inserted, leftSide);
             ChildPublishedTestHook hook = childPublishedTestHook;
             if (hook != null) hook.afterChildPublished(inserted);
