@@ -79,6 +79,10 @@ public final class AvlTree2mfr2 {
          * represented by odd values. Value updates use {@link #nodeValueLock} independently and
          * never change this version. An even value validates topology stability only; it does not
          * prove AVL balance, height consistency, or completion of repair responsibility.
+         *
+         * <p>Invariant I2: the version is odd exactly while child pointers of this node are
+         * written (publication, rotation) or its {@link #downRotationGeneration} is raised.
+         * Height and parent writes need no marking. Plain stable ownership never changes it.</p>
          */
         private volatile long structureVersion;
 
@@ -172,6 +176,15 @@ public final class AvlTree2mfr2 {
          */
         public boolean isStructureLockedByCurrentThread() {
             return this.writeOwnerThread == Thread.currentThread();
+        }
+
+        /**
+         * Tests whether the current thread owns this node's structure lock and has an active
+         * structural mutation mark (odd {@link #structureVersion}). Used to verify invariant I2.
+         */
+        public boolean isStructureMarkedByCurrentThread() {
+            return this.writeOwnerThread == Thread.currentThread()
+                    && (this.structureVersion & 1L) != 0L;
         }
 
         /**
@@ -1055,6 +1068,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * <p>
          * Lock contract: {@code parent}, {@code current}, and {@code right} must be structure-locked.
          * Optional transfer subtree {@code right.left} must be structure-locked when non-null.
+         * Invariant I2: {@code parent}, {@code current}, and {@code right} must be structurally
+         * marked, because their child pointers change.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
@@ -1099,6 +1114,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * <p>
          * Lock contract: {@code parent}, {@code current}, and {@code left} must be structure-locked.
          * Optional transfer subtree {@code left.right} must be structure-locked when non-null.
+         * Invariant I2: {@code parent}, {@code current}, and {@code left} must be structurally
+         * marked, because their child pointers change.
          * Rewires parent/child pointers and recalculates affected heights.
          * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
@@ -1132,6 +1149,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         /**
          * Lock contract: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
          * must be structure-locked.
+         * Invariant I2: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
+         * must be structurally marked.
          * Optional middle transfer subtrees {@code leftRight.left} and {@code leftRight.right}
          * must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.
@@ -1187,6 +1206,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         /**
          * Lock contract: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
          * must be structure-locked.
+         * Invariant I2: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
+         * must be structurally marked.
          * Optional middle transfer subtrees {@code rightLeft.left} and {@code rightLeft.right}
          * must be structure-locked when non-null.
          * Rewires parent/child pointers and recalculates affected heights.

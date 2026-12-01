@@ -162,6 +162,15 @@ public final class InstrumentedAvlTreeSupport {
             super.rebalanceRepairWithWriteLocks(current);
         }
 
+        private static void assertStructureMarkedI2(AvlTree2mfr2.Node<?, ?>... nodes) {
+            for (AvlTree2mfr2.Node<?, ?> node : nodes) {
+                if (!node.isStructureMarkedByCurrentThread()) {
+                    throw new AssertionError("I2 violated: child pointers of node " + node.key
+                            + " rewritten without structural mark");
+                }
+            }
+        }
+
         public void setHeightForTest(int height) {
             this.height = height;
         }
@@ -241,6 +250,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+            assertStructureMarkedI2(parent, current, right);
             AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftLockedCount.incrementAndGet();
@@ -250,6 +260,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+            assertStructureMarkedI2(parent, current, left);
             AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLockedCount.incrementAndGet();
@@ -259,6 +270,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+            assertStructureMarkedI2(parent, current, left, leftRight);
             AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftRightLockedCount.incrementAndGet();
@@ -268,6 +280,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+            assertStructureMarkedI2(parent, current, right, rightLeft);
             AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLeftLockedCount.incrementAndGet();
@@ -285,6 +298,15 @@ public final class InstrumentedAvlTreeSupport {
         @Override
         protected boolean earlyRepairExitAllowed() {
             return !conservativeRepair;
+        }
+
+        private static void assertStructureMarkedI2(AvlTree2mfr2.Node<?, ?>... nodes) {
+            for (AvlTree2mfr2.Node<?, ?> node : nodes) {
+                if (!node.isStructureMarkedByCurrentThread()) {
+                    throw new AssertionError("I2 violated: child pointers of node " + node.key
+                            + " rewritten without structural mark");
+                }
+            }
         }
 
         public void setHeightForTest(int height) {
@@ -362,6 +384,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+            assertStructureMarkedI2(parent, current, right);
             AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
@@ -370,6 +393,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+            assertStructureMarkedI2(parent, current, left);
             AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
@@ -378,6 +402,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+            assertStructureMarkedI2(parent, current, left, leftRight);
             AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
@@ -386,6 +411,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+            assertStructureMarkedI2(parent, current, right, rightLeft);
             AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
