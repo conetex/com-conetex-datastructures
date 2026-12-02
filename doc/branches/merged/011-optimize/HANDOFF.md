@@ -1,112 +1,112 @@
-# Übergabe: Merge `010b-tryout-optimize` → `main` (011-optimize)
+# Handoff: Merge `010b-tryout-optimize` into `main` (011-optimize)
 
-> Arbeitsdokumente dieses Branches: [`optimize.md`](optimize.md) (Plan), [`optimize-docu.md`](optimize-docu.md) (Ist-Analyse), [`phase0-baseline.md`](phase0-baseline.md) (Messung), [`session_handoff.md`](session_handoff.md) (Arbeitsanweisung und Ergebnisprotokoll der Umsetzung). Offene Punkte: [`FOLLOWUP.md`](FOLLOWUP.md).
+> Branch working documents: [`optimize.md`](optimize.md) (plan), [`optimize-docu.md`](optimize-docu.md) (analysis of the existing implementation), [`phase0-baseline.md`](phase0-baseline.md) (measurements), and [`session_handoff.md`](session_handoff.md) (implementation instructions and results). Open items: [`FOLLOWUP.md`](FOLLOWUP.md).
 
 ## 1. Merge
 
-- **Quelle und Ziel:** Quelle ist `010b-tryout-optimize`, Ziel `main`; Merge-Basis ist `1719c77`.
-  - `main` hat sich seitdem nicht bewegt, und der Projektverlauf ist linear.
-  - Deshalb Fast-Forward: `git switch main` und `git merge --ff-only 010b-tryout-optimize`.
-- **Enthält auch `86032bb`** (Branch `010-get-synchronized-again`): 17 `synchronized`-Blöcke um Nachfahren-Locks im Repair-Pfad. Der Benchmark dazu liegt unter [`../010-get-synchronized-again/`](../010-get-synchronized-again/).
-- **Nicht mergen:** `analysis/010b-phase0-metrics` (Zähler-Instrumentierung für Phase 0).
-- **Fremde Index-Einträge:** Im Index liegen Einträge, die nicht committet werden dürfen (`skills/*.zip`, Status `AD`). Sie betreffen den Merge nicht.
+- **Source and target:** The source is `010b-tryout-optimize`, the target is `main`, and the merge base is `1719c77`.
+  - `main` has not moved since then, and the project history is linear.
+  - Use a fast-forward merge: `git switch main` and `git merge --ff-only 010b-tryout-optimize`.
+- **Also includes `86032bb`** (branch `010-get-synchronized-again`): 17 `synchronized` blocks around descendant locks on the repair path. The benchmark is under [`../010-get-synchronized-again/`](../010-get-synchronized-again/).
+- **Do not merge:** `analysis/010b-phase0-metrics` (Phase 0 counter instrumentation).
+- **Unrelated index entries:** The index contains entries that must not be committed (`skills/*.zip`, status `AD`). They do not affect the merge.
 
-## 2. Änderungen durch den Merge
+## 2. Changes included in the merge
 
-### Produktion (`AvlTree2mfr2.java`)
+### Production (`AvlTree2mfr2.java`)
 
-| Commit | Kürzel | Änderung |
+| Commit | ID | Change |
 |---|---|---|
-| `4782200` | O1 | Lecks L1/L2 geschlossen: Repair startet bei jeder Höhenänderung des Publikationsziels, auch beim zweiten Kind. Beim Abstieg bleibt `current.height` absichtlich veraltet. |
-| `c4e88bb` | O3 | Früher Repair-Abbruch am ersten konsistenten, unveränderten Vorfahren, wenn `changed ∧ ascended ∧ ¬deferred`. `LocalRepairResult` erhält `consistentUnchanged` und `obligationDeferred`; neuer Hook `earlyRepairExitAllowed()`. |
-| `0479b74` | O2b | Der Publikations-Repair startet am Publikationsziel statt am neuen Blatt. |
-| `ba6896d` | V1 | Publikation unter versionsstiller Ownership; die ValueFactory läuft außerhalb des ungeraden Fensters; markiert wird nur das Schreiben des Kindzeigers. |
-| `d806fa0` | V2 | Repair-Lock-Set versionsstill (`lockStructureStable`); markiert werden nur die Rotationsknoten, direkt um `rotate*Locked`. |
-| `a13c4ad` | V3 | Parent und Current werden erst in den Rotationszweigen markiert; Höhenkorrektur und Abstieg markieren nicht mehr. |
-| `8c9e255`, `675a9d1` | V5 | Invariante I2 dokumentiert; neue Methode `isStructureMarkedByCurrentThread()`; Testknoten prüfen die Markierungen vor jeder Rotation und Publikation. |
-| `47d6413`, `2eb2d05` | – | Wording: „structure-owned“, Exception-Text |
+| `4782200` | O1 | Closed gaps L1/L2: repair starts whenever the publication target's height changes, including on second-child publication. During descent, `current.height` is intentionally left stale. |
+| `c4e88bb` | O3 | Repair exits early at the first consistent, unchanged ancestor when `changed ∧ ascended ∧ ¬deferred`. `LocalRepairResult` gains `consistentUnchanged` and `obligationDeferred`; adds the `earlyRepairExitAllowed()` hook. |
+| `0479b74` | O2b | Publication repair starts at the publication target instead of the new leaf. |
+| `ba6896d` | V1 | Publication uses ownership that does not change the version. The ValueFactory runs outside the odd-version window; only the child-pointer write is marked. |
+| `d806fa0` | V2 | The repair lock set does not change versions (`lockStructureStable`); only rotation nodes are marked, immediately around `rotate*Locked`. |
+| `a13c4ad` | V3 | Parent and current are marked only in the rotation branches. Height correction and descent no longer mark them. |
+| `8c9e255`, `675a9d1` | – | Documents invariant I2 and adds `isStructureMarkedByCurrentThread()`. Test nodes check marking before every rotation and publication. |
+| `47d6413`, `2eb2d05` | – | Wording: “structure-owned” and exception text. |
 
-API-Änderungen:
+API changes:
 
-- neu `public Node.isStructureMarkedByCurrentThread()`;
-- neu `protected Node.earlyRepairExitAllowed()`;
-- `LocalRepairResult` (protected record) hat zwei zusätzliche Komponenten;
-- `lockStructureWrite()` hat keinen Produktionsaufrufer mehr, nur noch Test-Support.
+- Added `public Node.isStructureMarkedByCurrentThread()`.
+- Added `protected Node.earlyRepairExitAllowed()`.
+- `LocalRepairResult` (a protected record) has two additional components.
+- `lockStructureWrite()` no longer has production callers; only test support uses it.
 
 ### Tests
 
-- **`AvlTreeConcurrentInsertRotationInterleavingTest`**, neue Tests:
+- **`AvlTreeConcurrentInsertRotationInterleavingTest`**, new tests:
   - `secondChildPublicationWithRaisedSiblingHeightStartsRepair`
   - `descentLeavesStaleCurrentHeightForRevisit`
   - `repairStopsAtAbsorbingParentOfTarget`
   - `sequentialInsertsUseAtMostOneRotationPerRepair`
   - `valueFactoryDoesNotBlockTraversalThroughTarget`
 - **`InstrumentedAvlTreeSupport`:**
-  - neuer Schalter `setConservativeRepair(boolean)`;
-  - `TestNode` und `TestRootRoot` überschreiben `earlyRepairExitAllowed()` und prüfen I2;
-  - das Höhenverhalten im `skipRepair`-Modus bleibt erhalten.
-- **Konservativer Modus** ([KI006](../../../KIs/KI006-early-exit-repair-does-not-heal-pre-broken-trees.md)): genutzt von drei Interleaving-Tests mit vorab kaputten Startbäumen und von `AvlTreeConcurrencyInsertWithRotationStressTest`.
+  - Adds the `setConservativeRepair(boolean)` switch.
+  - `TestNode` and `TestRootRoot` override `earlyRepairExitAllowed()` and check I2.
+  - Height behavior in `skipRepair` mode is unchanged.
+- **Conservative mode** ([KI006](../../../KIs/KI006-early-exit-repair-does-not-heal-pre-broken-trees.md)): used by three interleaving tests with deliberately broken starting trees and by `AvlTreeConcurrencyInsertWithRotationStressTest`.
 
-### Dokumentation
+### Documentation
 
-- **`doc/architecture`:** `architecture.md`, `locking-at-insert-path.md`, `locking-protocol.md`, `optimistic-traversal.md`, `repair-convergence.md`, `value-semantics.md` und `locking-interleavings.puml` beschreiben jetzt I2, I4, die Laufbedingungen und den Repair-Start am Ziel. `tree-structure.md` war bereits aktuell.
+- **`doc/architecture`:** `architecture.md`, `locking-at-insert-path.md`, `locking-protocol.md`, `optimistic-traversal.md`, `repair-convergence.md`, `value-semantics.md`, and `locking-interleavings.puml` now describe I2, I4, the conditions tracked during a repair run, and the start at the publication target. `tree-structure.md` was already up to date.
 - **`doc/KIs`:**
-  - [KI003](../../../KIs/solved/KI003-local-stability-is-not-repair-termination-proof.md) gelöst und nach `solved/` verschoben;
-  - neu [KI006](../../../KIs/KI006-early-exit-repair-does-not-heal-pre-broken-trees.md) (kein Heilen vorab kaputter Bäume) und [KI007](../../../KIs/KI007-value-factory-runs-under-structure-ownership.md) (ValueFactory unter Structure-Ownership);
-  - Nachträge in KI001, KI004 und KI005.
-- **`doc/ADRs`:** neu [ADR-early-repair-termination](../../../ADRs/ADR003-early-repair-termination.md) und [ADR-structural-marking-only-for-pointer-writes](../../../ADRs/ADR002-structural-marking-only-for-pointer-writes.md).
-- **Dieser Ordner:** Arbeitsdokumente sowie sechs Benchmark-Läufe (`20261201-*`).
+  - [KI003](../../../KIs/solved/KI003-local-stability-is-not-repair-termination-proof.md) was resolved and moved to `solved/`.
+  - Added [KI006](../../../KIs/KI006-early-exit-repair-does-not-heal-pre-broken-trees.md) (repair does not heal already-broken trees) and [KI007](../../../KIs/KI007-value-factory-runs-under-structure-ownership.md) (ValueFactory runs under structure ownership).
+  - Added notes to KI001, KI004, and KI005.
+- **`doc/ADRs`:** Added [ADR-early-repair-termination](../../../ADRs/ADR003-early-repair-termination.md) and [ADR-structural-marking-only-for-pointer-writes](../../../ADRs/ADR002-structural-marking-only-for-pointer-writes.md).
+- **This folder:** Working documents and six benchmark runs (`20261201-*`).
 
-## 3. Verifikation
+## 3. Verification
 
-- **Merge-Gate auf der Branch-Spitze (2026-12-01):** `AvlTreeConcurrentInsertRotationInterleavingTest` und `AvlTreeConcurrencyInsertTest` grün, 52/52.
-- **Frühere Läufe:** `a1_concurrentMapInsertSharedQueueHighParallelFastMulti3` 100× grün nach V1, V2, V3 und auf `675a9d1`. Die volle Suite `mvn test` lief auf `675a9d1` grün (Nutzer). Danach folgten nur Kommentare, ein Exception-Text und Doku.
+- **Merge gate at the branch tip (2026-12-01):** `AvlTreeConcurrentInsertRotationInterleavingTest` and `AvlTreeConcurrencyInsertTest` passed, 52/52.
+- **Earlier runs:** `a1_concurrentMapInsertSharedQueueHighParallelFastMulti3` passed 100 times after V1, V2, V3, and on `675a9d1`. The user ran the full `mvn test` suite successfully on `675a9d1`. Only comments, exception text, and documentation changed afterward.
 
-**Benchmarks** (paarweise; mindestrelevanter Effekt 5 %):
+**Benchmarks** (paired; minimum relevant effect 5%):
 
-| Lauf | Vergleich | `single-create` | `parallel-create` | Bewertung |
+| Run | Comparison | `single-create` | `parallel-create` | Assessment |
 |---|---|---|---|---|
-| `20261201-213556` | O1 gegen `6d41390` | +0,2 % / +1,7 % | +0,4 % / +2,3 % | neutral |
-| `20261201-121818` | O3 gegen O1 | **+22,8 %** (CI 21,9–23,8) | **+28,2 %** (CI 25,7–30,6) | signifikant |
-| `20261201-131824` | O2b gegen O1 | +32,8 % (noisy) | +29,3 % (noisy) | kein belegter Zusatznutzen gegenüber O3 |
-| `20261201-144527` | V1 gegen O2b | +0,1 % / −2,1 % | −1,1 % / −0,3 % | equivalent |
-| `20261201-171218` | V2 gegen V1 | +0,5 % / +0,9 % | −1,3 % / −2,5 % | equivalent / inkonklusiv |
-| `20261201-201045` | V3 gegen V2 | +5,2 % / +3,4 % | +0,4 % / +0,2 % | inkonklusiv / equivalent |
+| `20261201-213556` | O1 vs. `6d41390` | +0.2% / +1.7% | +0.4% / +2.3% | neutral |
+| `20261201-121818` | O3 vs. O1 | **+22.8%** (CI 21.9–23.8) | **+28.2%** (CI 25.7–30.6) | significant |
+| `20261201-131824` | O2b vs. O1 | +32.8% (noisy) | +29.3% (noisy) | no demonstrated additional benefit over O3 |
+| `20261201-144527` | V1 vs. O2b | +0.1% / −2.1% | −1.1% / −0.3% | equivalent |
+| `20261201-171218` | V2 vs. V1 | +0.5% / +0.9% | −1.3% / −2.5% | equivalent / inconclusive |
+| `20261201-201045` | V3 vs. V2 | +5.2% / +3.4% | +0.4% / +0.2% | inconclusive / equivalent |
 
-- `parallel-replace` und `parallel-atomic-update` blieben im O3-Lauf inkonklusiv (+3,7 % / +3,9 %).
-- Ein direkter End-to-End-Vergleich `86032bb` gegen die Branch-Spitze fehlt noch ([FOLLOWUP](FOLLOWUP.md), Punkt 1.1).
+- `parallel-replace` and `parallel-atomic-update` remained inconclusive in the O3 run (+3.7% / +3.9%).
+- A direct end-to-end comparison of `86032bb` against the branch tip is still missing ([FOLLOWUP](FOLLOWUP.md), item 1.1).
 
-## 4. Wurde ein Stack eingeführt? Nein.
+## 4. Was a stack introduced? No.
 
-- `rebalanceRepairWithWriteLocksImpl` verwaltet die Abbruchbedingung mit vier lokalen `boolean`-Variablen: `earlyExit`, `changed`, `ascended`, `deferred` (`AvlTree2mfr2.java`, ab ca. Zeile 403).
-- Das einzige `stack`-Feld der Klasse gehört zum bereits vorher vorhandenen `ReverseNodeIterator` (`LinkedListEntry`) und hat mit dem Repair nichts zu tun.
-- Offene Pflichten eines Laufs liegen immer auf dem Vorfahrenpfad des Cursors, den die `parent`-Referenzen bereits abbilden. Eine zurückgestellte Pflicht schaltet den Rest des Laufs auf das frühere Verhalten (Aufstieg bis zur Wurzel); das ist selten (3–7 Abstiege je 4 M Inserts).
+- `rebalanceRepairWithWriteLocksImpl` manages the exit condition with four local `boolean` variables: `earlyExit`, `changed`, `ascended`, and `deferred` (`AvlTree2mfr2.java`, starting around line 403).
+- The class's only `stack` field belongs to the existing `ReverseNodeIterator` (`LinkedListEntry`) and is unrelated to repair.
+- A run's outstanding obligations are always on the cursor's ancestor path, which the `parent` references already represent. A deferred obligation switches the rest of the run to the previous behavior (ascent to the root). This is rare: 3–7 descents per 4 million inserts.
 
-## 5. Einschätzung der Zielerreichung
+## 5. Assessment against the goals
 
-| Ziel | Ergebnis | Einschätzung |
+| Goal | Result | Assessment |
 |---|---|---|
-| 1 Root-Retry vermeiden | Laut Phase 0 höchstens 0,02 Root-Neustarts je 1000 Inserts, also kein relevantes Problem. V1–V3 verkürzen die ungeraden Fenster und verringern damit verworfene Anker indirekt. Ungerade Anker akzeptieren und `rootroot` als Anker (T4) ist nicht umgesetzt; nach den Änderungen nicht nachgemessen. | Problem war nicht relevant; nur indirekt adressiert |
-| 2 Strukturversion | Die Version ist nur noch beim Schreiben von Kindzeigern ungerade (I2), abgesichert durch Test-Hooks. Die 62,8 % Lock-only-Bumps entfallen konstruktiv; Durchsatz neutral, wie vorhergesagt. | vollständig erreicht |
-| 3 Retries ohne Strukturänderung | Die Ursache (Lock-only-Bumps) entfällt. Die Validierung nutzt weiterhin die Parent-Version (T1–T3 nicht umgesetzt); das Volumen war schon vorher vernachlässigbar. | weitgehend erreicht |
-| 4 Repair früh abbrechen | Stopp am ersten unveränderten Vorfahren, Start am Ziel. Sequentiell höchstens eine Rotation pro Repair, per Test belegt. Unter Interferenz konservativ bis zur Wurzel (selten). `single-create` +22,8 %, `parallel-create` +28,2 %. | erreicht; Hauptgewinn |
-| 5 Retries bei irrelevanter Änderung | Weniger irrelevante Invalidierungen durch I2. Die exakte Bereichsregel (Generation statt Parent-Version und Kante, T1/T2) ist nicht umgesetzt; Volumen höchstens 0,0003 je Insert. | teilweise; bewusst zurückgestellt |
+| 1 Avoid retries from the root | Phase 0 observed at most 0.02 root restarts per 1,000 inserts, so this was not a material problem. V1–V3 shorten odd-version windows and thus indirectly reduce anchor rejection. Accepting odd-version anchors and using `rootroot` as an anchor (T4) were not implemented. No follow-up measurement was taken. | Not a material problem; addressed only indirectly |
+| 2 Structure version | The version is now odd only when writing child pointers (I2), with test-hook checks. Lock-only bumps, previously 62.8%, are eliminated by design. Throughput was neutral, as predicted. | Fully achieved |
+| 3 Retries without structural changes | The cause (lock-only bumps) is gone. Validation still uses the parent's version (T1–T3 were not implemented); the volume was already negligible. | Largely achieved |
+| 4 Exit repair early | Repair stops at the first unchanged ancestor and starts at the publication target. Tests confirm at most one rotation per repair for sequential inserts. Under interference, repair conservatively ascends to the root (rare). `single-create` +22.8%, `parallel-create` +28.2%. | Achieved; main gain |
+| 5 Retries after irrelevant changes | I2 reduces irrelevant invalidations. The exact key-range rule (using generation instead of the parent's version and edge, T1/T2) was not implemented. Volume is at most 0.0003 per insert. | Partial; deliberately deferred |
 
-**Gesamturteil:**
+**Overall assessment:**
 
-- **Gelöst:** Der messbare Engpass – die Länge des Repair-Pfads – ist behoben. Das bringt rund 23–28 % Durchsatz bei erzeugenden Lasten. Das Korrektheitsmodell ist explizit und testgesichert: I2, I4 und die Laufbedingungen.
-- **Bewusst zurückgestellt:** Die Insert-Retry-Ziele (1, 3, 5) erwiesen sich in der Messung als Nicht-Probleme und wurden nur dort umgesetzt, wo es billig war. Das ist eine Entscheidung, keine Lücke.
-- **Restrisiken:**
-  - künftige Schreiber, insbesondere Deletion, müssen I2 und I4 einhalten (KI005);
-  - Repair heilt keine vorab kaputten Bäume (KI006);
-  - der ValueFactory-Vertrag ist nicht dokumentiert (KI007).
+- **Resolved:** The measurable bottleneck was the length of the repair path. The change improves throughput by about 23–28% in create workloads. The correctness model is explicit and covered by tests: I2, I4, and the conditions tracked during each repair run.
+- **Deliberately deferred:** Measurements showed that the insert retry goals (1, 3, 5) were not material problems. Changes were made only where they were inexpensive. This was a decision, not an omission.
+- **Remaining risks:**
+  - Future writers, particularly deletion, must preserve I2 and I4 (KI005).
+  - Repair does not heal already-broken trees (KI006).
+  - The ValueFactory contract is not documented (KI007).
 
-## 6. Merge-Ablauf
+## 6. Merge procedure
 
 ```powershell
 git switch main
 git merge --ff-only 010b-tryout-optimize
-mvn test    # empfohlen: volle Suite auf main
+mvn test    # Recommended: run the full suite on main
 ```
 
-Danach die Punkte aus [`FOLLOWUP.md`](FOLLOWUP.md), zuerst den End-to-End-Benchmark.
+Then work through [`FOLLOWUP.md`](FOLLOWUP.md), starting with the end-to-end benchmark.

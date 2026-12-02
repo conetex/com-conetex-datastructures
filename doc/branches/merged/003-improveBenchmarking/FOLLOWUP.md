@@ -41,7 +41,7 @@ The runner overlays `AvlTreeScenario.java` and benchmark-owned `AvlTreeValidator
 
 Future old revisions may still expose real compatibility boundaries, for example:
 
-- changed or missing `AvlTree2mfr2` types;
+- changed or missing `AvlTree` types;
 - different map constructors or insertion methods;
 - missing `size()` or root/node access required by validation;
 - incompatible Maven/JDK/module layout.

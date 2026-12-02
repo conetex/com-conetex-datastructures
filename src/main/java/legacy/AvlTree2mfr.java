@@ -1,4 +1,4 @@
-package org.conetex.runtime.instrument.collection;
+package legacy;
 
 import java.util.Stack;
 import java.util.function.Consumer;
@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 /**
  * Experimental AVL tree implementation that keeps node identities stable.
  *
- * <p>The important difference to {@link AvlTree} is that rotations do not build
+ * <p>The important difference to {@link AvlTree1} is that rotations do not build
  * replacement subtrees. A rotation keeps the upper node object as the root of
  * the rotated subtree and swaps/distributes the content between the two nodes
  * involved in the edge rotation. Therefore a parent pointer, including the tree
@@ -22,7 +22,7 @@ public final class AvlTree2mfr {
         V update(V existingValue);
     }
 
-    public interface Entry<K extends Comparable<K>, V> extends AvlTree.Entry<K, V> {
+    public interface Entry<K extends Comparable<K>, V> extends AvlTree1.Entry<K, V> {
         K key();
 
         V value();

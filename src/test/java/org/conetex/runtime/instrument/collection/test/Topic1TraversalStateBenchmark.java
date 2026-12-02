@@ -1,6 +1,6 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Temporary Topic-1 A/B harness for AvlTree2mfr2 comparison.
+ * Temporary Topic-1 A/B harness for AvlTree comparison.
  * This is not a general-purpose microbenchmark.
  * Runs must compare identical source and JVM parameters.
  * JMH would be required for stronger statistical claims.
@@ -184,7 +184,7 @@ public class Topic1TraversalStateBenchmark {
     }
 
     private void runWarmupIteration(BenchmarkConfig config, Scenario scenario) throws Exception {
-        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        AvlMap<Integer, String> map = new AvlMap<>();
         int keyRange = calculateKeyRange(config.warmupOperations, scenario.keyRangeFactor);
         if (scenario.prefilled) {
             prefillAndValidate(map, keyRange);
@@ -207,7 +207,7 @@ public class Topic1TraversalStateBenchmark {
 
         Throwable failure = null;
 
-        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        AvlMap<Integer, String> map = new AvlMap<>();
         try {
             if (scenario.prefilled) {
                 prefillAndValidate(map, keyRange);
@@ -253,7 +253,7 @@ public class Topic1TraversalStateBenchmark {
     }
 
     private static TimedRun executeTimedInserts(
-            AvlTree2mfr2.Map<Integer, String> map,
+            AvlMap<Integer, String> map,
             int threadCount,
             long requestedOps,
             int keyRange,
@@ -375,7 +375,7 @@ public class Topic1TraversalStateBenchmark {
     }
 
     private static long runWorker(
-            AvlTree2mfr2.Map<Integer, String> map,
+            AvlMap<Integer, String> map,
             int keyRange,
             long baseSeed,
             int workerIndex,
@@ -399,7 +399,7 @@ public class Topic1TraversalStateBenchmark {
         return workerOps;
     }
 
-    private static void prefillAndValidate(AvlTree2mfr2.Map<Integer, String> map, int keyRange) {
+    private static void prefillAndValidate(AvlMap<Integer, String> map, int keyRange) {
         for (int key = 0; key < keyRange; key++) {
             map.insertIntoTree(key, INSERT_VALUE);
         }

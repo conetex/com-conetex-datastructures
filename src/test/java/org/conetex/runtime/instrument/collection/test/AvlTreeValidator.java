@@ -1,45 +1,43 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree;
-import org.conetex.runtime.instrument.collection.AvlTree3;
-
-import java.util.concurrent.atomic.AtomicInteger;
+import legacy.AvlTree1;
+import legacy.AvlTree3;
 
 public class AvlTreeValidator {
 
     /**
-     * Validiert eine AvlTree.Map auf Sortierung und AVL-Balance.
+     * Validiert eine AvlTree.AvlMap auf Sortierung und AVL-Balance.
      */
-    public static <K extends Comparable<K>, V> int validateTree(AvlTree.Map<K, V> map) {
+    public static <K extends Comparable<K>, V> int validateTree(AvlTree1.Map<K, V> map) {
         return checkNode(map.getRoot(), null, null);
     }
 
 
 
     /**
-     * Validiert eine AvlTree3.Map auf Sortierung und AVL-Balance.
+     * Validiert eine AvlTree3.AvlMap auf Sortierung und AVL-Balance.
      */
     public static <K extends Comparable<K>, V> int validateTree(AvlTree3.Map<K, V> map) {
         return map.validateTree();
     }
 
     /**
-     * Validiert ein AvlTree.Set auf Sortierung und AVL-Balance.
+     * Validiert ein AvlTree.AvlSet auf Sortierung und AVL-Balance.
      */
-    public static <K extends Comparable<K>> int validateTree(AvlTree.Set<K> set) {
+    public static <K extends Comparable<K>> int validateTree(AvlTree1.Set<K> set) {
         return checkNode(set.getRoot(), null, null);
     }
 
 
 
     /**
-     * Validiert ein AvlTree3.Set auf Sortierung und AVL-Balance.
+     * Validiert ein AvlTree3.AvlSet auf Sortierung und AVL-Balance.
      */
     public static <K extends Comparable<K>> int validateTree(AvlTree3.Set<K> set) {
         return set.validateTree();
     }
 
-    public static <K extends Comparable<K>> int size(AvlTree.Set<K> tree) {
+    public static <K extends Comparable<K>> int size(AvlTree1.Set<K> tree) {
         int count = 0;
         for (K current : tree) {
             count++;
@@ -52,9 +50,9 @@ public class AvlTreeValidator {
         return tree.size();
     }
 
-    public static <K extends Comparable<K>> int size(AvlTree.Map<K, ?> tree) {
+    public static <K extends Comparable<K>> int size(AvlTree1.Map<K, ?> tree) {
         int count = 0;
-        for (AvlTree.Entry<K, ?> current : tree) {
+        for (AvlTree1.Entry<K, ?> current : tree) {
             count++;
         }
         return count;
@@ -68,7 +66,7 @@ public class AvlTreeValidator {
     /**
      * Rekursive Hilfsmethode, die streng über den generischen Typ K typisiert ist.
      */
-    static <K extends Comparable<K>, V> int checkNode(AvlTree.AbstractNode<K, V> node, K min, K max) {
+    static <K extends Comparable<K>, V> int checkNode(AvlTree1.AbstractNode<K, V> node, K min, K max) {
         if (node == null) {
             return 0;
         }

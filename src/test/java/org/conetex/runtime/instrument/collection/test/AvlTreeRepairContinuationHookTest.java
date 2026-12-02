@@ -1,14 +1,15 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlTree;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 
 class AvlTreeRepairContinuationHookTest {
     private static class ExposedNode extends InstrumentedAvlTreeSupport.TestNode<Integer, String> {
         ExposedNode() { super(null, null, 1, "v", null, 1); }
-        int select(AvlTree2mfr2.Node<Integer, String> current,
-                AvlTree2mfr2.Node<Integer, String> next, boolean descending, int incoming) {
+        int select(AvlTree.Node<Integer, String> current,
+                   AvlTree.Node<Integer, String> next, boolean descending, int incoming) {
             return selectRepairContinuationDirection(current, next, descending, incoming);
         }
     }
@@ -60,7 +61,7 @@ class AvlTreeRepairContinuationHookTest {
                 AvlTreeValidator.validateTree(map);
                 if (calls[0] == 0) throw new AssertionError("no callbacks");
                 int before = calls[0];
-                var ordinary = new AvlTree2mfr2.Map<Integer, String>();
+                var ordinary = new AvlMap<Integer, String>();
                 for (int i = 0; i < 200; i++) ordinary.insertIntoTree(i, "v" + i);
                 AvlTreeValidator.validateTree(ordinary);
                 if (calls[0] != before) throw new AssertionError("production callback");

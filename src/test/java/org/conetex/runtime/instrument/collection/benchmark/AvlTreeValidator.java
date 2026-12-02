@@ -1,6 +1,8 @@
 package org.conetex.runtime.instrument.collection.benchmark;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlSet;
+import org.conetex.runtime.instrument.collection.AvlTree;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -9,28 +11,28 @@ public class AvlTreeValidator {
 
 
     /**
-     * Validates an AvlTree2mfr2 tree for key ordering,
+     * Validates an AvlTree tree for key ordering,
      * stored heights, and AVL balance.
      */
-    public static <K extends Comparable<K>, V> int validateTree(AvlTree2mfr2.AbstractTree<K, V> abstractTree) {
+    public static <K extends Comparable<K>, V> int validateTree(AvlTree.AbstractTree<K, V> abstractTree) {
         return validateNode(abstractTree.getRoot(), null, null);
     }
 
 
 
 
-    public static <K extends Comparable<K>> int size(AvlTree2mfr2.Set<K> tree) {
+    public static <K extends Comparable<K>> int size(AvlSet<K> tree) {
         return tree.size();
     }
 
-    public static <K extends Comparable<K>> int size(AvlTree2mfr2.Map<K, ?> tree) {
+    public static <K extends Comparable<K>> int size(AvlMap<K, ?> tree) {
         return tree.size();
     }
 
     /**
      * Rekursive Hilfsmethode, die streng über den generischen Typ K typisiert ist.
      */
-    public static <K extends Comparable<K>, V> int checkNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max) {
+    public static <K extends Comparable<K>, V> int checkNode(AvlTree.AbstractNode<K, V> node, K min, K max) {
         if (node == null) {
             return 0;
         }
@@ -64,7 +66,7 @@ public class AvlTreeValidator {
         return calculatedHeight;
     }
 
-    static <K extends Comparable<K>, V> int checkNodeNoExec(AvlTree2mfr2.Node<K, V> node, K min, K max) {
+    static <K extends Comparable<K>, V> int checkNodeNoExec(AvlTree.Node<K, V> node, K min, K max) {
         if (node == null) {
             return 0;
         }
@@ -79,8 +81,8 @@ public class AvlTreeValidator {
             System.err.println("Sortierfehler: Key " + key + " ist nicht kleiner als das erlaubte Maximum " + max);
         }
 
-        AvlTree2mfr2.Node<K, V> nodeL = node.left() instanceof AvlTree2mfr2.Node<K, V> ? (AvlTree2mfr2.Node<K, V>)node.left() : null;
-        AvlTree2mfr2.Node<K, V> nodeR = node.right() instanceof AvlTree2mfr2.Node<K, V> ? (AvlTree2mfr2.Node<K, V>)node.right() : null;
+        AvlTree.Node<K, V> nodeL = node.left() instanceof AvlTree.Node<K, V> ? (AvlTree.Node<K, V>)node.left() : null;
+        AvlTree.Node<K, V> nodeR = node.right() instanceof AvlTree.Node<K, V> ? (AvlTree.Node<K, V>)node.right() : null;
 
         // 2. Rekursion für linken und rechten Teilbaum
         int leftHeight = checkNodeNoExec(nodeL, min, key);
@@ -105,15 +107,15 @@ public class AvlTreeValidator {
         return calculatedHeight;
     }
 
-    public static <K extends Comparable<K>, V> int validateNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max, boolean skipBalance) {
+    public static <K extends Comparable<K>, V> int validateNode(AvlTree.AbstractNode<K, V> node, K min, K max, boolean skipBalance) {
         try {
 
             if (node == null) {
                 return 0;
             }
 
-            AvlTree2mfr2.AbstractNode<K, V> left;
-            AvlTree2mfr2.AbstractNode<K, V> right;
+            AvlTree.AbstractNode<K, V> left;
+            AvlTree.AbstractNode<K, V> right;
             K key;
             int storedHeight;
             left = node.left();
@@ -125,7 +127,7 @@ public class AvlTreeValidator {
 
             // todo this does not work for old Node implementations
             /*
-            if (node instanceof AvlTree2mfr2.Node<K, V> thiz) {
+            if (node instanceof AvlTree.Node<K, V> thiz) {
                 if (thiz.blockedByBalance.get() > 0) {
                     System.err.println("found blocker: Key " + key + " thiz.blockedByBalance.get() " + thiz.blockedByBalance.get());
                 }
@@ -184,17 +186,17 @@ public class AvlTreeValidator {
         }
     }
 
-    // TODO: merge this "into" validateNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max, boolean skipBalance)
+    // TODO: merge this "into" validateNode(AvlTree.AbstractNode<K, V> node, K min, K max, boolean skipBalance)
     // by just saying: return validateNode(node, min, max, false)
     // for different System.err vrs throw behaviour we might add a additional field to it (like boolean throw) ?
-    public static <K extends Comparable<K>, V> int validateNode(AvlTree2mfr2.AbstractNode<K, V> node, K min, K max) {
+    public static <K extends Comparable<K>, V> int validateNode(AvlTree.AbstractNode<K, V> node, K min, K max) {
         try {
             if (node == null) {
                 return 0;
             }
 
-            AvlTree2mfr2.AbstractNode<K, V> left;
-            AvlTree2mfr2.AbstractNode<K, V> right;
+            AvlTree.AbstractNode<K, V> left;
+            AvlTree.AbstractNode<K, V> right;
             K key;
             int storedHeight;
             left = node.left();
@@ -247,9 +249,9 @@ public class AvlTreeValidator {
      * @param errorCounter AtomicInteger to increment on each error found
      * @return calculated height of this subtree
      */
-    public static <K extends Comparable<K>, V> int validateNodeCountingErrors(AvlTree2mfr2.AbstractNode<K,V> thiz, K min, K max, boolean skipBalance, AtomicInteger errorCounter, boolean printErrors) {
-        AvlTree2mfr2.AbstractNode<K, V> left = thiz.left();
-        AvlTree2mfr2.AbstractNode<K, V> right = thiz.right();
+    public static <K extends Comparable<K>, V> int validateNodeCountingErrors(AvlTree.AbstractNode<K,V> thiz, K min, K max, boolean skipBalance, AtomicInteger errorCounter, boolean printErrors) {
+        AvlTree.AbstractNode<K, V> left = thiz.left();
+        AvlTree.AbstractNode<K, V> right = thiz.right();
         K key = thiz.key;
         int storedHeight = thiz.height();
 

@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-The concurrent AVL tree implementation (`AvlTree2mfr2`) experiences intermittent balance errors under heavy multithreading (128 threads, 1000 inserts each). The test `ac_concurrentMapSizeInvariants` and other concurrency tests fail sporadically with errors like:
+The concurrent AVL tree implementation (`AvlTree`) experiences intermittent balance errors under heavy multithreading (128 threads, 1000 inserts each). The test `ac_concurrentMapSizeInvariants` and other concurrency tests fail sporadically with errors like:
 
 ```
 AVL-Balance-Fehler bei Knoten 21006: Linke Höhe = 3, Rechte Höhe = 1

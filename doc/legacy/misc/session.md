@@ -10,7 +10,7 @@ Wichtiger Test: `src/test/java/org/conetex/runtime/instrument/collection/AvlTree
 
 ## Ausgangslage
 
-Es geht um eine experimentelle concurrent AVL-Tree-Implementierung in Java: `AvlTree2mfr2`.
+Es geht um eine experimentelle concurrent AVL-Tree-Implementierung in Java: `AvlTree`.
 
 Der Baum verwendet Parent-Referenzen. Inserts liefen ursprünglich über:
 
@@ -25,9 +25,9 @@ Problem vor der Session:
 - Teilweise war der Baum zwar balanciert, aber nicht korrekt sortiert.
 - Knoten waren physisch noch im Baum, aber über `findInTree(key)` nicht mehr auffindbar.
 - Es gab Livelocks/Deadlocks rund um:
-  - `passLockedForInsertBarrier`
-  - `blockedByRepair`
-  - `blockedByInsert`
+    - `passLockedForInsertBarrier`
+    - `blockedByRepair`
+    - `blockedByInsert`
 
 ## Analyse der ursprünglichen Fehler
 
@@ -38,9 +38,11 @@ Wichtige gefundene Probleme:
 3. `insertRecursiveNEW3(...)` konnte nach einer Rotation in einen inzwischen verschobenen Teilbaum weiterlaufen.
 4. Lock/Unlock von `blockedByInsert` war nicht sauber paarig mit `try/finally` abgesichert.
 5. Es gab konkrete Bugs:
-   - im linken Repair-Zweig wurde zeitweise `thizChild.blockedByRepair = false` gesetzt, obwohl vermutlich `true` nötig war.
-   - in einem rechten Repair-Zweig fehlte zeitweise ein Reset von `thiz.blockedByRepair = false`.
-6. Die Annahme „eine Rotation pro Insert reicht“ gilt sequentiell, aber nicht automatisch bei parallel laufenden Inserts mit entkoppeltem Repair über Parent-Referenzen.
+    - im linken Repair-Zweig wurde zeitweise `thizChild.blockedByRepair = false` gesetzt, obwohl vermutlich `true` nötig
+      war.
+    - in einem rechten Repair-Zweig fehlte zeitweise ein Reset von `thiz.blockedByRepair = false`.
+6. Die Annahme „eine Rotation pro Insert reicht“ gilt sequentiell, aber nicht automatisch bei parallel laufenden Inserts
+   mit entkoppeltem Repair über Parent-Referenzen.
 
 ## Erste vorgeschlagene Variante C
 
@@ -60,13 +62,13 @@ Neue/angepasste Konzepte:
 Der öffentliche Insert-Pfad wurde umgestellt:
 
 - `AbstractTree.insertRecursiveNEW(...)`
-  - ruft nun `insertWithWriteLocks(...)`
-  - danach `Node.repairWithWriteLocks(...)`
+    - ruft nun `insertWithWriteLocks(...)`
+    - danach `Node.repairWithWriteLocks(...)`
 
 Der Read-Pfad wurde ebenfalls angepasst:
 
 - `AbstractTree.findInTree(...)`
-  - nutzt lock-coupled Read-Locks
+    - nutzt lock-coupled Read-Locks
 
 ## Deadlock in erster Variante-C-Umsetzung
 
@@ -250,7 +252,7 @@ Stand Ende Session:
 
 ## Wichtige Einschränkung
 
-Deletes sind in `AvlTree2mfr2` weiterhin nicht wirklich implementiert bzw. relevant:
+Deletes sind in `AvlTree` weiterhin nicht wirklich implementiert bzw. relevant:
 
 ```java
 public int deleteRecursiveNEW(...) {

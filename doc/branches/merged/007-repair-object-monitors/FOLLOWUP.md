@@ -2,7 +2,7 @@
 
 ## Context
 
-This follow-up records the conclusions and next design experiments after separating value updates from structure ownership in `AvlTree2mfr2`.
+This follow-up records the conclusions and next design experiments after separating value updates from structure ownership in `AvlTree`.
 
 ### Benchmark run
 

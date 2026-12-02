@@ -64,7 +64,7 @@ public class AvlTreeConcurrencyDeleteTest {
 
         assertEquals(100,insertPerCent + deletePerCent + findPerCent, "insertPerCent + deletePerCent + findPerCent is not 100. it is " + (insertPerCent + deletePerCent + findPerCent));
 
-        AvlTree2mfr2.Set<Integer> tree = new AvlTree2mfr2.Set<>();
+        AvlSet<Integer> tree = new AvlSet<>();
         //int numThreads = 64;
         //int operationsPerThread = 2_000_000;
 

@@ -1,5 +1,6 @@
 package org.conetex.runtime.instrument.collection.test;
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlTree;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 
 import java.util.*;
@@ -11,7 +12,7 @@ class AvlTreeRotationHookTest {
   InstrumentedAvlTreeSupport.setRotationCompletedTestHook((type,id,parent,original,heavy,inner,root,down)->{
    if(id<=0 || !ids.add(id)) throw new AssertionError("repair id");
    if(root.parent!=parent || (parent.left!=root && parent.right!=root)) throw new AssertionError("structure");
-   for(AvlTree2mfr2.Node<?,?> n : new AvlTree2mfr2.Node<?,?>[]{root,down,heavy,inner}) {
+   for(AvlTree.Node<?,?> n : new AvlTree.Node<?,?>[]{root,down,heavy,inner}) {
     if(n!=null && n.height!=Math.max(n.left==null?0:n.left.height,n.right==null?0:n.right.height)+1) throw new AssertionError("height");
    }
    types.add(type);calls[0]++;
@@ -23,7 +24,7 @@ class AvlTreeRotationHookTest {
    }
 
   if(calls[0]!=4 || types.size()!=4) throw new AssertionError("coverage: calls=" + calls[0] + ", types=" + types);;
-  AvlTree2mfr2.Map<Integer,String> ordinary=new AvlTree2mfr2.Map<>();
+  AvlMap<Integer,String> ordinary=new AvlMap<>();
   for(int key:new int[]{1,2,3}) ordinary.insertIntoTree(key,"v"+key);
   if(calls[0]!=4) throw new AssertionError("production callback");
   InstrumentedAvlTreeSupport.clearRotationCompletedTestHook();

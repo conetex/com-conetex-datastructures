@@ -1,6 +1,6 @@
 ## Concurrent AVL tree architecture
 
-This is the entry point for `AvlTree2mfr2`. It states the global model and delegates mechanisms and rationale to specialized documents.
+This is the entry point for `AvlTree`. It states the global model and delegates mechanisms and rationale to specialized documents.
 
 ### Three phases
 

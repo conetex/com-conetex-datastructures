@@ -1,4 +1,4 @@
-package org.conetex.runtime.instrument.collection;
+package legacy;
 
 /**
  * Experimental AVL tree with final node keys and mutable values.
@@ -17,7 +17,7 @@ public final class AvlTree3 {
         V update(V existingValue);
     }
 
-    public interface Entry<K extends Comparable<K>, V> extends AvlTree.Entry<K, V> {
+    public interface Entry<K extends Comparable<K>, V> extends AvlTree1.Entry<K, V> {
         K key();
 
         V value();

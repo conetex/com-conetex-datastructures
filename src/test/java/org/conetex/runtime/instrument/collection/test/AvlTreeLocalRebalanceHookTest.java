@@ -1,5 +1,5 @@
 package org.conetex.runtime.instrument.collection.test;
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 
 class AvlTreeLocalRebalanceHookTest {
@@ -15,7 +15,7 @@ class AvlTreeLocalRebalanceHookTest {
    var map=new InstrumentedAvlTreeSupport.TestMap<Integer,String>();
    for(int i=0;i<200;i++)map.insertIntoTree(i,"v"+i);
    AvlTreeValidator.validateTree(map);if(calls[0]==0)throw new AssertionError("no callbacks");
-   int before=calls[0];var ordinary=new AvlTree2mfr2.Map<Integer,String>();
+   int before=calls[0];var ordinary=new AvlMap<Integer,String>();
    for(int i=0;i<200;i++)ordinary.insertIntoTree(i,"v"+i);
    AvlTreeValidator.validateTree(ordinary);if(calls[0]!=before)throw new AssertionError("production callback");
    InstrumentedAvlTreeSupport.clearLocalRebalanceCompletedTestHook();

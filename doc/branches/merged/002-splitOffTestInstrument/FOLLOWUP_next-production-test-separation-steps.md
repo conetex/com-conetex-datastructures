@@ -1,8 +1,8 @@
-# Next production/test separation steps for `AvlTree2mfr2`
+# Next production/test separation steps for `AvlTree`
 
 - **Status:** Proposed work plan
 - **Date:** 2026-11-18
-- **Scope:** `AvlTree2mfr2` only
+- **Scope:** `AvlTree` only
 - **Branch context:** `feature/splitOffTestInstrument`
 
 ## Context
@@ -19,7 +19,7 @@ The current branch has already removed or relocated major test, analysis, and di
 
 The remaining separation work is less about moving complete helper classes and more about classifying production diagnostics, removing obsolete analysis calculations, and recording visibility debt introduced by cross-module test instrumentation.
 
-This plan intentionally ignores `AvlTree`, `AvlTree3`, and historical/experimental variants because those classes are expected to be removed later.
+This plan intentionally ignores `AvlTree1`, `AvlTree3`, and historical/experimental variants because those classes are expected to be removed later.
 
 ## Decision summary
 
@@ -343,4 +343,4 @@ The production/test separation pass is complete when:
 - no test-only mode, counter, trace, validator, visualizer, or manual repair API remains in production;
 - remaining public/protected methods are recorded for later visibility cleanup;
 - deterministic tests, concurrency tests, stress tests, and benchmarks remain green;
-- `AvlTree2mfr2` production behavior is unchanged for valid execution paths.
+- `AvlTree` production behavior is unchanged for valid execution paths.

@@ -1,52 +1,26 @@
 package org.conetex.runtime.instrument.collection;
 
-
-
-import java.util.Iterator;
+import legacy.AvlTree1;
 
 /**
- * A utility container class that provides an in-memory, self-balancing AVL tree
- * implementation and related types.  This class groups the tree node
- * abstractions and two concrete public data structures:
- * {@link AvlTree.Set} (a set of keys) and {@link AvlTree.Map} (a key/value map),
- * together with iterators and entry types used to traverse and access stored
- * elements.
+ * Concurrent AVL tree with stable node identities and optimistic insertion.
  *
- * <p><b>Behavior</b>
- * <ul>
- *   <li>Elements are ordered by their natural ordering (keys must implement {@code Comparable}).</li>
- *   <li>Insert operations replace existing entries with equal keys rather than creating duplicates.</li>
- *   <li>Null keys are ignored by the public insert/delete/find entry points (no {@code NullPointerException} is thrown by those methods).</li>
- * </ul>
+ * <p>Insert traverses optimistically, performs one short structurally owned publication commit
+ * at an empty edge, and then leaves the insert phase and enters repair. Repair is shared
+ * convergence, not the private upward unwind of the insertion that invoked it.</p>
  *
- * <p><b>Threading</b>
- * <p>The implementation uses internal synchronization at the tree and node level
- * to coordinate concurrent modifications.  Typical operations (insert, delete,
- * find, and iteration via the provided iterators) are implemented with
- * synchronization to allow safe concurrent use in common scenarios; however,
- * callers should not rely on external atomicity across multiple method calls
- * (for example, a separate check-then-act sequence) without their own
- * synchronization.
+ * <p>A repair invocation may adopt an inconsistency exposed by another publication or rotation,
+ * retry the same node, ascend, or descend into an invalid rotation input. Local height equality,
+ * local balance, or one completed rotation is not by itself a termination proof.</p>
  *
- * <p><b>Performance</b>
- * <p>Operations maintain AVL balance invariants; expected time complexity for
- * single-key operations (insert, delete, find) is O(log n) where n is the
- * number of elements in the tree.
+ * <p>Active repair has priority over optimistic traversal: an invalidated insert snapshot retries
+ * or recovers. The narrow insert-side exception is the atomic publication commit that creates the
+ * fresh node and therefore the repair obligation.</p>
  *
- * <p><b>Usage</b>
- * <pre>
- *   AvlTree.Set&lt;Integer&gt; set = new AvlTree.Set&lt;&gt;();
- *   set.insertIntoTree(42);
- *
- *   AvlTree.Map&lt;String, Integer&gt; map = new AvlTree.Map&lt;&gt;();
- *   map.insertIntoTree("key", 123);
- * </pre>
- *
- * @see AvlTree.Set
- * @see AvlTree.Map
- * @see AvlTree.Entry
+ * <p>See {@code architecture.md}, {@code locking-at-insert-path.md},
+ * {@code locking-protocol.md}, {@code repair-convergence.md}, and {@code known-issues.md}.</p>
  */
-public class AvlTree {
+public final class AvlTree {
 
     public interface ValueFactory<V> {
         V create();
@@ -56,1644 +30,1768 @@ public class AvlTree {
         V update(V existingValue);
     }
 
-    private AvlTree(){}
+    public interface XEntry<K extends Comparable<K>, V> extends AvlTree1.Entry<K, V> {
+        K key();
 
-    /**
-     * Represents a key/value pair stored in the AVL tree.
-     *
-     * @param <K> the key type, must be Comparable
-     * @param <V> the value type
-     */
+        V value();
+    }
+
     public interface Entry<K extends Comparable<K>, V> {
+        K key();
+
+        V value();
+    }
+
+    public static class MapNode<K extends Comparable<K>, V> extends Node<K, V> {
+
+        public MapNode(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+            super(parent, left, key, value, right, height);
+        }
+
+    }
+
+    public static class MapLeafNode<K extends Comparable<K>, V> extends Node<K, V> {
+
+        public MapLeafNode(Node<K, V> parent, K key, V value) {
+            super(parent, null, key, value, null, 1);
+        }
+    }
+
+    public static class Node<K extends Comparable<K>, V> extends AbstractNode<K, V> {
+
+        /*
+         * Independent value and structure domains:
+         * - nodeValueLock serializes exactly-once atomic value updates;
+         * - this monitor coordinates repair admission and ownership-state changes;
+         * - writeOwnerThread represents non-reentrant structure ownership beyond monitor exit;
+         * - stable ownership leaves structureVersion unchanged;
+         * - structureVersion parity is the complete structural-marking state.
+         */
+
+        private volatile Object nodeValueLock;
 
         /**
-         * Returns the key associated with this entry.
-         *
-         * @return the key of this entry
+         * Current non-reentrant structure-lock owner thread, if any.
          */
-        public K key();
+        private volatile Thread writeOwnerThread;
 
         /**
-         * Returns the value associated with this entry.
+         * Optimistic snapshots expect an even value. Structurally marked mutation periods are
+         * represented by odd values. Value updates use {@link #nodeValueLock} independently and
+         * never change this version. An even value validates topology stability only; it does not
+         * prove AVL balance, height consistency, or completion of repair responsibility.
          *
-         * @return the value of this entry
+         * <p>Invariant I2: the version is odd exactly while child pointers of this node are
+         * written (publication, rotation) or its {@link #downRotationGeneration} is raised.
+         * Height and parent writes need no marking. Plain stable ownership never changes it.</p>
          */
-        public V value();
+        private volatile long structureVersion;
 
-    }
-
-    public static abstract class AbstractNode<K extends Comparable<K>, V> implements AvlTree.Entry<K, V>, NodeBuilder<K, V>
-    {
-
-        AbstractNode(){}
-
-        public abstract int height();
-
-        public abstract AvlTree.AbstractNode<K,V> left();
-
-        public abstract AvlTree.AbstractNode<K,V> right();
-
-        abstract AbstractNodeBuilder<K,V> insert(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u);
-
-        abstract AvlTree.AbstractNode<K,V> find(K keyToFind);
-
-        abstract NodeBuilder<K,V> delete(K keyToDelete);
-
-        abstract AbstractNodeBuilder<K,V> newBuilder();
-
-        abstract AbstractNodeBuilder<K,V> newBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right);
-
-        abstract NodeBuilder<K,V> newBuilderRightHeavy(NodeBuilder<K,V> left, NodeBuilder<K,V> right);
-
-        abstract AvlTree.AbstractLeafNode<K,V> createLeaf(K keyToInsert, AvlTree.ValueFactory<V> valueFactory);
-
-        abstract void updateValue(AvlTree.ValueUpdate<V> valueUpdater);
-
-        abstract void setValue(V value);
-
-        //abstract AbstractNodeChangeFlat<K,V> deleteMin(AbstractNode<K,V> ancestorsLeft);
-
-        abstract DeleteMinResult<K,V> deleteMinNew();
-
-        @Override
-        public AbstractNode<K, V> build() {
-            return this;
-        }
-
-    }
-
-    private static class DeleteMinResult<K extends Comparable<K>, V>{
-        NodeBuilder<K,V> changedNode;
-        final AbstractNode<K,V> values;
-
-        public DeleteMinResult(AbstractNode<K, V> values) {
-            this.values = values;
-        }
-    }
-
-    private static abstract class XAbstractNodeChange<K extends Comparable<K>, V> {
-
-        XAbstractNodeChange() {}
-
-        abstract AvlTree.AbstractNode<K,V> build();
-
-    }
-
-     interface NodeBuilder<K extends Comparable<K>, V> {
-
-        AvlTree.AbstractNode<K,V> build();
-
-    }
-
-    private static abstract class AbstractNodeBuilder<K extends Comparable<K>, V> implements NodeBuilder<K, V> {
-
-        private final AvlTree.AbstractNode<K,V> snapshotLeft;
-
-        private final AvlTree.AbstractNode<K,V> snapshotRight;
-
-        AbstractNodeBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right) {
-            super();
-            this.snapshotLeft = left;
-            this.snapshotRight = right;
-        }
-
-        int calculateHeight(){
-            return AvlTree.AbstractBalancedNode.calculateHeight(this.snapshotLeft, this.snapshotRight);
-        }
-
-    }
-
-    private static abstract class AbstractNodeBuilderRightHeavy<K extends Comparable<K>, V> implements NodeBuilder<K, V> {
-
-        private final NodeBuilder<K,V> left;
-
-        private final NodeBuilder<K,V> right;
-
-        AbstractNodeBuilderRightHeavy(NodeBuilder<K,V> left, NodeBuilder<K,V> right) {
-            super();
-            this.left = left;
-            this.right = right;
-        }
-
-        @Override
-        public final AvlTree.AbstractNode<K,V> build() {
-            AbstractNode<K, V> newRight = this.right.build();
-            AbstractNode<K, V> newLeft = this.left.build();
-
-            AbstractBalancedNode<K,V> re = //new AvlTree.MapNode<>(newLeft, this.key, this.value, newRight);
-                    this.buildFlat(newLeft, newRight);
-
-            if (newRight instanceof AvlTree.AbstractBalancedNode<K,V> newRightA) {
-                synchronized (newRightA) {
-                    if (newRightA.height - 1 > (newLeft == null ? 0 : newLeft.height())) {
-                        // right heavy
-                        if (newRightA.left() == null || (newRightA.right() != null && newRightA.left().height() <= newRightA.right().height())) {
-                            // RR
-                            AbstractNodeBuilder<K, V> builder = re.rotateLeftNew(newRightA);
-                            AbstractNode<K, V> result = builder.build();
-                            return result;
-                        }
-                        // right.left() HIGHER ==> RL
-                        AbstractNodeBuilder<K, V> builder = re.rotateRightLeftNew(newRightA);
-                        AbstractNode<K, V> result = builder.build();
-                        return result;
-                    }
-                }
-            }
-            return re;
-
-        }
-
-        abstract AvlTree.AbstractBalancedNode<K,V> buildFlat(AbstractNode<K, V> newLeft, AbstractNode<K, V> newRight);
-
-    }
-
-    private static class NullNodeBuilder<K extends Comparable<K>,V> extends AbstractNodeBuilder<K,V> {
-
-        private NullNodeBuilder() {
-            super(null, null);
-            throw new RuntimeException("do not use this for insert");
-        }
-
-        @Override
-        public AvlTree.AbstractNode<K,V> build() {
-            return null;
-        }
-
-    }
-
-    private static abstract class AbstractBalancedNode<K extends Comparable<K>, V> extends AvlTree.AbstractNode<K,V> {
-        private volatile AvlTree.AbstractNode<K,V> left;
-        private volatile AvlTree.AbstractNode<K,V> right;
-        private final K key;
-        private final int height;
-
-        private AbstractBalancedNode(AvlTree.AbstractNode<K,V> left, K key, AvlTree.AbstractNode<K,V> right) {
-            this.left= left;
-            this.right = right;
-            this.key = key;
-            this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right());
-            //AvlTreeValidator.checkNode(this, null, null);
-        }
-
-        private AbstractBalancedNode(AvlTree.AbstractNode<K,V> left, K key, AvlTree.AbstractNode<K,V> right, int height) {
-            this.left = left;
-            this.right = right;
-            this.key = key;
-            if(AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right()) != height){
-                System.out.println("hä?");
-            }
-            this.height = height;
-            //AvlTreeValidator.checkNode(this, null, null);
-        }
-
-        @Override
-        public final int height() {
-            return this.height;
-        }
-
-        static int calculateHeight(AvlTree.AbstractNode<?,?> left, AvlTree.AbstractNode<?,?> right) {
-            if(left == null){
-                if(right == null){
-                    return 1;
-                }
-                else{
-                    return 1 + right.height();
-                }
-            }
-            else{
-                if(right == null){
-                    return 1 + left.height();
-                }
-                else{
-                    int leftHeight = left.height();
-                    int rightHeight = right.height();
-                    if(leftHeight > rightHeight){
-                        return 1 + leftHeight;
-                    }
-                    else{
-                        return 1 + rightHeight;
-                    }
-                }
-            }
-        }
+        public volatile int height;
+        public volatile Node<K, V> left;
+        public volatile Node<K, V> right;
+        public volatile AbstractNode<K, V> parent;
 
         /**
-         * Returns the key stored in this balanced node.
-         *
-         * @return the node key
+         * Changes when a completed rotation moves this node downward, invalidating optimistic
+         * recovery anchors that assumed the previous ancestry position. This is traversal recovery
+         * metadata, not imbalance or repair-continuation state.
          */
-        @Override
-        public K key() {
-            return this.key;
+        private volatile int downRotationGeneration = Integer.MIN_VALUE;
+
+        /**
+         * Publishes an already constructed leaf on the selected empty child edge.
+         * Caller holds structurally marked ownership of this node and has validated the edge.
+         * Does not acquire/release locks or propagate heights.
+         */
+        protected void publishChildLocked(Node<K, V> inserted, boolean leftSide) {
+            if (leftSide) {
+                this.left = inserted;
+            } else {
+                this.right = inserted;
+            }
+        }
+
+        public int height() {
+            return height;
         }
 
         @Override
-        synchronized public AbstractNode<K,V> left() {
-            return this.left;
-        }
-
-        @Override
-        synchronized public AvlTree.AbstractNode<K,V> right() {
+        public AbstractNode<K, V> right() {
             return this.right;
         }
 
         @Override
-        AvlTree.AbstractNode<K,V> find(K keyToFind) {
+        public AbstractNode<K, V> left() {
+            return this.left;
+        }
+
+        public int recursiveSize() {
+            if(this.left == null){
+                if(this.right == null){
+                    return 1;
+                }
+                return this.right.recursiveSize() + 1;
+            }
+            if(this.right == null){
+                return this.left.recursiveSize() + 1;
+            }
+            return this.left.recursiveSize() + this.right.recursiveSize() + 1;
+        }
+
+        /**
+         * Waits until the current thread can acquire non-reentrant exclusive structure ownership.
+         *
+         * <p>Acquisition waits for any current structure owner. If {@code markStructure} is true,
+         * acquisition immediately starts a structural mutation window by incrementing
+         * {@link #structureVersion} from even to odd. Otherwise the ownership stabilizes the node
+         * for inspection and height repair without invalidating optimistic traversal.</p>
+         *
+         * <p>Interruption does not abort acquisition. Interrupt status is restored after ownership
+         * has been obtained.</p>
+         *
+         * @param markStructure whether acquisition immediately starts a structural mutation window
+         * @throws IllegalMonitorStateException if the current thread already owns this structure lock
+         */
+        private void waitForWriteLock(boolean markStructure) {
+            Thread current = Thread.currentThread();
+            boolean interrupted = false;
+            synchronized (this) {
+
+                if (this.writeOwnerThread == current) {
+                    throw new IllegalMonitorStateException(
+                            "current thread already owns the structure lock");
+                }
+                while (this.writeOwnerThread != null) {
+                    try {
+                        this.wait();
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+
+                this.writeOwnerThread = current;
+                if (markStructure) {
+                    this.structureVersion++;
+                }
+            }
+            if (interrupted) {
+                current.interrupt();
+            }
+        }
+
+        /**
+         * Tests whether the current thread owns this node's structure lock.
+         *
+         * <p>This is an ownership query, not a general locked-state query: it returns {@code false}
+         * when another thread owns the structure lock.</p>
+         *
+         * @return {@code true} if the current thread is the structure owner
+         */
+        public boolean isStructureLockedByCurrentThread() {
+            return this.writeOwnerThread == Thread.currentThread();
+        }
+
+        /**
+         * Tests whether the current thread owns this node's structure lock and has an active
+         * structural mutation mark (odd {@link #structureVersion}). Used to verify invariant I2.
+         */
+        public boolean isStructureMarkedByCurrentThread() {
+            return this.writeOwnerThread == Thread.currentThread()
+                    && (this.structureVersion & 1L) != 0L;
+        }
+
+        /**
+         * Acquires non-reentrant exclusive structure ownership and immediately marks mutation.
+         *
+         * <p>Acquisition starts an odd {@link #structureVersion} period. Release returns the
+         * version to even. Other structure owners are excluded. Value updates on
+         * {@link #nodeValueLock} may overlap this ownership. Interruption does not cancel
+         * acquisition.</p>
+         */
+        public void lockStructureWrite() {
+            this.waitForWriteLock(true);
+        }
+
+        /**
+         * Acquires non-reentrant exclusive structure ownership without marking a mutation.
+         *
+         * <p>This stabilizes links and height metadata for repair inspection while leaving
+         * {@link #structureVersion} unchanged. Before changing topology, the owner must call
+         * {@link #lockedMarkStructureOn()}.</p>
+         */
+        private void lockStructureStable() {
+            this.waitForWriteLock(false);
+        }
+
+        /**
+         * Promotes stable structure ownership to a structurally marked mutation window.
+         *
+         * <p>The caller must own the structure lock and marking must currently be inactive.
+         * Incrementing {@link #structureVersion} publishes an odd version so optimistic traversals
+         * reject the mutation window.</p>
+         */
+        private void lockedMarkStructureOn() {
+            if (this.writeOwnerThread != Thread.currentThread()) {
+                throw new IllegalMonitorStateException(
+                        "current thread does not own the structure lock");
+            }
+            if ((this.structureVersion & 1L) != 0L) {
+                throw new IllegalStateException(
+                        "structure mutation is already marked");
+            }
+            this.structureVersion++;
+        }
+
+        /**
+         * Ends a structural mutation window while retaining stable structure ownership.
+         *
+         * <p>The caller must own the structure lock and marking must be active. Incrementing
+         * {@link #structureVersion} restores even parity while stable ownership remains held.
+         * No separate marking flag exists.</p>
+         */
+        private void lockedMarkStructureOff() {
+            if (this.writeOwnerThread != Thread.currentThread()) {
+                throw new IllegalMonitorStateException(
+                        "current thread does not own the structure lock");
+            }
+            if ((this.structureVersion & 1L) == 0L) {
+                throw new IllegalStateException(
+                        "structure mutation is not marked");
+            }
+            this.structureVersion++;
+        }
+
+        /**
+         * Releases the current thread's exclusive structure ownership.
+         *
+         * <p>If {@link #structureVersion} is odd, release increments it to restore even parity
+         * before clearing ownership and waking waiters. No separate marking flag is maintained.</p>
+         *
+         * @throws IllegalMonitorStateException if the current thread is not the structure owner
+         */
+        public void unlockStructure() {
+            synchronized (this) {
+                if (this.writeOwnerThread != Thread.currentThread()) {
+                    throw new IllegalMonitorStateException("current thread does not own the structure lock");
+                }
+                if ((this.structureVersion & 1L) != 0L) {
+                    this.structureVersion++;
+                }
+                this.writeOwnerThread = null;
+                this.notifyAll();
+            }
+        }
+
+        /**
+         * Returns the lazily initialized monitor that serializes atomic updates of this node's
+         * value. The volatile fast path avoids the node monitor after initialization; the first
+         * initializer uses the node monitor to publish one stable lock identity.
+         *
+         * <p>This short first-use synchronization is the documented KI-AVL-002 exception to strict
+         * value/structure separation. The user callback never executes under this monitor.</p>
+         */
+        private Object valueUpdateLock() {
+            Object lock = this.nodeValueLock;
+            if (lock != null) {
+                return lock;
+            }
+            synchronized (this) {
+                lock = this.nodeValueLock;
+                if (lock == null) {
+                    lock = new Object();
+                    this.nodeValueLock = lock;
+                }
+                return lock;
+            }
+        }
+
+        /**
+         * Applies one exactly-once read-modify-write update to this node's value.
+         */
+        private void updateValue(ValueUpdate<V> valueUpdate) {
+            synchronized (this.valueUpdateLock()) {
+                this.value = valueUpdate.update(this.value);
+            }
+        }
+
+        private static int heightOf(Node<?, ?> node) {
+            return node == null ? 0 : node.height;
+        }
+
+        private static boolean hasOutstandingRepair(Node<?, ?> node) {
+            int leftHeight = heightOf(node.left);
+            int rightHeight = heightOf(node.right);
+            int actualHeight = Math.max(leftHeight, rightHeight) + 1;
+            int balance = leftHeight - rightHeight;
+            return actualHeight != node.height || balance > 1 || balance < -1;
+        }
+
+        private static void retryBackoff(int retryCount) {
+            if ((retryCount & 63) == 0) {
+                Thread.yield();
+            } else {
+                Thread.onSpinWait();
+            }
+        }
+
+        public void recalculateHeightLocked() {
+            this.height =
+                    Math.max(heightOf(this.left), heightOf(this.right)) + 1;
+        }
+
+        protected Node(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+            super(key, value);
+            this.parent = parent;
+            this.left = left;
+            if (left != null) {
+                left.parent = this;
+            }
+            this.right = right;
+            if (right != null) {
+                right.parent = this;
+            }
+            this.height = height;
+        }
+
+        static <K extends Comparable<K>, V> Node<K, V> create(Node<K, V> parent, K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
+            return parent.createChildNode(keyToInsert, valueFactory.create());
+        }
+
+        /**
+         * Constructs an unattached leaf whose parent is this node.
+         * The caller publishes the returned node under its existing lock protocol.
+         * Overrides must preserve parent, key, value, null children and height 1.
+         * The value factory has already been evaluated exactly once by create().
+         */
+        protected Node<K, V> createChildNode(K key, V value) {
+            return new Node<>(this, null, key, value, null, 1);
+        }
+
+        /**
+         * Crosses the publication-to-repair phase boundary.
+         *
+         * <p>The fresh node was unreachable before publication and cannot already be blocked by
+         * another insert. This wrapper releases publication ownership retained on the parent and
+         * starts shared convergence at the fresh node. Repair may later adopt obligations caused by
+         * other concurrent operations.</p>
+         */
+        public void rebalanceRepairWithWriteLocks(Node<K, V> current) {
+            // TODO visibility cleanup:
+            // public only for cross-module test instrumentation;
+            // replace with a narrower supported access design.
+            // Publication path: the fresh leaf is trivially consistent, so repair starts at the
+            // parent whose structure lock this thread still holds. Otherwise start at the given node.
+            Node<K, V> start = current;
+            if (current.parent instanceof Node<K, V> parentNode
+                    && parentNode.isStructureLockedByCurrentThread()) {
+                start = parentNode;
+            }
+            rebalanceRepairWithWriteLocksParentUnlock(current);
+            rebalanceRepairWithWriteLocksImpl(start);
+        }
+
+        protected void rebalanceRepairWithWriteLocksParentUnlock(Node<K, V> current) {
+            if (current.parent instanceof Node<K, V> parentNode) {
+                if (parentNode.isStructureLockedByCurrentThread()) {
+                    parentNode.unlockStructure();
+                }
+            }
+        }
+
+        /**
+         * Converges the live tree toward valid AVL state after publication.
+         *
+         * <p>Loop invariant: {@code current} identifies a live repair obligation. Each iteration
+         * must discharge that obligation or transfer it by ascending, retrying the same node, or
+         * descending into an invalid rotation input. The obligation need not originate from the
+         * insertion that started this invocation.</p>
+         *
+         * <p>Repair stops when the cursor moves above the root sentinel or continuation selection
+         * returns no target. Local height equality or balance is sufficient only together with the
+         * run conditions: the run has already changed something, the previous iteration ascended
+         * to this node, and no obligation was deferred (descent to an invalid rotation input, or
+         * retry after a rotation). A deferred obligation forces the run to continue to the root.</p>
+         */
+        public void rebalanceRepairWithWriteLocksImpl(Node<K, V> current) {
+            boolean earlyExit = earlyRepairExitAllowed();
+            boolean changed = false;
+            boolean ascended = false;
+            boolean deferred = false;
+            int guard = 0;
+            while (current != null && !current.isOverRoot()) {
+                if (guard > 100_000) {
+                    System.err.println("AVL repair did not converge for key " + current.key);
+                }
+                if (++guard > 1_000_000) {
+                    throw new IllegalStateException("AVL repair did not converge for key " + current.key);
+                }
+                Node<K, V> previousRepairTarget = current;
+                LocalRepairResult<K, V> result = repairLocalIteration(current);
+                Node<K, V> next = result.nextToBalance();
+                if (earlyExit) {
+                    deferred |= result.obligationDeferred();
+                    if (deferred) {
+                        if (next == null) {
+                            next = result.previousParent();
+                        }
+                    } else if (result.consistentUnchanged() && changed && ascended) {
+                        next = null;
+                    }
+                }
+                changed |= !result.consistentUnchanged();
+                ascended = next != null && next == result.previousParent();
+                current = next;
+                repairContinuationSelected(previousRepairTarget, current);
+            }
+        }
+
+        /**
+         * Test extension point invoked after continuation selection and lock release.
+         */
+        protected void repairContinuationSelected(
+                Node<K, V> previousRepairTarget, Node<K, V> nextRepairTarget) {
+            // production no-op
+        }
+
+        /**
+         * Result after all iteration locks are released. The first component is a repair-responsibility
+         * target: null completes, the same node retries, a descendant adopts invalid-input work,
+         * and a parent continues convergence upward. {@code consistentUnchanged} reports that the
+         * iteration found the node consistent and wrote nothing; {@code obligationDeferred}
+         * reports a duty postponed by descending or by retrying after a rotation.
+         */
+        protected record LocalRepairResult<A extends Comparable<A>, B>(
+                Node<A, B> nextToBalance, Node<A, B> previousParent,
+                boolean localRebalanceExecuted,
+                boolean consistentUnchanged, boolean obligationDeferred) {
+        }
+
+        /**
+         * Test extension point: {@code false} disables early repair termination.
+         */
+        protected boolean earlyRepairExitAllowed() {
+            return true;
+        }
+
+        /**
+         * Executes one repair iteration, retrying acquisition when the live relation changes.
+         * Returns after ownership and monitors are released; the target identifies where the
+         * outstanding repair obligation continues.
+         */
+        protected LocalRepairResult<K, V> repairLocalIteration(
+                Node<K, V> current) {
+            while (true) {
+                if (!(current.parent instanceof Node<K, V> parentNode)) {
+                    System.err.println("this does not happen");
+                    return new LocalRepairResult<>(null, null, false, false, false);
+                }
+                LocalRepairResult<K, V> result = repairLocalIterationWithParentMonitor(current, parentNode);
+                if (result != null) {
+                    return result;
+                }
+            }
+        }
+
+        /**
+         * Executes one repair attempt while holding {@code parent}'s intrinsic monitor.
+         *
+         * @return the completed iteration result, or {@code null} when the live relation changed
+         * and the caller must derive a new parent and retry
+         */
+        private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentMonitor(
+                Node<A, B> current, Node<A, B> parent) {
+            synchronized (parent) {
+                assert Thread.holdsLock(parent);
+                if (!parent.isStructureLockedByCurrentThread()) {
+                    parent.lockStructureStable();
+                }
+                try {
+                    if (current.parent != parent || !isDirectChild(parent, current)) {
+                        return null;
+                    }
+                    return repairLocalIterationWithParentAndCurrentMonitors(current, parent);
+                } finally {
+                    parent.unlockStructure();
+                }
+            }
+        }
+
+        /**
+         * Executes the repair body while holding both {@code parent}'s and {@code current}'s
+         * intrinsic monitors. Explicit stable structure ownership and structural marking
+         * remain governed by the node's logical structure-ownership protocol.
+         *
+         * @return the completed iteration result, or {@code null} when the live relation changed
+         * and the caller must retry
+         */
+        private static <A extends Comparable<A>, B> LocalRepairResult<A, B> repairLocalIterationWithParentAndCurrentMonitors(
+                Node<A, B> current, Node<A, B> parent) {
+            assert Thread.holdsLock(parent);
+            synchronized (current) {
+                assert Thread.holdsLock(current);
+                current.lockStructureStable();
+                try {
+                    if (current.parent != parent || !isDirectChild(parent, current)) {
+                        System.err.println("this can not happen since parent is locked - but looks like it can");
+                        return null;
+                    }
+                    int computedCurrentHeight = Math.max(heightOf(current.left), heightOf(current.right)) + 1;
+                    int computedCurrentBalance = heightOf(current.left) - heightOf(current.right);
+                    // This skips local rebalance only. Returning the parent transfers the
+                    // outstanding repair obligation upward; it does not terminate repair globally.
+                    if (computedCurrentHeight < 3 ||
+                            (
+                                    computedCurrentHeight == current.height
+                                            && !(computedCurrentBalance > 1 || computedCurrentBalance < -1)
+                            )
+                    ) {
+                        boolean unchanged = computedCurrentHeight == current.height;
+                        if (!unchanged) {
+                            current.recalculateHeightLocked();
+                        }
+                        return new LocalRepairResult<>(parent, parent, false, unchanged, false);
+                    }
+                    Node<A, B> invalidRotationInput = lockChildrenAndRebalance(parent, current);
+                    Node<A, B> nextRepairTarget;
+                    if (invalidRotationInput != null) {
+                        // Invalid rotation input: transfer responsibility downward and repair it first.
+                        nextRepairTarget = invalidRotationInput;
+                    } else if (hasOutstandingRepair(current)) {
+                        nextRepairTarget = current;
+                    } else {
+                        Node<A, B> liveParentAfterLocalRepair = (Node<A, B>) current.parent;
+                        if (hasOutstandingRepair(liveParentAfterLocalRepair)) {
+                            nextRepairTarget = liveParentAfterLocalRepair;
+                        } else if (liveParentAfterLocalRepair == parent) {
+                            nextRepairTarget = null;
+                        } else if (hasOutstandingRepair(parent)) {
+                            nextRepairTarget = parent;
+                        } else {
+                            nextRepairTarget = null;
+                        }
+                    }
+                    boolean rotated = current.parent != parent;
+                    boolean obligationDeferred = invalidRotationInput != null
+                            || (rotated && nextRepairTarget == current);
+                    return new LocalRepairResult<>(nextRepairTarget,
+                            parent, true, false, obligationDeferred);
+                } finally {
+                    current.unlockStructure();
+                }
+            }
+        }
+
+        /**
+         * Local snapshot rebalance entry.
+         * Preconditions: the caller owns the structure locks of {@code parent} and {@code current}.
+         * Acquires direct-child locks for non-null {@code left}/{@code right}, delegates balance
+         * decisions to the five-argument overload, and releases only child locks acquired here.
+         * Ownership of {@code parent}/{@code current} locks remains with the caller.
+         */
+        private static <K extends Comparable<K>, V> Node<K, V> lockChildrenAndRebalance(Node<K, V> parent, Node<K, V> current) {
+
+            Node<K, V> left = current.left;
+            Node<K, V> right = current.right;
+
+            if (left == null) {
+                if (right == null) {
+                    current.recalculateHeightLocked();
+                    return null;
+                } else {
+                    synchronized (right) {
+                        right.lockStructureStable();
+                        try {
+                            return rebalanceWithLockedChildren(parent, current, left, right);
+                        } finally {
+                            right.unlockStructure();
+                        }
+                    }
+                }
+            } else {
+                synchronized (left) {
+                    left.lockStructureStable();
+                    if (right == null) {
+                        try {
+                            return rebalanceWithLockedChildren(parent, current, left, right);
+                        } finally {
+                            left.unlockStructure();
+                        }
+                    } else {
+                        synchronized (right) {
+                            right.lockStructureStable();
+                            try {
+                                return rebalanceWithLockedChildren(parent, current, left, right);
+                            } finally {
+                                right.unlockStructure();
+                                left.unlockStructure();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Local rebalance decision with pre-locked neighborhood.
+         * Expected structure-locked inputs: {@code parent}, {@code current}, and each non-null supplied
+         * direct child ({@code left}, {@code right}).
+         * Chooses and invokes local rebalance action without acquiring or releasing
+         * {@code parent}/{@code current}/{@code left}/{@code right} locks.
+         * Descendant locks required by heavy rebalance helpers are handled in those helpers.
+         */
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceWithLockedChildren(
+                Node<K, V> parent, Node<K, V> current,
+                Node<K, V> left, Node<K, V> right) {
+            int leftHeight = heightOf(left);
+            int rightHeight = heightOf(right);
+            int balance = leftHeight - rightHeight;
+
+            if (balance > 1) {
+                int ll = heightOf(left.left);
+                int lr = heightOf(left.right);
+                if (ll - lr > 1 || ll - lr < -1
+                        || Math.max(ll, lr) + 1 != left.height
+                ) {
+                    // Concurrent work can leave the heavy child temporarily invalid. Rotating
+                    // through it is undefined; transfer repair responsibility downward first.
+                    return left;
+                }
+                // not needed. helps it for performance?
+                /*if (lr > ll) {
+                    Node<K, V> innerGrandchild = left.right;
+                    int gl = heightOf(innerGrandchild.left);
+                    int gr = heightOf(innerGrandchild.right);
+                    if (gl - gr > 1 || gl - gr < -1
+                            || Math.max(gl, gr) + 1 != innerGrandchild.height) {
+                        return innerGrandchild;
+                    }
+                }*/
+                Node<K, V> invalidRotationInput = rebalanceLeftHeavyLocked(parent, current, left);
+                if (invalidRotationInput != null) {
+                    return invalidRotationInput;
+                }
+                return null;
+            } else if (balance < -1) {
+                int rl = heightOf(right.left);
+                int rr = heightOf(right.right);
+                if (rl - rr > 1 || rl - rr < -1
+                        || Math.max(rl, rr) + 1 != right.height
+                ) {
+                    // Concurrent work can leave the heavy child temporarily invalid. Rotating
+                    // through it is undefined; transfer repair responsibility downward first.
+                    return right;
+                }
+                // not needed. helps it for performance?
+                /*if (rl > rr) {
+                    Node<K, V> innerGrandchild = right.left;
+                    int gl = heightOf(innerGrandchild.left);
+                    int gr = heightOf(innerGrandchild.right);
+                    if (gl - gr > 1 || gl - gr < -1
+                            || Math.max(gl, gr) + 1 != innerGrandchild.height) {
+                        return innerGrandchild;
+                    }
+                }*/
+                Node<K, V> invalidRotationInput = rebalanceRightHeavyLocked(parent, current, right);
+                if (invalidRotationInput != null) {
+                    return invalidRotationInput;
+                }
+                return null;
+            }
+            // Only the no-rotation outcome writes the height here. Rotations recalculate the nodes
+            // they move. A descent must leave this height stale: writing it would make current look
+            // consistent on its revisit, and the change would never be propagated to its parent.
+            current.height = Math.max(leftHeight, rightHeight) + 1;
+            return null;
+        }
+
+        protected static <K extends Comparable<K>, V> boolean isDirectChild(Node<K, V> parent, Node<K, V> child) {
+            if (!parent.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            return parent.left == child || parent.right == child;
+        }
+
+        /**
+         * Left-heavy local rebalance.
+         * Expected locked inputs: {@code parent}, {@code current}, and heavy-side child {@code left}.
+         * Acquires and releases additional descendant locks ({@code left.left}/{@code left.right}
+         * and, for double rotation, {@code left.right.left}/{@code left.right.right}) needed to
+         * select and perform single or double rotation.
+         * Rotation calls do not release these locks; caller retains parent/current/left ownership.
+         */
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLocked(
+                Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+
+            Node<K, V> leftLeft = left.left;
+            Node<K, V> leftRight = left.right;
+
+            if (leftLeft == null) {
+                if (leftRight == null) {
+                    return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                } else {
+                    synchronized (leftRight) {
+                        leftRight.lockStructureStable();
+                        try {
+                            return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                        } finally {
+                            leftRight.unlockStructure();
+                        }
+                    }
+                }
+            } else {
+                synchronized (leftLeft) {
+                    leftLeft.lockStructureStable();
+                    if (leftRight == null) {
+                        try {
+                            return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                        } finally {
+                            leftLeft.unlockStructure();
+                        }
+                    } else {
+                        synchronized (leftRight) {
+                            leftRight.lockStructureStable();
+                            try {
+                                return rebalanceLeftHeavyLockedImpl1(parent, current, left, leftLeft, leftRight);
+                            } finally {
+                                leftRight.unlockStructure();
+                                leftLeft.unlockStructure();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLockedImpl1(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftLeft, Node<K, V> leftRight) {
+            int ll2 = heightOf(leftLeft);
+            int lr2 = heightOf(leftRight);
+                /*
+Folgende Prüfung ist auf Balance beschränkt, denn
+Bei einem Knoten mit korrekter Balance, aber zu kleiner gespeicherter Höhe:
+Die Wahl zwischen Einfach- und Doppelrotation nutzt heightOf(rightLeft) > heightOf(rightRight) — also die Höhen der Kinder, nicht die des schweren Kindes selbst. Die Entscheidung ist davon unberührt.
+Nach der Rotation ruft rotateLeftLocked ohnehin right.recalculateHeightLocked() auf. Die veraltete Höhe wird dabei korrigiert.
+Eine zu kleine Höhe lässt balance in rebalanceWithLockedChildren weniger extrem erscheinen. Das führt höchstens dazu, dass eine nötige Rotation ausbleibt — konservativ, nicht gefährlich.
+Für diese Fälle abzusteigen wäre also unnötige Arbeit.
+                */
+            if (ll2 - lr2 > 1 || ll2 - lr2 < -1
+                // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
+            ) {
+                //System.err.println("HEAVY-RECHECK-L left=" + left.key
+                //        + " ll=" + ll2 + " lr=" + lr2 + " h=" + left.height);
+                return left;
+            }
+            if (lr2 > ll2) {
+                Node<K, V> innerLeft = leftRight.left;
+                Node<K, V> innerRight = leftRight.right;
+                if (innerLeft == null) {
+                    if (innerRight == null) {
+                        return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                    } else {
+                        synchronized (innerRight) {
+                            innerRight.lockStructureStable();
+                            try {
+                                return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                            } finally {
+                                innerRight.unlockStructure();
+                            }
+                        }
+                    }
+                } else {
+                    synchronized (innerLeft) {
+                        innerLeft.lockStructureStable();
+                        if (innerRight == null) {
+                            try {
+                                return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                            } finally {
+                                innerLeft.unlockStructure();
+                            }
+                        } else {
+                            synchronized (innerRight) {
+                                innerRight.lockStructureStable();
+                                try {
+                                    return rebalanceLeftHeavyLockedImpl2(parent, current, left, leftRight);
+                                } finally {
+                                    innerRight.unlockStructure();
+                                    innerLeft.unlockStructure();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
+            left.lockedMarkStructureOn();
+            current.rotateRightLocked(parent, current, left);
+            left.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
+            return null;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceLeftHeavyLockedImpl2(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            // Additionally checks stored height here: the inner
+            // grandchild is the pivot and its subtrees are
+            // redistributed onto current and the heavy child, so a
+            // stale height can misplace them.
+            int gl = heightOf(leftRight.left);
+            int gr = heightOf(leftRight.right);
+            if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != leftRight.height) {
+                //System.err.println("RECHECK-WOULD-DESCEND-L leftRight=" + leftRight.key
+                //        + " gl=" + gl + " gr=" + gr + " h=" + leftRight.height);
+                return leftRight;
+            }
+
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
+            left.lockedMarkStructureOn();
+            leftRight.lockedMarkStructureOn();
+            current.rotateLeftRightLocked(parent, current, left, leftRight);
+            leftRight.lockedMarkStructureOff();
+            left.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
+            return null;
+        }
+
+        /**
+         * Right-heavy local rebalance.
+         * Expected locked inputs: {@code parent}, {@code current}, and heavy-side child {@code right}.
+         * Acquires and releases additional descendant locks ({@code right.left}/{@code right.right}
+         * and, for double rotation, {@code right.left.left}/{@code right.left.right}) needed to
+         * select and perform single or double rotation.
+         * Rotation calls do not release these locks; caller retains parent/current/right ownership.
+         */
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            Node<K, V> rightLeft = right.left;
+            Node<K, V> rightRight = right.right;
+            if (rightLeft == null) {
+                if (rightRight == null) {
+                    return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                } else {
+                    synchronized (rightRight){
+                    rightRight.lockStructureStable();
+                    try {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightRight.unlockStructure();
+                    }}
+                }
+            } else {
+                synchronized (rightLeft){
+                rightLeft.lockStructureStable();
+                if (rightRight == null) {
+                    try {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightLeft.unlockStructure();
+                    }
+                } else {synchronized (rightRight){
+                    rightRight.lockStructureStable();
+                    try {
+                        return rebalanceRightHeavyLockedImp1(parent, current, right, rightLeft, rightRight);
+                    } finally {
+                        rightRight.unlockStructure();
+                        rightLeft.unlockStructure();
+                    }
+                }}}
+            }
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLockedImp1(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft, Node<K, V> rightRight) {
+            // Balance only: a stale (too small) stored height on the heavy
+            // child does not affect the single/double decision, which reads
+            // the children's heights, and recalculateHeightLocked() fixes it
+            // during the rotation. A balance violation, however, makes the
+            // rotation undefined.
+            int rl2 = heightOf(rightLeft);
+            int rr2 = heightOf(rightRight);
+            if (rl2 - rr2 > 1 || rl2 - rr2 < -1
+                // do not check height:        || Math.max(rl2, rr2) + 1 != right.height
+            ) {
+                //System.err.println("HEAVY-RECHECK-R right=" + right.key
+                //        + " rl=" + rl2 + " rr=" + rr2 + " h=" + right.height);
+                return right;
+            }
+            if (rl2 > rr2) {
+
+                Node<K, V> innerLeft = rightLeft.left;
+                Node<K, V> innerRight = rightLeft.right;
+
+                if (innerLeft == null) {
+                    if (innerRight == null) {
+                        return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                    } else {
+                        synchronized (innerRight) {
+                            innerRight.lockStructureStable();
+                            try {
+                                return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                            } finally {
+                                innerRight.unlockStructure();
+                            }
+                        }
+                    }
+                } else {
+                    synchronized (innerLeft) {
+                        innerLeft.lockStructureStable();
+                        if (innerRight == null) {
+                            try {
+                                return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                            } finally {
+                                innerLeft.unlockStructure();
+                            }
+                        } else {
+                            synchronized (innerRight) {
+                                innerRight.lockStructureStable();
+                                try {
+                                    return rebalanceRightHeavyLockedImp2(parent, current, right, rightLeft);
+                                } finally {
+                                    innerRight.unlockStructure();
+                                    innerLeft.unlockStructure();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
+            right.lockedMarkStructureOn();
+            current.rotateLeftLocked(parent, current, right);
+            right.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
+            return null;
+        }
+
+        private static <K extends Comparable<K>, V> Node<K, V> rebalanceRightHeavyLockedImp2(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            // Additionally checks stored height here: the inner
+            // grandchild is the pivot and its subtrees are
+            // redistributed onto current and the heavy child, so a
+            // stale height can misplace them.
+            int gl = heightOf(rightLeft.left);
+            int gr = heightOf(rightLeft.right);
+            if (gl - gr > 1 || gl - gr < -1 || Math.max(gl, gr) + 1 != rightLeft.height) {
+//                            System.err.println("RECHECK-WOULD-DESCEND-R rightLeft=" + rightLeft.key
+//                                    + " gl=" + gl + " gr=" + gr + " h=" + rightLeft.height);
+                return rightLeft;
+            }
+
+            parent.lockedMarkStructureOn();
+            current.lockedMarkStructureOn();
+            right.lockedMarkStructureOn();
+            rightLeft.lockedMarkStructureOn();
+            current.rotateRightLeftLocked(parent, current, right, rightLeft);
+            rightLeft.lockedMarkStructureOff();
+            right.lockedMarkStructureOff();
+            current.lockedMarkStructureOff();
+            parent.lockedMarkStructureOff();
+            return null;
+        }
+
+        /**
+         * Replaces one direct child reference under caller-controlled rotation locking.
+         * The caller must own {@code parent}'s structure lock; {@code oldChild} and {@code newChild} are expected
+         * to participate in the caller-controlled locked rotation set.
+         * Replaces exactly the matching direct child reference and updates {@code newChild.parent}.
+         * Performs no lock acquisition or release.
+         */
+        private static <K extends Comparable<K>, V> void replaceChildLocked(Node<K, V> parent, Node<K, V> oldChild, Node<K, V> newChild) {
+            if (!parent.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            if (parent.left == oldChild) {
+                parent.left = newChild;
+            } else if (parent.right == oldChild) {
+                parent.right = newChild;
+            } else {
+                throw new IllegalStateException("AVL rotation parent/child link changed while locked");
+            }
+            if (!newChild.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            newChild.parent = parent;
+        }
+
+
+        /// /////////////////////////////////////////////////
+
+        @Override
+        public boolean isOverRoot() {
+            return this.parent == this;
+        }
+
+        @Override
+        public int compareThisKeyTo(K keyToInsert) {
+            return keyToInsert.compareTo(this.key);
+        }
+
+
+        public int deleteRecursiveNEW(Assigment<K, V> unblockParent, K keyToDelete) {
+            return 1;
+        }
+
+        @Override
+        public Node<K, V> find(K keyToFind) {
             int cmp = keyToFind.compareTo(this.key);
-            AbstractNode<K,V> oldLeft;
-            AbstractNode<K,V> oldRight;
             if (cmp < 0) {
                 // go left
-                synchronized (this){
-                    oldLeft = this.left();
+                Node<K, V> oldLeft = null;
+                synchronized (this) {
+                    if (this.left == null) {
+                        return null;
+                    }
+                    oldLeft = this.left;
                 }
                 if (oldLeft == null) {
-                    return null;
-                }
-                else{
+                    return null;// todo this.left might is a blocker
+                } else {
                     return oldLeft.find(keyToFind);
                 }
             }
             if (cmp > 0) {
                 // go right
-                synchronized (this){
-                    oldRight = this.right();
+                Node<K, V> oldRight = null;
+                synchronized (this) {
+                    if (this.right == null) {
+                        return null;
+                    }
+                    oldRight = this.right;
                 }
                 if (oldRight == null) {
-                    return null;
-                }
-                else{
+                    return null;// todo this.left might is a blocker
+                } else {
                     return oldRight.find(keyToFind);
                 }
             }
             return this;
         }
 
-        @Override
-        NodeBuilder<K,V> delete(K valueToRemove) {
-            int cmp = valueToRemove.compareTo(this.key);
-
-            if (cmp < 0) {
-                // go left
-                AvlTree.AbstractNode<K,V> oldLeft;
-                while(true) {
-                    synchronized (this) {
-                        if (this.left() == null) {
-                            return null;
-                        }
-                        oldLeft = this.left();
-                    }
-                    NodeBuilder<K,V> newLeft = oldLeft.delete(valueToRemove);
-                    synchronized (this) {
-                        if (this.left() == oldLeft) {
-                            if(newLeft == null){
-                                return null;
-                            }
-                            synchronized (newLeft){// TODO macht doch keinen sinn!
-                                AbstractNode<K,V> newLeftBuild = newLeft.build();
-                                if (this.right() != null && this.right() instanceof AvlTree.AbstractBalancedNode<K,V> rightA) {
-                                    synchronized (rightA) {
-                                        AbstractBalancedNode<K, V> newThis = this.createSibling(newLeftBuild, rightA);
-                                        if (newLeftBuild == null || rightA.height > newLeftBuild.height() + 1) {
-                                            // right heavy
-                                            if (rightA.left() == null || (rightA.right() != null && rightA.left().height() <= rightA.right().height())) {
-                                                // RR
-                                                //return rightA.callRotateLeft(this);
-                                                return newThis.rotateLeftNew(rightA);
-                                            } else {
-                                                // RL
-                                                //return rightA.callRotateRightLeft(this);
-                                                return newThis.rotateRightLeftNew(rightA);
-                                            }
-                                        }
-                                    }
-                                }
-                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right());
-                                if(newHeight != this.height){
-                                    if(Math.abs(newHeight - this.height) != 1) {
-                                        System.err.println("Hä4?");
-                                    }
-                                    // we have to decrease this high
-                                    return this.newBuilder(newLeftBuild, this.right());
-                                }
-                                this.left = newLeftBuild;
-                                //AvlTreeValidator.checkNode(this, null, null);
-                                return null;
-                            }
-                        }
-                    }
-                }
+        /**
+         * rotateLeftNEW
+         * Left rotation returns the new root r
+         *
+         * <pre>
+         *     this                r
+         *     /  \              /  \
+         *    x    r    ==>   this   y
+         *        / \         /  \
+         *      rl   y       x    rl
+         * </pre>
+         * <p>
+         * Lock contract: {@code parent}, {@code current}, and {@code right} must be structure-locked.
+         * Optional transfer subtree {@code right.left} must be structure-locked when non-null.
+         * Invariant I2: {@code parent}, {@code current}, and {@code right} must be structurally
+         * marked, because their child pointers change.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
+         */
+        public Node<K, V> rotateLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right) {
+            if (!right.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
             }
-
-            if (cmp > 0){
-                // go right
-                AvlTree.AbstractNode<K,V> oldRight;
-                while(true) {
-                    synchronized (this) {
-                        if (this.right() == null) {
-                            return null;
-                        }
-                        oldRight = this.right();
-                    }
-                    NodeBuilder<K,V> newRight = oldRight.delete(valueToRemove);
-                    synchronized (this) {
-                        if (this.right() == oldRight) {
-                            if(newRight == null){
-                                return null;
-                            }
-                            synchronized (newRight) {// TODO macht doch keinen sinn!
-                                AbstractNode<K,V> newRightBuild = newRight.build();
-                                if (this.left() != null && this.left() instanceof AvlTree.AbstractBalancedNode<K,V> leftA) {
-                                    synchronized (leftA) {
-                                        AbstractBalancedNode<K, V> newThis = this.createSibling(leftA, newRightBuild);
-                                        if (newRightBuild == null || leftA.height > newRightBuild.height() + 1) {
-                                            // left heavy
-                                            if (leftA.right() == null || (leftA.left() != null && leftA.left().height() >= leftA.right().height())) {
-                                                // LL
-                                                //return leftA.callRotateRight(this);
-                                                return newThis.rotateRightNew(leftA);
-                                            } else {
-                                                // LR
-                                                //return leftA.callRotateLeftRight(this);
-                                                return newThis.rotateLeftRightNew(leftA);
-                                            }
-                                        }
-                                    }
-                                }
-                                int newHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), newRightBuild);
-                                if(newHeight != this.height){
-                                    if(Math.abs(newHeight - this.height) != 1) {
-                                        System.err.println("Hä5?");
-                                    }
-                                    // we have to decrease this high
-                                    return this.newBuilder(this.left(), newRightBuild);
-                                }
-                                this.right = newRightBuild;
-                                //AvlTreeValidator.checkNode(this, null, null);
-                                return null;
-                            }
-
-                        }
-                    }
-                }
+            Node<K, V> rightLeft = right.left;
+            if (!current.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
             }
-
-            //if (cmp == 0) {
-            // found node
-            AvlTree.AbstractNode<K,V> oldRight;
-            while(true) {
-
-                synchronized (this) {
-                    if (this.left() == null) {
-                        if (this.right() == null) {
-                            // delete this node - successor not needed
-                            return new NullNodeBuilder<>();
-                        }
-                        // delete this node - successor is right
-                        return this.right().newBuilder();
-                    }
-                    if (this.right() == null) {
-                        // delete this node - successor is left
-                        return this.left().newBuilder();
-                    }
-                    oldRight = this.right();
+            current.right = rightLeft;
+            if (rightLeft != null) {
+                if (!rightLeft.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
                 }
-
-                // delete this node - new value is smallest (left) at right
-                DeleteMinResult<K, V> re = oldRight.deleteMinNew();
-                synchronized (this) {
-                    if (this.right() == oldRight) {
-                        NodeBuilder<K, V> newRight = re.changedNode;
-                        return re.values.newBuilder(this.left(), newRight.build());
-                    }
-                }
-
+                rightLeft.parent = current;
             }
-            //}
+            right.left = current;
+            current.parent = right;
+            replaceChildLocked(parent, current, right);
 
+            current.downRotationGeneration++;
 
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
 
-        }
-
-        DeleteMinResult<K,V> deleteMinNew(){
-            AbstractNode<K,V> oldLeft;
-            while(true) {
-
-                synchronized (this) {
-                    if (this.left() == null) {
-                        if (this.right() == null) {
-                            // delete this node - successor not needed
-                            DeleteMinResult<K,V> re = new DeleteMinResult<>(this);
-                            re.changedNode = new NullNodeBuilder<>();
-                            return re;
-                        }
-                        // delete this node - successor is right
-                        DeleteMinResult<K,V> re = new DeleteMinResult<>(this);
-                        re.changedNode = this.right();
-                        return re;
-                    }
-                    oldLeft = this.left();
-                }
-
-                DeleteMinResult<K,V> re = oldLeft.deleteMinNew();
-                // re.changedNode is newLeft
-                synchronized (this) {
-                    if (this.left() == oldLeft) {
-                        re.changedNode = this.newBuilderRightHeavy(
-                                re.changedNode,
-                                this.right() == null ? new NullNodeBuilder<>() : this.right()
-                        );
-                        return re;
-                    }
-                }
-
-            }
-        }
-
-/*
-        @Override
-        AbstractNodeChangeFlat<K,V> deleteMin(AbstractNode<K,V> ancestorsLeft) {
-            AbstractNode<K,V> oldLeft;
-            while(true) {
-                synchronized (this) {
-                    if (this.left() == null) {
-                        if(this.right() == null){
-                            return new MapNodeChange<>(
-                                    ancestorsLeft,
-                                    this.key,
-                                    this.value(), //this.right().right());
-                                    //this.right().create(this.right().left(), this.right().right())
-                                    null
-                            );
-                        }
-                        else{
-                            //result.change = new NodeChangeToExisting<>(this.right());
-                            synchronized (this.right()) {
-                                return new MapNodeChange<>(
-                                        ancestorsLeft,
-                                        this.key,
-                                        this.value(), //this.right().right());
-                                        //this.right().create(this.right().left(), this.right().right())
-                                        (
-                                        new MapNodeChange<>(this.right().left(), this.right().key(), this.right().value(), this.right().right())
-                                        ).build()
-                                );
-                            }
-                        }
-                    }
-                    oldLeft = this.left();
-                }
-
-                AbstractNodeChange<K,V> change = oldLeft.deleteMin(ancestorsLeft);
-
-                synchronized (this) {
-                    if (this.left() == oldLeft) {
-                        if (change == null) {
-                            return null; // Höhe des Teilbaums hat sich nicht verändert
-                        }
-                        int oldHeight = this.height;
-                        this.left() = change.build();
-
-                        // Rebalancing beim Aufstieg
-                        if (this.right() != null && this.right() instanceof AvlTree.AbstractBalancedNode<K,V> rightA && rightA.height > this.left().height() + 1) {
-                            synchronized (rightA) {
-                                AbstractNode<K, V> rightLeft = rightA.left();
-                                if (rightLeft == null) {
-                                    return this.rotateLeftNew(rightA);
-                                }
-                                AbstractNode<K, V> rightRight = rightA.right();
-                                if (rightRight != null && rightLeft.height() <= rightRight.height()) {
-                                    return this.rotateLeftNew(rightA);
-                                }
-                                return this.rotateRightLeftNew(rightA);
-                            }
-                        }
-
-                        this.height = AbstractBalancedNode.calculateHeight(this.left(), this.right());
-                        if (this.height == oldHeight) {
-                            return null;
-                        }
-                        return this.change(this.left(), this.right());
-                    }
-                }
-            }
-        }
-*/
-
-
-        final synchronized AbstractNodeBuilder<K,V> newBuilder(){
-            return this.newBuilder(this.left(), this.right());
-        }
-
-        @Override
-        abstract AbstractNodeBuilder<K,V> newBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right);
-
-        abstract AvlTree.AbstractBalancedNode<K,V> createSibling(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right);
-
-        // Insert a key into the AVL tree and return the new root of the subtree
-        @Override
-        AbstractNodeBuilder<K,V> insert(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u) {
-            int cmp = keyToInsert.compareTo(this.key);
-            if (cmp < 0){
-                AvlTree.AbstractNode<K,V> oldLeft;
-                AvlTree.AbstractNode<K,V> oldRight;
-                while(true) {
-                    synchronized (this) {
-                        if (this.left() == null) {
-                            //return new SetNodeFactoryN<>(nodeToInsert, this.key, this.right());
-                            return this.newBuilder(this.createLeaf(keyToInsert, v), this.right());
-                        }
-                        oldLeft = this.left();
-                        oldRight = this.right();
-                    }
-                    AbstractNodeBuilder<K,V> newLeft = oldLeft.insert(keyToInsert, v, u);
-                    // If insert was successful (newLeft == null), key is already in oldLeft.
-                    // Even if oldLeft changed in the meantime, we're done.
-                    if(newLeft == null){
-                        if (this.left() != oldLeft) {
-//                            System.err.println("shit inserted " + v.create() + " into left nirvana");
-                        }
-                        return null;
-                    }
-                    synchronized (this) {
-                        // Insert returned structural changes (newLeft != null).
-                        // Only apply if oldLeft hasn't changed; otherwise retry.
-                        if (this.left() != oldLeft) {
-                            // another thread changed this.left() ==> retry
-                            continue;
-                        }
-                        // no other thread changed this.left() in between
-                        synchronized (newLeft) {// TODO macht doch keinen sinn!
-                            if ( //newLeft instanceof AvlTree.AbstractBalancedNode<K,K> newLeftA &&
-                                    newLeft.calculateHeight() - 1 > (this.right() == null ? 0 : this.right().height())) {
-                                // left heavy
-                                if (newLeft.snapshotRight == null ||
-                                    (newLeft.snapshotLeft != null && newLeft.snapshotLeft.height() >= newLeft.snapshotRight.height())) {
-                                    // LL
-                                    return this.rotateRightNew(newLeft);
-                                }
-                                // left.right() HIGHER ==> LR
-                                return this.rotateLeftRightNew(newLeft);
-                            }
-                        }
-                        AbstractNode<K,V> newLeftBuild = newLeft.build();
-                        if(newLeftBuild.height() >= this.height){
-                            if(newLeftBuild.height() > this.height) {
-                                System.err.println("Hä2?");
-                            }
-                            // we have to increase this high
-                            return this.newBuilder(newLeftBuild, this.right());
-                        }
-                        int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(newLeftBuild, this.right());
-                        if(calculatedHeight != this.height) {  //TODO why can this happen needed?
-                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height);
-                            // we have to change this high
-                            return this.newBuilder(newLeftBuild, this.right());
-                        }
-                        if(this.right() != oldRight) {
-                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
-                            // we have to change this high
-                            return this.newBuilder(newLeftBuild, this.right());
-                        }
-
-                        this.left = newLeftBuild;
-                        //AvlTreeValidator.checkNode(this, null, null);
-
-                        return null;
-                        //return new SetNodeFactoryN<>(newLeft, this.key, this.right());
-                    }
-                }
-            }
-            if (cmp > 0){
-                AvlTree.AbstractNode<K,V> oldLeft;
-                AvlTree.AbstractNode<K,V> oldRight;
-                while(true) {
-                    synchronized (this) {
-                        if (this.right() == null) {
-                            return this.newBuilder(this.left(), this.createLeaf(keyToInsert, v));
-                        }
-                        oldLeft = this.left();
-                        oldRight = this.right();
-                    }
-                    AbstractNodeBuilder<K,V> newRight = oldRight.insert(keyToInsert, v, u);
-
-                    // If insert was successful (newRight == null), key is already in oldRight.
-                    // Early return without checking if oldRight changed.
-                    if(newRight == null){
-                        if (this.right() != oldRight) {
-//                            System.err.println("shit inserted " + v.create() + " into right nirvana");
-                        }
-                        return null;
-                    }
-
-                    synchronized (this) {
-                        // Insert returned structural changes. Only apply if oldRight hasn't changed.
-                        if (this.right() != oldRight) {
-                            // another thread changed this.right() ==> retry
-                            continue;
-                        }
-
-
-
-                        // no other thread changed this.right() in between
-                        synchronized (newRight) {// TODO macht doch keinen sinn!
-                            if (//newRight instanceof AvlTree.AbstractBalancedNode<K,K> newRightA &&
-                                    newRight.calculateHeight() - 1 > (this.left() == null ? 0 : this.left().height())) {
-                                // right heavy
-                                if (    newRight.snapshotLeft == null ||
-                                        (newRight.snapshotRight != null && newRight.snapshotLeft.height() <= newRight.snapshotRight.height())) {
-                                    // RR
-                                    return this.rotateLeftNew(newRight);
-                                }
-                                // right.left() HIGHER ==> RL
-                                return this.rotateRightLeftNew(newRight);
-                            }
-                        }
-                        AbstractNode<K,V> newRightBuild = newRight.build();
-                        if(newRightBuild.height() >= this.height){
-                            if(newRightBuild.height() > this.height) {
-                                System.err.println("Hä3?");
-                            }
-                            // we have to increase this high
-                            return this.newBuilder(this.left(), newRightBuild);
-                        }
-                        //TODO needed? this.height = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), this.right());
-                        int calculatedHeight = AvlTree.AbstractBalancedNode.calculateHeight(this.left(), newRightBuild);
-                        if(calculatedHeight != this.height()) {
-                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
-                            // we have to change this high
-                            return this.newBuilder(this.left(), newRightBuild);
-                        }
-                        if(this.left() != oldLeft) {
-                            //System.out.println("Knoten-Metrik 'height' ist inkonsistent bei Key " + key + ": " + calculatedHeight + "!=" + this.height());
-                            // we have to change this high
-                            return this.newBuilder(this.left(), newRightBuild);
-                        }
-                        this.right = newRightBuild;
-                        // AvlTreeValidator.checkNode(this, null, null);  // Removed: masked concurrency bugs
-                        return null;
-                    }
-                }
-            }
-            // insert in this node ==> replace data
-            throw new RuntimeException("this is not expected in concurrency test this.key: '" + this.key + "' key2insert: '" + keyToInsert + "' this.value: '" + this.value() + "' value2insert: '" + u.update(this.value()) + "'");
-            //
-            //synchronized (this) {
-            //    this.updateValue( u );
-            //    return null;//new SetNodeFactory<>(this.left(), this.key, this.right());
-            //}
-
-        }
-
-        abstract void updateValue(AvlTree.ValueUpdate<V> valueUpdater);
-
-        abstract void setValue(V newValue);
-
-        // LL ok
-        private AbstractNodeBuilder<K,V> rotateRightNew(AbstractNodeBuilder<K,V> newRoot) {
-            // Perform rotation
-            // newRoot is new ==> we can change it
-            //newRoot.right() = this.createSibling(newRoot.right(), this.right());//TODO thats ok if newRoot is thread local
-            newRoot = newRoot.build().newBuilder(newRoot.snapshotLeft, this.createSibling(newRoot.snapshotRight, this.right()));
-            // Update heights
-            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left(), newRoot.right());
-            return newRoot;
-        }
-
-        // LL ok
-        private AbstractNodeBuilder<K,V> rotateRightNew(AvlTree.AbstractBalancedNode<K,V> newRoot) {
-            // Perform rotation
-            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(newRoot.right(), this.right());
-            // newRoot is not new ==> make it new
-            return newRoot.newBuilder(newRoot.left(), newThis);
-        }
-
-        // RR ok
-        private AbstractNodeBuilder<K,V> rotateLeftNew(AbstractNodeBuilder<K,V> newRoot) {
-            // newRoot is new ==> we can change it
-            // Perform rotation
-            //newRoot.left() = this.createSibling(this.left(), newRoot.left());//TODO thats ok if newRoot is thread local
-            newRoot = newRoot.build().newBuilder(this.createSibling(this.left(), newRoot.snapshotLeft), newRoot.snapshotRight);
-            //newRoot.height = AvlTree.AbstractBalancedNode.calculateHeight(newRoot.left(), newRoot.right());
-            return newRoot;
-        }
-
-        // RR ok
-        AbstractNodeBuilder<K,V> rotateLeftNew(AvlTree.AbstractBalancedNode<K,V> newRoot) {
-            // Perform rotation
-            AvlTree.AbstractBalancedNode<K,V> newThis = this.createSibling(this.left(), newRoot.left());
-            // newRoot is not new ==> make it new
-            return newRoot.newBuilder(newThis, newRoot.right());
-        }
-
-        // LR ok
-        private AbstractNodeBuilder<K,V> rotateLeftRightNew(AbstractNodeBuilder<K,V> newLeft) {
-            // newLeft is new ==> update it
-            AvlTree.AbstractNode<K,V> newLeftRight = newLeft.snapshotRight; // but remember data before update
-            //newLeft.right() = newLeft.right().left();//TODO thats ok if newRoot is thread local
-            newLeft = newLeft.build().newBuilder(newLeft.snapshotLeft, newLeft.snapshotRight.left());
-            //newLeft.height = AvlTree.AbstractBalancedNode.calculateHeight(newLeft.left(), newLeft.right());
-            return newLeftRight.newBuilder(
-                    newLeft.build(),
-                    this.createSibling(newLeftRight.right(), this.right())
-            );
-        }
-
-        // LR ok
-        private AbstractNodeBuilder<K,V> rotateLeftRightNew(AvlTree.AbstractBalancedNode<K,V> newLeft) {
-            // newLeft is not new ==> make it new
-            return newLeft.right().newBuilder(
-                    newLeft.createSibling(newLeft.left(), newLeft.right().left()),
-                    this.createSibling(newLeft.right().right(), this.right())
-            );
-        }
-
-        // RL ok
-        private AbstractNodeBuilder<K,V> rotateRightLeftNew(AbstractNodeBuilder<K,V> newRight) {
-            // newRight is new ==> update it
-            AvlTree.AbstractNode<K,V> newRightLeft = newRight.snapshotLeft; // but remember data before update
-            //newRight.left() = newRight.left().right();//TODO thats ok if newRoot is thread local
-            newRight = newRight.build().newBuilder(newRight.snapshotLeft.right(), newRight.snapshotRight);
-            //newRight.height = AvlTree.AbstractBalancedNode.calculateHeight(newRight.left(), newRight.right());
-            return newRightLeft.newBuilder(
-                    this.createSibling(this.left(), newRightLeft.left()),
-                    newRight.build()
-            );
-        }
-
-        // RL ok
-        AbstractNodeBuilder<K,V> rotateRightLeftNew(AvlTree.AbstractBalancedNode<K, V> newRight) {
-            // newRight is not new ==> make it new
-            return newRight.left().newBuilder(
-                    this.createSibling(this.left(), newRight.left().left()),
-                    newRight.createSibling(newRight.left().right(), newRight.right())
-            );
-        }
-
-    }
-
-    private static abstract class AbstractLeafNode<K extends Comparable<K>, V> extends AvlTree.AbstractNode<K,V> {
-
-        private final K key;
-        //protected int height;
-
-        AbstractLeafNode(K key) {
-            this.key = key;
-        }
-
-        @Override
-            // Insert a key into the AVL tree and return the new root of the subtree
-        AbstractNodeBuilder<K,V> insert(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u) {
-            synchronized (this) {
-                int cmp = keyToInsert.compareTo(this.key);
-                if (cmp < 0){
-                    return this.newBuilder(this.createLeaf(keyToInsert, v), null);
-                }
-                if (cmp > 0){
-                    return this.newBuilder(null, this.createLeaf(keyToInsert, v));
-                }
-                // replace data
-                this.updateValue( u );
-                throw new RuntimeException("this is not expected in concurrency test this.key: '" + this.key + "' key2insert: '" + keyToInsert + "' this.value: '" + this.value() + "' value2insert: '" + u.update(this.value()) + "'");
-                //return null;
-            }
+            return right;
         }
 
         /**
-         * Returns the value stored in this leaf node.
+         * rotateRightNEW
+         * Right rotation returns the new root l
          *
-         * @return the leaf node value
+         * <pre>
+         *         this                l
+         *         /  \               / \
+         *        l    y     ==>     x  this
+         *       / \                    /  \
+         *      x   lr                lr    y
+         * </pre>
+         * <p>
+         * Lock contract: {@code parent}, {@code current}, and {@code left} must be structure-locked.
+         * Optional transfer subtree {@code left.right} must be structure-locked when non-null.
+         * Invariant I2: {@code parent}, {@code current}, and {@code left} must be structurally
+         * marked, because their child pointers change.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
          */
-        @Override
-        public abstract V value();
-
-        abstract void updateValue(AvlTree.ValueUpdate<V> valueUpdater);
-
-        abstract void setValue(V v);
-
-        @Override
-        AvlTree.AbstractNode<K,V> find(K keyToFind) {
-            if (keyToFind.compareTo(this.key) == 0) {
-                return this;
+        public Node<K, V> rotateRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left) {
+            if (!left.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
             }
-            return null;
-        }
-
-        @Override
-        AbstractNodeBuilder<K,V> delete(K keyToDelete) {
-            if (keyToDelete.compareTo(this.key) == 0) {
-                // delete this
-                return new NullNodeBuilder<>();
+            Node<K, V> leftRight = left.right;
+            if (!current.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
             }
-            // nothing to do because keyToDelete was not found
-            return null;
+            current.left = leftRight;
+            if (leftRight != null) {
+                if (!leftRight.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
+                }
+                leftRight.parent = current;
+            }
+            left.right = current;
+            current.parent = left;
+            replaceChildLocked(parent, current, left);
+
+            current.downRotationGeneration++;
+
+            current.recalculateHeightLocked();
+            left.recalculateHeightLocked();
+
+            return left;
         }
 
-        @Override
-        public AvlTree.AbstractNode<K,V> left() {
-            return null;
+        /**
+         * Lock contract: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
+         * must be structure-locked.
+         * Invariant I2: {@code parent}, {@code current}, {@code left}, and {@code leftRight}
+         * must be structurally marked.
+         * Optional middle transfer subtrees {@code leftRight.left} and {@code leftRight.right}
+         * must be structure-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
+         */
+        public Node<K, V> rotateLeftRightLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> left, Node<K, V> leftRight) {
+            if (!leftRight.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> middleLeft = leftRight.left;
+            Node<K, V> middleRight = leftRight.right;
+
+            if (!left.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            left.right = middleLeft;
+            if (middleLeft != null) {
+                if (!middleLeft.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
+                }
+                middleLeft.parent = left;
+            }
+            if (!current.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            current.left = middleRight;
+            if (middleRight != null) {
+                if (!middleRight.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
+                }
+                middleRight.parent = current;
+            }
+
+            leftRight.left = left;
+            left.parent = leftRight;
+
+            left.downRotationGeneration++;
+
+            leftRight.right = current;
+            current.parent = leftRight;
+
+            replaceChildLocked(parent, current, leftRight);
+
+            current.downRotationGeneration++;
+
+            left.recalculateHeightLocked();
+            current.recalculateHeightLocked();
+            leftRight.recalculateHeightLocked();
+
+            return leftRight;
         }
 
-        @Override
-        public AvlTree.AbstractNode<K,V> right() {
-            return null;
+        /**
+         * Lock contract: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
+         * must be structure-locked.
+         * Invariant I2: {@code parent}, {@code current}, {@code right}, and {@code rightLeft}
+         * must be structurally marked.
+         * Optional middle transfer subtrees {@code rightLeft.left} and {@code rightLeft.right}
+         * must be structure-locked when non-null.
+         * Rewires parent/child pointers and recalculates affected heights.
+         * Performs no lock acquisition or release; caller retains lock ownership after return.
+         */
+        public Node<K, V> rotateRightLeftLocked(Node<K, V> parent, Node<K, V> current, Node<K, V> right, Node<K, V> rightLeft) {
+            if (!rightLeft.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            Node<K, V> middleLeft = rightLeft.left;
+            Node<K, V> middleRight = rightLeft.right;
+
+            if (!current.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            current.right = middleLeft;
+            if (middleLeft != null) {
+                if (!middleLeft.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
+                }
+                middleLeft.parent = current;
+            }
+            if (!right.isStructureLockedByCurrentThread()) {
+                System.err.println("not locked");
+            }
+            right.left = middleRight;
+            if (middleRight != null) {
+                if (!middleRight.isStructureLockedByCurrentThread()) {
+                    System.err.println("not locked");
+                }
+                middleRight.parent = right;
+            }
+
+            rightLeft.left = current;
+            current.parent = rightLeft;
+            rightLeft.right = right;
+            right.parent = rightLeft;
+
+            right.downRotationGeneration++;
+
+            replaceChildLocked(parent, current, rightLeft);
+
+            current.downRotationGeneration++;
+
+            current.recalculateHeightLocked();
+            right.recalculateHeightLocked();
+            rightLeft.recalculateHeightLocked();
+
+            return rightLeft;
         }
 
-        @Override
-        public int height() {
-            return 1;
+////////////////////////////////////////////////////
+    }
+
+    public static abstract class AbstractNode<K extends Comparable<K>, V> implements Entry<K, V> {
+
+        public final K key;
+        volatile V value;
+
+        public abstract boolean isOverRoot();
+
+        public abstract int compareThisKeyTo(K keyToInsert);
+
+        private AbstractNode(K key, V value) {
+            this.key = key;
+            this.value = value;
+
         }
+
+        public abstract int height();
+
+        public abstract AbstractNode<K, V> right();
+
+        public abstract AbstractNode<K, V> left();
 
         @Override
         public K key() {
             return this.key;
         }
 
-        /*
         @Override
-        AbstractNodeChangeFlat<K,V> deleteMin(AbstractNode<K,V> ancestorsLeft) {
-            synchronized (this) {
-                return new MapNodeChange<>(
-                        ancestorsLeft,
-                        this.key,
-                        this.value(), //this.right().right());
-                        //this.right().create(this.right().left(), this.right().right())
-                        null
-                );
-            }
-        }*/
+        public V value() {
+            return this.value;
+        }
 
-        DeleteMinResult<K,V> deleteMinNew(){
-            DeleteMinResult<K,V> re = new DeleteMinResult<>(this);
-            re.changedNode = new NullNodeBuilder<>();
-            return re;
+        public abstract Node<K, V> find(K keyToFind);
+
+    }
+
+    @FunctionalInterface
+    interface Assigment<K extends Comparable<K>, V> {
+        void assign(Node<K, V> newNode);
+    }
+
+    public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V> {
+
+        protected RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+            super(parent, left, key, value, right, height);
+        }
+
+        //public int insertRecursiveNEW2(String path, NodeBlocker<K, V> blocker, OperationInt makeThisParentsChild, K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+
+        //    return 0;
+        //}
+
+        @Override
+        public int compareThisKeyTo(K keyToInsert) {
+            return 1;
+        }
+
+        public int recursiveSize() { // TODO use TreeIterable.size() instead of this
+            if(this.right == null){
+                return 0;
+            }
+            return this.right.recursiveSize();
         }
 
     }
 
-    static abstract class AbstractTree<K extends Comparable<K>, V> {
+    public static abstract class AbstractTree<K extends Comparable<K>, V> {
 
-        private AvlTree.AbstractNode<K,V> root = null;
+        public volatile RootRoot<K, V> rootroot;
 
-        public AvlTree.AbstractNode<K,V> getRoot(){
-            return this.root;
+        public AbstractTree() {
+            this(new RootRoot<>(null, null, null, null, null, 1));
         }
 
-        abstract AvlTree.AbstractLeafNode<K,V> create(K keyToInsert, AvlTree.ValueFactory<V> valueFactory);
-
-        void insert(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u) {
-
-            while(true) {
-                AvlTree.AbstractNode<K,V> theRoot;
-                synchronized(this) {
-                    if(this.root == null){
-                        this.root = this.create(keyToInsert, v);
-                        return;
-                    }
-                    theRoot = this.root;
-                }
-                NodeBuilder<K,V> newRoot = theRoot.insert(keyToInsert, v, u);
-                synchronized (this) {
-                    // If insert was successful (newRoot == null), the key is already in the tree
-                    // somewhere within theRoot. Even if root changed, we can safely return
-                    // because the key won't be re-inserted on retry.
-                    if(newRoot == null){
-                        return;
-                    }
-                    // Insert returned a new root node to be applied.
-                    // Only update if theRoot hasn't changed; otherwise retry.
-                    if (this.root != theRoot) {
-                        // another thread changed this.root ==> retry
-                        continue;
-                    }
-                    // no other thread changed this.root in between
-                    this.root = newRoot.build();
-                    return;
-                }
+        /**
+         * Supplies a fresh, empty sentinel without calling overridable methods.
+         */
+        protected AbstractTree(RootRoot<K, V> rootroot) {
+            if (rootroot == null || rootroot.parent != null
+                    || rootroot.left != null || rootroot.right != null
+                    || rootroot.key != null || rootroot.value != null
+                    || rootroot.height != 1) {
+                throw new IllegalArgumentException("Expected a fresh, empty root sentinel");
             }
-
+            rootroot.parent = rootroot;
+            this.rootroot = rootroot;
         }
 
-        void deleteFromTree(K keyToDelete) {
-            if(keyToDelete == null){
-                //throw new NullPointerException("can not delete null");
-                return;
-            }
-            while(true) {
-                AvlTree.AbstractNode<K,V> theRoot;
-                synchronized (this) {
-                    if (this.root == null) {
-                        return;
-                    }
-                    theRoot = this.root;
-                }
+        public Node<K, V> getRoot() {
+            return this.rootroot.right;
+        }
 
-                NodeBuilder<K,V> newRoot = theRoot.delete(keyToDelete);
-                synchronized (this) {
-                    // If delete was successful (newRoot == null), no structural change needed.
-                    // Key is already deleted from theRoot, so safely return.
-                    if(newRoot == null){
-                        return;
-                    }
-                    // Delete returned a new root node to be applied.
-                    // Only update if theRoot hasn't changed; otherwise retry.
-                    if (this.root != theRoot) {
-                        // another thread changed this.root ==> retry
-                        continue;
-                    }
-                }
-                // no other thread changed this.root in between
-                this.root = newRoot.build();
-                return;
+        public int insertOrReplace(K keyToInsert, ValueFactory<V> valueFactory) {
+            insertOptimistically(keyToInsert, valueFactory, null);
+            return 0;
+        }
+
+        public int insertOrUpdate(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            if (valueUpdate == null) {
+                throw new IllegalArgumentException("valueUpdate must not be null");
+            }
+            insertOptimistically(keyToInsert, valueFactory, valueUpdate);
+            return 0;
+        }
+
+        /**
+         * @deprecated use {@link #insertOrUpdate(Comparable, ValueFactory, ValueUpdate)}
+         */
+        @Deprecated
+        public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            return this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
+        }
+
+        private static boolean isExpectedChild(Node<?, ?> parent, Node<?, ?> child, boolean expectedLeft) {
+            return child.parent == parent && (expectedLeft ? parent.left == child : parent.right == child);
+        }
+
+        private static long structureVersionOf(Node<?, ?> node) {
+            return node.structureVersion;
+        }
+
+        private static final class OptimisticTraversalAnchor<K extends Comparable<K>, V> {
+            private final Node<K, V> current;
+            private final Node<K, V> parent;
+            private final long parentVersion;
+            private final int currentDownRotationGeneration;
+            private final int parentDownRotationGeneration;
+            private final boolean currentIsLeft;
+
+            private OptimisticTraversalAnchor(Node<K, V> current, Node<K, V> parent, long parentVersion,
+                                              int currentDownRotationGeneration, int parentDownRotationGeneration, boolean currentIsLeft) {
+                this.current = current;
+                this.parent = parent;
+                this.parentVersion = parentVersion;
+                this.currentDownRotationGeneration = currentDownRotationGeneration;
+                this.parentDownRotationGeneration = parentDownRotationGeneration;
+                this.currentIsLeft = currentIsLeft;
             }
         }
 
-        //abstract AbstractLeafNode<K,V> createNewLeaf(K key, V value);
+        private static final class OptimisticInsertTraversalState<K extends Comparable<K>, V> {
+            private Node<K, V> current;
+            private int expectedCurrentDownRotationGeneration;
+            private Node<K, V> expectedParent;
+            private long expectedParentVersion;
+            private int expectedParentDownRotationGeneration;
+            private boolean expectedLeft;
+            private Node<K, V> expectedGrandParent;
+            private int expectedGrandParentDownRotationGeneration;
+            private Node<K, V> expectedGreatGrandParent;
+            private int expectedGreatGrandParentDownRotationGeneration;
 
-        private AvlTree.AbstractNode<K,V> find(K keyToFind) {
-            if(keyToFind == null){
-                //throw new NullPointerException("can not find null");
+            private void descendToChild(
+                    Node<K, V> child,
+                    long currentVersion,
+                    int currentDownRotationGeneration,
+                    boolean childIsLeft,
+                    int childDownRotationGeneration) {
+                expectedGreatGrandParent = expectedGrandParent;
+                expectedGreatGrandParentDownRotationGeneration = expectedGrandParentDownRotationGeneration;
+                expectedGrandParent = expectedParent;
+                expectedGrandParentDownRotationGeneration = expectedParentDownRotationGeneration;
+                expectedParent = current;
+                expectedParentVersion = currentVersion;
+                expectedParentDownRotationGeneration = currentDownRotationGeneration;
+                expectedLeft = childIsLeft;
+                current = child;
+                expectedCurrentDownRotationGeneration = childDownRotationGeneration;
+            }
+
+            private void applyRecoveredAnchor(
+                    OptimisticTraversalAnchor<K, V> anchor) {
+                expectedParent = anchor.parent;
+                expectedParentVersion = anchor.parentVersion;
+                expectedCurrentDownRotationGeneration = anchor.currentDownRotationGeneration;
+                expectedParentDownRotationGeneration = anchor.parentDownRotationGeneration;
+                expectedLeft = anchor.currentIsLeft;
+                // Recovery re-anchors traversal at parent/current, so older ancestor candidates are no longer valid.
+                // Their generation values stay unchanged because they are ignored while the candidate reference is null.
+                expectedGrandParent = null;
+                expectedGreatGrandParent = null;
+            }
+        }
+
+        private static <K extends Comparable<K>, V> OptimisticTraversalAnchor<K, V> tryCreateRecoveryAnchor(
+                Node<K, V> candidate, int expectedDownRotationGeneration) {
+            if (candidate == null || candidate instanceof AvlTree.RootRoot<?, ?>) {
                 return null;
             }
 
-            AvlTree.AbstractNode<K,V> theRoot;
-            synchronized(this) {
-                if(this.root == null){
-                    return null;
-                }
-                theRoot = this.root;
+            long candidateVersion = candidate.structureVersion;
+            if ((candidateVersion & 1L) != 0L
+                    || candidate.downRotationGeneration != expectedDownRotationGeneration
+                    || !(candidate.parent instanceof Node<?, ?>)) {
+                return null;
             }
 
-            return theRoot.find(keyToFind);
+            Node<K, V> parent = (Node<K, V>) candidate.parent;
+            long parentVersion = parent.structureVersion;
+            if ((parentVersion & 1L) != 0L) {
+                return null;
+            }
+
+            int parentDownRotationGeneration = parent.downRotationGeneration;
+            boolean currentIsLeft = parent.left == candidate;
+            if ((!currentIsLeft && parent.right != candidate)
+                    || candidate.parent != parent
+                    || candidate.structureVersion != candidateVersion
+                    || candidate.downRotationGeneration != expectedDownRotationGeneration
+                    || parent.structureVersion != parentVersion) {
+                return null;
+            }
+
+            return new OptimisticTraversalAnchor<>(candidate, parent, parentVersion,
+                    expectedDownRotationGeneration, parentDownRotationGeneration, currentIsLeft);
+        }
+
+        private static <K extends Comparable<K>, V> OptimisticTraversalAnchor<K, V> findRecoveryAnchor(
+                Node<K, V> candidate1, int candidate1DownRotationGeneration,
+                Node<K, V> candidate2, int candidate2DownRotationGeneration,
+                Node<K, V> candidate3, int candidate3DownRotationGeneration,
+                Node<K, V> candidate4, int candidate4DownRotationGeneration) {
+            OptimisticTraversalAnchor<K, V> anchor =
+                    tryCreateRecoveryAnchor(candidate1, candidate1DownRotationGeneration);
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate2, candidate2DownRotationGeneration);
+            }
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate3, candidate3DownRotationGeneration);
+            }
+            if (anchor == null) {
+                anchor = tryCreateRecoveryAnchor(candidate4, candidate4DownRotationGeneration);
+            }
+            return anchor;
+        }
+
+        private static void retryRootBusy(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
+        }
+
+        private static void retryNodeBusy(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
+        }
+
+        private static void retryEdgeChanged(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
+        }
+
+        private static void retryAfterPublicationValidation(int insertRetryCount) {
+            Node.retryBackoff(insertRetryCount);
+        }
+
+        /**
+         * Performs optimistic descent, the publication commit, and the transition to repair.
+         *
+         * <p>Active marked repair takes precedence during descent: insert owns no structure lock and
+         * retries or recovers when versions, relations, or rotation generations invalidate its
+         * snapshot.</p>
+         *
+         * <p>At an empty edge, insert briefly acquires marked ownership, revalidates, and publishes
+         * the fresh node. This is the only insert-side structural commit and the narrow exception to
+         * repair priority. Publication ends the insert phase and creates the repair obligation.</p>
+         *
+         * <p>Existing-key replacement is last-write-wins and lock-free with respect to value state;
+         * atomic update is independently serialized by the lazy node value lock.</p>
+         */
+        private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int insertRetryCount = 0;
+            OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
+
+            retryInsertAtRoot:
+            while (true) {
+                long rootVersion = structureVersionOf(this.rootroot);
+                if ((rootVersion & 1L) != 0L) {
+                    retryRootBusy(++insertRetryCount);
+                    continue;
+                }
+
+                state.current = this.rootroot.right;
+                state.expectedCurrentDownRotationGeneration =
+                        state.current == null ? 0 : state.current.downRotationGeneration;
+                if (structureVersionOf(this.rootroot) != rootVersion) {
+                    retryEdgeChanged(++insertRetryCount);
+                    continue;
+                }
+
+                if (state.current == null) {
+                    synchronized (this.rootroot){
+                    ((Node<K, V>) this.rootroot).lockStructureStable();
+                    try {
+                        if (structureVersionOf(this.rootroot) != rootVersion || this.rootroot.right != null) {
+                            retryAfterPublicationValidation(++insertRetryCount);
+                            continue;
+                        }
+                        Node<K, V> first = Node.create(this.rootroot, keyToInsert, valueFactory);
+                        ((Node<K, V>) this.rootroot).lockedMarkStructureOn();
+                        this.rootroot.right = first;
+                        this.rootroot.recalculateHeightLocked();
+                        return;
+                    } finally {
+                        this.rootroot.unlockStructure();
+                    }}
+                }
+
+                state.expectedParent = this.rootroot;
+                state.expectedParentVersion = rootVersion;
+                state.expectedParentDownRotationGeneration = 0;
+                state.expectedLeft = false;
+                state.expectedGrandParent = null;
+                state.expectedGrandParentDownRotationGeneration = 0;
+                state.expectedGreatGrandParent = null;
+                state.expectedGreatGrandParentDownRotationGeneration = 0;
+                while (true) {
+                    long currentVersion = state.current.structureVersion;
+                    if ((currentVersion & 1L) != 0L) {
+                        retryNodeBusy(++insertRetryCount);
+                        continue;
+                    }
+
+                    int currentDownRotationGeneration = state.current.downRotationGeneration;
+
+                    if (structureVersionOf(state.expectedParent) != state.expectedParentVersion) {
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                state.current, state.expectedCurrentDownRotationGeneration,
+                                state.expectedParent, state.expectedParentDownRotationGeneration,
+                                state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
+                        if (anchor == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
+                        continue;
+                    }
+
+                    if (!isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                state.current, state.expectedCurrentDownRotationGeneration,
+                                state.expectedParent, state.expectedParentDownRotationGeneration,
+                                state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
+                        if (anchor == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
+                        continue;
+                    }
+
+                    int cmp = keyToInsert.compareTo(state.current.key);
+                    Node<K, V> selectedChild = cmp < 0 ? state.current.left : cmp > 0 ? state.current.right : null;
+                    int childDownRotationGeneration =
+                            selectedChild == null ? 0 : selectedChild.downRotationGeneration;
+
+                    // cmp and selectedChild came from an optimistic snapshot of state.current;
+                    // this version recheck closes the race before acting on that snapshot.
+                    if (state.current.structureVersion != currentVersion) {
+                        retryEdgeChanged(++insertRetryCount);
+                        if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
+                            continue;
+                        }
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                state.expectedParent, state.expectedParentDownRotationGeneration,
+                                state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                null, 0);
+                        if (anchor == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
+                        continue;
+                    }
+
+                    if (structureVersionOf(state.expectedParent) != state.expectedParentVersion) {
+                        retryEdgeChanged(++insertRetryCount);
+                        OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                state.current, state.expectedCurrentDownRotationGeneration,
+                                state.expectedParent, state.expectedParentDownRotationGeneration,
+                                state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration);
+                        if (anchor == null) {
+                            continue retryInsertAtRoot;
+                        }
+                        state.current = anchor.current;
+                        state.applyRecoveredAnchor(anchor);
+                        continue;
+                    }
+
+                    if (cmp == 0) {
+                        if (valueUpdate == null) {
+                            state.current.value = valueFactory.create();
+                        } else {
+                            state.current.updateValue(valueUpdate);
+                        }
+                        return;
+                    }
+
+                    if (selectedChild != null) {
+                        state.descendToChild(
+                                selectedChild,
+                                currentVersion,
+                                currentDownRotationGeneration,
+                                cmp < 0,
+                                childDownRotationGeneration);
+                        continue;
+                    }
+
+                    Node<K, V> recoveredTraversalTarget = null;
+                    //try {
+                        //synchronized (state.current) {
+                        state.current.lockStructureStable();
+                        recoveredTraversalTarget = state.current;
+                        try {
+                            if (state.current.structureVersion != currentVersion) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                if (state.current.downRotationGeneration == state.expectedCurrentDownRotationGeneration) {
+                                    continue;
+                                }
+                                OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                        state.expectedParent, state.expectedParentDownRotationGeneration,
+                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (anchor == null) {
+                                    continue retryInsertAtRoot;
+                                }
+                                // In both recovery branches below, state.current is still the structure-owned node.
+                                // recoveredTraversalTarget carries the next traversal cursor; finally unlocks state.current first, then applies that handoff.
+                                recoveredTraversalTarget = anchor.current;
+                                state.applyRecoveredAnchor(anchor);
+                                continue;
+                            }
+                            if (structureVersionOf(state.expectedParent) != state.expectedParentVersion
+                                    || !isExpectedChild(state.expectedParent, state.current, state.expectedLeft)) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                OptimisticTraversalAnchor<K, V> anchor = findRecoveryAnchor(
+                                        state.expectedParent, state.expectedParentDownRotationGeneration,
+                                        state.expectedGrandParent, state.expectedGrandParentDownRotationGeneration,
+                                        state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
+                                        null, 0);
+                                if (anchor == null) {
+                                    continue retryInsertAtRoot;
+                                }
+                                recoveredTraversalTarget = anchor.current;
+                                state.applyRecoveredAnchor(anchor);
+                                continue;
+                            }
+
+                            Node<K, V> actualChild = cmp < 0 ? state.current.left : state.current.right;
+                            if (actualChild != null) {
+                                retryAfterPublicationValidation(++insertRetryCount);
+                                continue;
+                            }
+
+                            Node<K, V> inserted = Node.create(state.current, keyToInsert, valueFactory);
+                            state.current.lockedMarkStructureOn();
+                            if (cmp < 0) {
+                                state.current.publishChildLocked(inserted, true);
+                            } else {
+                                state.current.publishChildLocked(inserted, false);
+                            }
+                            state.current.lockedMarkStructureOff();
+
+                            // Phase boundary: the fresh node is now reachable and the insert phase
+                            // becomes repair. No other insert could have reached this node before publication.
+                            // Repair starts whenever the target's height changes: always for a first child,
+                            // and for a second child when an in-flight repair already raised the other
+                            // child's stored height. Updating the height here without repair would drop
+                            // the obligation towards the target's parent.
+                            boolean targetHeightChanges =
+                                    Math.max(Node.heightOf(state.current.left), Node.heightOf(state.current.right)) + 1
+                                            != state.current.height;
+                            if (targetHeightChanges) {
+                                state.current.rebalanceRepairWithWriteLocks(inserted);
+                            }
+                            return;
+                            // Ownership contract: unlock the originally locked state.current, then hand traversal
+                            // over via recoveredTraversalTarget (either that original node or a recovered node).
+                        } finally {
+                            if (state.current.isStructureLockedByCurrentThread()) {
+                                state.current.unlockStructure();
+                            }
+                            state.current = recoveredTraversalTarget;
+                        }
+                        //}
+                    //}finally {
+
+                    //}
+                }
+            }
+        }
+
+        // hand over hand
+
+        public int deleteRecursiveNEW(K keyToDelete) {
+            this.rootroot.deleteRecursiveNEW((theSuccessor) -> {
+                synchronized (this) {
+                }
+            }, keyToDelete);
+            return 0;
         }
 
         public V findInTree(K keyToFind) {
-            AvlTree.AbstractNode<K,V> result = this.find(keyToFind);
-            if(result == null){
-                return null;
+            Node<K, V> selectedChild = this.rootroot.right;
+            while (selectedChild != null) {
+                int cmp = keyToFind.compareTo(selectedChild.key);
+                if (cmp == 0) {
+                    return selectedChild.value;
+                }
+                selectedChild = cmp < 0 ? selectedChild.left : selectedChild.right;
             }
-            return result.value();
-        }
-
-        // Utility functions for traversal
-        void preOrder(AvlTree.AbstractNode<K,V> node) {
-            if (node != null) {
-                System.out.print(node.key() + " ");
-                preOrder(node.left());
-                preOrder(node.right());
-            }
-        }
-
-        void inOrder(AvlTree.AbstractNode<K,V> node) {
-            if (node != null) {
-                inOrder(node.left());
-                System.out.print(node.key() + " ");
-                inOrder(node.right());
-            }
-        }
-
-        void reverseOrder(AvlTree.AbstractNode<K,V> node) {
-            if (node != null) {
-                reverseOrder(node.right());
-                System.out.print(node.key() + " ");
-                reverseOrder(node.left());
-            }
-        }
-
-        void postOrder(AvlTree.AbstractNode<K,V> node) {
-            if (node != null) {
-                postOrder(node.left());
-                postOrder(node.right());
-                System.out.print(node.key() + " ");
-            }
-        }
-
-    }
-
-
-    private static class SetNodeBuilderRightHeavy<K extends Comparable<K>> extends AbstractNodeBuilderRightHeavy<K,K> {
-
-        private final K key;
-
-        SetNodeBuilderRightHeavy(NodeBuilder<K,K> left, K key, NodeBuilder<K,K> right) {
-            super(left, right);
-            this.key = key;
-        }
-
-        @Override
-        AbstractBalancedNode<K, K> buildFlat(AbstractNode<K, K> newLeft, AbstractNode<K, K> newRight) {
-            return new AvlTree.SetNode<>(newLeft, this.key, newRight);
-        }
-    }
-
-    private static class SetNodeBuilder<K extends Comparable<K>> extends AbstractNodeBuilder<K,K> {
-
-        private final K key;
-
-        SetNodeBuilder(AvlTree.AbstractNode<K,K> left, K key, AvlTree.AbstractNode<K,K> right) {
-            super(left, right);
-            this.key = key;
-        }
-
-        @Override
-        public AvlTree.AbstractNode<K,K> build() {
-            return new AvlTree.SetNode<>(super.snapshotLeft, this.key, super.snapshotRight);
-        }
-
-    }
-
-    private static class SetNode<K extends Comparable<K>> extends AvlTree.AbstractBalancedNode<K,K> {
-
-        private SetNode(AvlTree.AbstractNode<K,K> left, K key, AvlTree.AbstractNode<K,K> right) {
-            super(left, key, right);
-        }
-
-        private SetNode(AvlTree.AbstractNode<K,K> left, K key, AvlTree.AbstractNode<K,K> right, int height) {
-            super(left, key, right, height);
-        }
-
-        @Override
-        void updateValue(AvlTree.ValueUpdate<K> valueUpdater) {
-            // value is key. key can not be updated
-        }
-
-        @Override
-        void setValue(K value) {
-            // value is key. key can not be updated
-        }
-
-        @Override
-        final AbstractNodeBuilder<K,K> newBuilder(AvlTree.AbstractNode<K,K> left, AvlTree.AbstractNode<K,K> right) {
-            return new SetNodeBuilder<>(left, super.key, right);
-        }
-
-        @Override
-        final AbstractNodeBuilderRightHeavy<K,K> newBuilderRightHeavy(NodeBuilder<K,K> left, NodeBuilder<K,K> right) {
-            return new SetNodeBuilderRightHeavy<>(left, super.key, right);
-        }
-
-        @Override
-        AvlTree.SetLeafNode<K> createLeaf(K keyToInsert, AvlTree.ValueFactory<K> valueFactory) {
-            return new AvlTree.SetLeafNode<>(keyToInsert);
-        }
-
-        @Override
-        AvlTree.AbstractBalancedNode<K,K> createSibling(AvlTree.AbstractNode<K,K> left, AvlTree.AbstractNode<K,K> right) {
-            return new AvlTree.SetNode<>(left, super.key, right);
-        }
-
-        @Override
-        public K value() {
-            return super.key;
-        }
-
-    }
-
-    private static class SetLeafNode<K extends Comparable<K>> extends AvlTree.AbstractLeafNode<K,K> {
-
-        SetLeafNode(K valueToInsert) {
-            super(valueToInsert);
-        }
-
-        @Override
-        void updateValue(AvlTree.ValueUpdate<K> valueUpdater) {
-            // value is key. key can not be updated
-        }
-
-        @Override
-        void setValue(K value) {
-            // value is key. key can not be updated
-        }
-
-        @Override
-        public K value() {
-            return super.key;
-        }
-
-        @Override
-        AbstractNodeBuilder<K, K> newBuilder() { // since key is final we do not need to synchronized(this)
-            return new SetNodeBuilder<>(null, super.key, null);
-        }
-
-        @Override
-        AbstractNodeBuilder<K,K> newBuilder(AvlTree.AbstractNode<K,K> left, AvlTree.AbstractNode<K,K> right) {
-            return new SetNodeBuilder<>(left, super.key, right);
-        }
-
-        @Override
-        final AbstractNodeBuilderRightHeavy<K,K> newBuilderRightHeavy(NodeBuilder<K,K> left, NodeBuilder<K,K> right) {
-            return new SetNodeBuilderRightHeavy<>(left, super.key, right);
-        }
-
-        @Override
-        AvlTree.SetLeafNode<K> createLeaf(K keyToInsert, AvlTree.ValueFactory<K> valueFactory) {
-            return new AvlTree.SetLeafNode<>(keyToInsert);
-        }
-
-    }
-
-    /**
-     * A set backed by an AVL tree. Elements are stored as keys; duplicates replace existing entries.
-     *
-     * @param <K> the element type, must implement Comparable
-     */
-    public static class Set<K extends Comparable<K>> extends AvlTree.AbstractTree<K,K> implements Iterable<K> {
-
-        /**
-         * Creates a new, empty AvlTree-backed set.
-         *
-         * <p>The constructed set is initially empty and ready to accept elements via
-         * {@link AvlTree.Set#insertIntoTree(K)}. Elements are ordered by their
-         * natural ordering (keys must implement {@code Comparable}).
-         *
-         * <p>Note: this constructor runs in constant time and performs no I/O. The
-         * set's instance methods use internal synchronization for concurrent access;
-         * callers should apply external synchronization if they require atomicity
-         * across multiple operations.
-         */
-        public Set() {}
-
-        /**
-         * Insert a key into the set-backed AVL tree.
-         * If the key is null, the method returns without inserting.
-         *
-         * @param keyToInsert the key to insert into the tree
-         */
-        void insertIntoTree(K keyToInsert) {
-            if(keyToInsert == null){
-                //throw new NullPointerException("can not insert null");
-                return;
-            }
-            super.insert(
-                    keyToInsert,
-                    ()->{return keyToInsert;},
-                    (K existingKey)->{return existingKey;}
-            );
-        }
-
-        /**
-         * Returns an iterator over the elements in this set in ascending (in-order) order.
-         *
-         * @return an iterator over the keys in ascending order
-         */
-        @Override
-        public Iterator<K> iterator() {
-            return new AvlTree.SetIterator<>(this.getRoot());
-        }
-
-        /**
-         * Returns an iterable that iterates over the elements in descending (reverse in-order) order.
-         *
-         * @return an iterable for reverse-order traversal of keys
-         */
-        public Iterable<K> reverseIterable() {
-            return () -> new AvlTree.ReverseSetIterator<>(this.getRoot());
-        }
-
-        /**
-         * Returns an iterator that iterates over the elements in descending (reverse in-order) order.
-         *
-         * @return an iterator for reverse-order traversal of keys
-         */
-        public Iterator<K> reverseIterator() {
-            return new AvlTree.ReverseSetIterator<>(this.getRoot());
-        }
-
-        @Override
-        AvlTree.SetLeafNode<K> create(K key, AvlTree.ValueFactory<K> valueFactory) {
-            return new AvlTree.SetLeafNode<>(key);
-        }
-
-    }
-
-    private static class MapNodeBuilder<K extends Comparable<K>,V> extends AbstractNodeBuilder<K,V> {
-
-        private final K key;
-
-        private final V value;
-
-        MapNodeBuilder(AvlTree.AbstractNode<K,V> left, K key, V value, AvlTree.AbstractNode<K,V> right) {
-            super(left, right);
-            this.key = key;
-            this.value = value;
-        }
-
-        @Override
-        public AvlTree.AbstractNode<K,V> build() {
-            return new AvlTree.MapNode<>(super.snapshotLeft, this.key, this.value, super.snapshotRight);
-        }
-
-    }
-
-    private static class MapNodeBuilderRightHeavy<K extends Comparable<K>,V> extends AbstractNodeBuilderRightHeavy<K,V> {
-
-        private final K key;
-
-        private final V value;
-
-        MapNodeBuilderRightHeavy(NodeBuilder<K,V> left, K key, V value, NodeBuilder<K,V> right) {
-            super(left, right);
-            this.key = key;
-            this.value = value;
-        }
-
-
-
-        @Override
-        public AvlTree.AbstractBalancedNode<K,V> buildFlat(AbstractNode<K, V> newLeft, AbstractNode<K, V> newRight) {
-            return new AvlTree.MapNode<>(newLeft, this.key, this.value, newRight);
-        }
-    }
-
-    static class MapNode<K extends Comparable<K>, V> extends AvlTree.AbstractBalancedNode<K,V> {
-
-        private volatile V value;
-
-        MapNode(AvlTree.AbstractNode<K, V> left, K key, V value, AvlTree.AbstractNode<K, V> right) {
-            super(left, key, right);
-            this.value = value;
-        }
-
-        private MapNode(AvlTree.AbstractNode<K,V> left, K key, V value, AvlTree.AbstractNode<K,V> right, int height) {
-            super(left, key, right, height);
-            this.value = value;
-        }
-
-        @Override
-        void updateValue(AvlTree.ValueUpdate<V> valueUpdater) {
-            this.value = valueUpdater.update(this.value);
-        }
-
-        @Override
-        void setValue(V value) {
-            this.value = value;
-        }
-
-        @Override
-        public V value() {
-            return this.value;
-        }
-
-        @Override
-        AbstractNodeBuilder<K,V> newBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right) {
-            return new MapNodeBuilder<>(left, super.key, this.value, right);
-        }
-
-        @Override
-        MapNodeBuilderRightHeavy<K,V> newBuilderRightHeavy(NodeBuilder<K,V> left, NodeBuilder<K,V> right) {
-            return new MapNodeBuilderRightHeavy<>(left, super.key, this.value, right);
-        }
-
-        @Override
-        AvlTree.MapLeafNode<K, V> createLeaf(K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
-            return new AvlTree.MapLeafNode<>(keyToInsert, valueFactory.create());
-        }
-
-        @Override
-        AvlTree.AbstractBalancedNode<K,V> createSibling(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right) {
-            return new AvlTree.MapNode<>(left, super.key, this.value, right);
-        }
-
-    }
-
-    static class MapLeafNode<K extends Comparable<K>, V> extends AvlTree.AbstractLeafNode<K,V> {
-
-        private V value;
-
-        MapLeafNode(K key, V value) {
-            super(key);
-            this.value = value;
-        }
-
-        @Override
-        void updateValue(AvlTree.ValueUpdate<V> valueUpdater) {
-            this.value = valueUpdater.update(this.value);
-        }
-
-        @Override
-        void setValue(V value) {
-            this.value = value;
-        }
-
-        @Override
-        public V value() {
-            return this.value;
-        }
-
-        @Override
-        final synchronized AbstractNodeBuilder<K, V> newBuilder() {
-            return new MapNodeBuilder<>(null, super.key, this.value, null);
-        }
-
-        @Override
-        AbstractNodeBuilder<K,V> newBuilder(AvlTree.AbstractNode<K,V> left, AvlTree.AbstractNode<K,V> right) {
-            return new MapNodeBuilder<>(left, super.key, this.value, right);
-        }
-
-        @Override
-        MapNodeBuilderRightHeavy<K,V> newBuilderRightHeavy(NodeBuilder<K,V> left, NodeBuilder<K,V> right) {
-            return new MapNodeBuilderRightHeavy<>(left, super.key, this.value, right);
-        }
-
-        @Override
-        AvlTree.MapLeafNode<K, V> createLeaf(K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
-            return new AvlTree.MapLeafNode<>(keyToInsert, valueFactory.create());
-        }
-
-    }
-
-    /**
-     * A map backed by an AVL tree. Keys are ordered by their natural ordering.
-     *
-     * @param <K> the key type, must implement Comparable
-     * @param <V> the value type
-     */
-    public static class Map<K extends Comparable<K>, V> extends AvlTree.AbstractTree<K,V> implements Iterable<AvlTree.Entry<K,V>> {
-
-        /**
-         * Creates a new, empty AvlTree-backed map.
-         *
-         * <p>The constructed map is initially empty and ready to accept key/value
-         * pairs via {@link AvlTree.Map#insertIntoTree(K, V)}. Keys are
-         * ordered by their natural ordering (they must implement {@code Comparable}).
-         *
-         * <p>Note: this constructor does not perform any I/O and runs in constant
-         * time. The map's instance methods use internal synchronization for
-         * concurrent access; callers should still apply external synchronization if
-         * they require atomicity across multiple operations.
-         */
-        public Map() {}
-
-        /**
-         * Insert a key/value pair into the map-backed AVL tree.
-         * If the key is null, the method returns without inserting.
-         *
-         * @param keyToInsert the key to insert
-         * @param valueToInsert the value associated with the key
-         */
-        void insertIntoTree(K keyToInsert, V valueToInsert) {
-            if(keyToInsert == null){
-                //throw new NullPointerException("can not insert null");
-                return;
-            }
-            super.insert(
-                    keyToInsert,
-                    ()    -> {return valueToInsert;},
-                    (V a) -> {return valueToInsert;}
-            );
-        }
-
-        public void insertIntoTree(K keyToInsert, AvlTree.ValueFactory<V> v, AvlTree.ValueUpdate<V> u) {
-            if(keyToInsert == null){
-                //throw new NullPointerException("can not insert null");
-                return;
-            }
-            super.insert(
-                    keyToInsert,
-                    v,
-                    u
-            );
-        }
-
-        /**
-         * Returns an iterator over the map entries in ascending (in-order) key order.
-         *
-         * @return an iterator over entries (key/value pairs) in ascending key order
-         */
-        @Override
-        public Iterator<AvlTree.Entry<K,V>> iterator() {
-            return new AvlTree.MapIterator<>(this.getRoot());
-        }
-
-        /**
-         * Returns an iterable that iterates over the map entries in descending (reverse in-order) key order.
-         *
-         * @return an iterable for reverse-order traversal of entries
-         */
-        public Iterable<AvlTree.Entry<K,V>> reverseIterable() {
-            return () -> new AvlTree.ReverseMapIterator<>(this.getRoot());
-        }
-
-        /**
-         * Returns an iterator that iterates over the map entries in descending (reverse in-order) key order.
-         *
-         * @return an iterator for reverse-order traversal of entries
-         */
-        public Iterator<AvlTree.Entry<K,V>> reverseIterator() {
-            return new AvlTree.ReverseMapIterator<>(this.getRoot());
-        }
-
-        @Override
-        AvlTree.MapLeafNode<K, V> create(K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
-            return new AvlTree.MapLeafNode<>(keyToInsert, valueFactory.create());
-        }
-
-    }
-
-    record LinkedListEntry<K extends Comparable<K>, V>(
-            AvlTree.AbstractNode<K, V> value,
-            AvlTree.LinkedListEntry<K, V> next
-    ) {}
-
-    private static abstract class AbstractNodeIterator<K extends Comparable<K>, V>  {
-
-        private AvlTree.LinkedListEntry<K,V> stack;
-
-        AbstractNodeIterator() {}
-
-        /**
-         * Returns {@code true} if the reverse-order iterator has more elements to yield.
-         *
-         * <p>This method inspects the iterator's internal stack to determine whether
-         * there are remaining nodes to traverse in reverse in-order sequence.
-         *
-         * <p>Note: the result reflects the iterator's current state and may change if
-         * the underlying tree is modified concurrently. The iterator's methods are not
-         * safe for concurrent modification without external synchronization.
-         *
-         * @return {@code true} if there is at least one more element available, {@code false} otherwise
-         */
-        public final boolean hasNext() {
-            return this.stack != null;
-        }
-
-    }
-
-    // InOrder Node iterator (yields AbstractNode<K,V>) — no imports, full qualified types
-    private static class NodeIterator<K extends Comparable<K>, V> extends AvlTree.AbstractNodeIterator<K,V> {
-
-        NodeIterator(AvlTree.AbstractNode<K,V> root) {
-            pushLeft(root);
-        }
-
-        private void pushLeft(AvlTree.AbstractNode<K,V> node) {
-            while (node != null) {
-                super.stack = new AvlTree.LinkedListEntry<>(node, super.stack);
-                node = node.left();
-            }
-        }
-
-        /**
-         * Returns the next node in in-order traversal and advances the iterator.
-         *
-         * <p>If the iterator has no more elements this method returns {@code null}
-         * (the implementation does not throw {@code NoSuchElementException}).
-         *
-         * <p>The returned object implements {@link AvlTree.Entry} and provides access
-         * to the node's key and value. The iterator's internal stack is advanced so
-         * subsequent calls continue the traversal.
-         *
-         * <p>Note: the result reflects the iterator's state at the time of the call
-         * and may become invalid if the underlying tree is modified concurrently.
-         *
-         * @return the next {@code Entry<K,V>} in ascending (in-order) order, or {@code null} if none
-         */
-        public AvlTree.Entry<K,V> nextNode() {
-            if (hasNext()) {
-                AvlTree.AbstractNode<K,V> node = super.stack.value;
-                super.stack = super.stack.next;
-                pushLeft(node.right());
-                return node;
-            }
-            //throw new NoSuchElementException();
             return null;
         }
 
-    }
-
-    private static class ReverseNodeIterator<K extends Comparable<K>, V> extends AvlTree.AbstractNodeIterator<K,V> {
-
-        ReverseNodeIterator(AvlTree.AbstractNode<K,V> root) {
-            pushRight(root);
-        }
-
-        private void pushRight(AvlTree.AbstractNode<K,V> node) {
-            while (node != null) {
-                super.stack = new AvlTree.LinkedListEntry<>(node, super.stack);
-                node = node.right();
-            }
-        }
-
-        /**
-         * Returns the next node in reverse in-order traversal and advances the iterator.
-         *
-         * <p>If the iterator has no more elements this method returns {@code null}
-         * (the implementation does not throw {@code NoSuchElementException}).
-         *
-         * <p>The returned value is the internal {@code AbstractNode<K,V>} representing
-         * the next element; callers can use {@code key()} and {@code value()} on the
-         * returned node. The iterator's internal stack is advanced so subsequent calls
-         * continue the reverse traversal.
-         *
-         * <p>Note: the result reflects the iterator's state at the time of the call
-         * and may become invalid if the underlying tree is modified concurrently.
-         *
-         * @return the next {@code AbstractNode<K,V>} in descending (reverse in-order) order, or {@code null} if none
-         */
-        public AvlTree.AbstractNode<K,V> nextNode() {
-            if (!hasNext()) {
-                //throw new NoSuchElementException();
-                return null;
-            }
-            AvlTree.AbstractNode<K,V> node = super.stack.value;
-            super.stack = super.stack.next;
-            pushRight(node.left());
-            return node;
-        }
-
-    }
-
-    /**
-     * Iterator over set elements in ascending order.
-     *
-     * @param <K> element type
-     */
-    public static class SetIterator<K extends Comparable<K>> extends AvlTree.NodeIterator<K, K> implements Iterator<K> {
-
-        SetIterator(AvlTree.AbstractNode<K, K> root) {
-            super(root);
-        }
-
-        /**
-         * Returns the next key in ascending order.
-         *
-         * @return the next key
-         */
-        @Override
-        public K next() {
-            AvlTree.Entry<K,K> node = super.nextNode();
-            return node.key();
-        }
-    }
-
-    /**
-     * Iterator over set elements in descending order.
-     *
-     * @param <K> element type
-     */
-    public static class ReverseSetIterator<K extends Comparable<K>> extends AvlTree.ReverseNodeIterator<K, K> implements Iterator<K> {
-
-        ReverseSetIterator(AvlTree.AbstractNode<K, K> root) {
-            super(root);
-        }
-
-        /**
-         * Returns the next key in descending order.
-         *
-         * @return the next key
-         */
-        @Override
-        public K next() {
-            AvlTree.AbstractNode<K,K> node = super.nextNode();
-            return node.key();
-        }
-    }
-
-    /**
-     * Iterator over map entries in ascending key order.
-     *
-     * @param <K> key type
-     * @param <V> value type
-     */
-    public static class MapIterator<K extends Comparable<K>, V> extends AvlTree.NodeIterator<K, V> implements Iterator<AvlTree.Entry<K,V>> {
-
-        MapIterator(AvlTree.AbstractNode<K, V> root) {
-            super(root);
-        }
-
-        /**
-         * Returns the next map entry (key/value pair) in ascending key order.
-         *
-         * @return the next entry
-         */
-        @Override
-        public AvlTree.Entry<K, V> next() {
-            return super.nextNode();
-        }
-    }
-
-    /**
-     * Iterator over map entries in descending key order.
-     *
-     * @param <K> key type
-     * @param <V> value type
-     */
-    public static class ReverseMapIterator<K extends Comparable<K>, V> extends AvlTree.ReverseNodeIterator<K, V> implements Iterator<AvlTree.Entry<K,V>> {
-
-        ReverseMapIterator(AvlTree.AbstractNode<K, V> root) {
-            super(root);
-        }
-
-        /**
-         * Returns the next map entry (key/value pair) in descending key order.
-         *
-         * @return the next entry
-         */
-        @Override
-        public AvlTree.Entry<K, V> next() {
-            return super.nextNode();
-        }
     }
 
 }

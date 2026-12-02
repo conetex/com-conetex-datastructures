@@ -80,7 +80,7 @@ public class AvlTreePerformanceTest {
                 // Maps instanziieren
                 Map<Integer, String> cslm = new ConcurrentSkipListMap<>();
                 Map<Integer, String> syncTree = Collections.synchronizedMap(new TreeMap<>());
-                AvlTree2mfr2.Map<Integer, String> avlTree = new AvlTree2mfr2.Map<>();
+                AvlMap<Integer, String> avlTree = new AvlMap<>();
 
                 for (Workload w : Workload.values()) {
 

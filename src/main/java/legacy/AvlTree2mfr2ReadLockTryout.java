@@ -1,4 +1,4 @@
-package org.conetex.runtime.instrument.collection;
+package legacy;
 
 import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,7 +23,7 @@ repair on next level muss warte auf insert.
 /**
  * Experimental AVL tree implementation that keeps node identities stable.
  *
- * <p>The important difference to {@link AvlTree} is that rotations do not build
+ * <p>The important difference to {@link AvlTree1} is that rotations do not build
  * replacement subtrees. A rotation keeps the upper node object as the root of
  * the rotated subtree and swaps/distributes the content between the two nodes
  * involved in the edge rotation. Therefore a parent pointer, including the tree
@@ -39,7 +39,7 @@ public final class AvlTree2mfr2ReadLockTryout {
         V update(V existingValue);
     }
 
-    public interface Entry<K extends Comparable<K>, V> extends AvlTree.Entry<K, V> {
+    public interface Entry<K extends Comparable<K>, V> extends AvlTree1.Entry<K, V> {
         K key();
 
         V value();
@@ -1430,7 +1430,7 @@ System.err.println("this never should be");
 
 
 
-        //abstract Node<K, V> create(Node<K, V> parent, K keyToInsert, AvlTree2mfr2.ValueFactory<V> valueFactory);
+        //abstract Node<K, V> create(Node<K, V> parent, K keyToInsert, AvlTree.ValueFactory<V> valueFactory);
 
 
 

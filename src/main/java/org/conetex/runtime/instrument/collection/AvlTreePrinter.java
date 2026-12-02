@@ -10,11 +10,11 @@ import java.util.*;
  * - Nodes are horizontally positioned by in-order traversal index
  * - Edges (/ \) connect parent to child below, without overlapping
  */
-public class AvlTreeVisualizer {
+public class AvlTreePrinter {
 
     @FunctionalInterface
     public interface KeyStringProvider<K extends Comparable<K>, V> {
-        String format(AvlTree2mfr2.Node<K, V> node);
+        String format(AvlTree.Node<K, V> node);
     }
 
     /**
@@ -22,7 +22,7 @@ public class AvlTreeVisualizer {
      * Las líneas de subrayados (_) indican la amplitud de cada nodo.
      * Shows complete AVL subtrees up to maxDepth, with deeper nodes shown as "...".
      */
-    public static <K extends Comparable<K>, V> String printNodes(AvlTree2mfr2.AbstractNode<K, V> root, int maxDepth, String leafRepresentation , String hiddenSubTreeRepresentation, KeyStringProvider<K, V> keyStringProvider) {
+    public static <K extends Comparable<K>, V> String printNodes(AvlTree.AbstractNode<K, V> root, int maxDepth, String leafRepresentation , String hiddenSubTreeRepresentation, KeyStringProvider<K, V> keyStringProvider) {
         if (root == null) {
             return "";
         }
@@ -30,7 +30,7 @@ public class AvlTreeVisualizer {
         int rootHeight = root.height();
         NodeLayout leaf = new NodeLayout(leafRepresentation);
         NodeLayout invisibleSubtree = new NodeLayout(hiddenSubTreeRepresentation);
-        NodeLayout layout = layoutNode((AvlTree2mfr2.Node<K, V>)root, 1, maxDepth, leaf, invisibleSubtree, keyStringProvider);
+        NodeLayout layout = layoutNode((AvlTree.Node<K, V>)root, 1, maxDepth, leaf, invisibleSubtree, keyStringProvider);
         return layout.toString();
     }
 
@@ -88,7 +88,7 @@ public class AvlTreeVisualizer {
     }
 
     private static <K extends Comparable<K>, V> NodeLayout layoutNode(
-            AvlTree2mfr2.Node<K, V> node,
+            AvlTree.Node<K, V> node,
             int currentDepth,
             int maxDepth,
             NodeLayout leaf,
@@ -120,20 +120,20 @@ public class AvlTreeVisualizer {
         int connLineIdx = 1;       // line for connections (/ \)
 
         // Process children
-        AvlTree2mfr2.AbstractNode<K, V> leftChild = node.left();
-        AvlTree2mfr2.AbstractNode<K, V> rightChild = node.right();
+        AvlTree.AbstractNode<K, V> leftChild = node.left();
+        AvlTree.AbstractNode<K, V> rightChild = node.right();
 
         NodeLayout leftLayout = null;
         NodeLayout rightLayout = null;
 
         //if (leftChild != null) {
-        leftLayout = layoutNode((AvlTree2mfr2.Node<K, V>)leftChild, currentDepth + 1, maxDepth,
+        leftLayout = layoutNode((AvlTree.Node<K, V>)leftChild, currentDepth + 1, maxDepth,
                 leaf,
                 invisibleSubTree,
                 keyStringProvider);
         //}
         //if (rightChild != null) {
-        rightLayout = layoutNode((AvlTree2mfr2.Node<K, V>)rightChild, currentDepth + 1, maxDepth,
+        rightLayout = layoutNode((AvlTree.Node<K, V>)rightChild, currentDepth + 1, maxDepth,
                 leaf,
                 invisibleSubTree,
                 keyStringProvider);

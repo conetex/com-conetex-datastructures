@@ -1,4 +1,4 @@
-# `AvlTree2mfr2` concurrency findings
+# `AvlTree` concurrency findings
 
 ## Source pin
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This subproject compares the throughput of two or more Git revisions of `AvlTree2mfr2` under explicitly defined benchmark scenarios.
+This subproject compares the throughput of two or more Git revisions of `AvlTree` under explicitly defined benchmark scenarios.
 
 For every selected revision, `run.ps1` creates a temporary clone, overlays the common `AvlTreeScenario` harness, executes balanced paired measurements in separate JVM processes, validates tree correctness, and publishes CSV and Markdown summaries.
 

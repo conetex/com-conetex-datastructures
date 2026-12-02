@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-18
-- **Scope:** `AvlTree2mfr2`, test instrumentation, future node hierarchy
+- **Scope:** `AvlTree`, test instrumentation, future node hierarchy
 - **Branch context:** `feature/splitOffTestInstrument`
 
 ## Context
@@ -232,7 +232,7 @@ A per-tree instrumentation collaborator could reduce override duplication, but i
 3. Move any still-required `AbstractNode.validateNode(..., skipBalance)` analysis behavior into the same test support, keeping the two validation modes clearly named.
 4. Add an optional test-only convenience interface for `TestMap`, `TestSet`, and `StressMap`.
 5. Replace validation calls on ordinary production maps with explicit calls to `AvlTreeValidationTestSupport`.
-6. Remove validation methods from `AvlTree2mfr2` production code.
+6. Remove validation methods from `AvlTree` production code.
 7. Run focused hook, stress, interleaving, concurrency, and full Maven test suites.
 
 ### Separate future architecture branch

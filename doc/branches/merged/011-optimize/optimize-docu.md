@@ -1,4 +1,4 @@
-# Abweichungsanalyse: Insert/Repair in `AvlTree2mfr2` gegenüber dem Ziel „kürzester Repair-Pfad, minimale Retries“
+# Abweichungsanalyse: Insert/Repair in `AvlTree` gegenüber dem Ziel „kürzester Repair-Pfad, minimale Retries“
 
 > Begleitdokument zu [`optimize.md`](optimize.md). Hier steht der **Ist-Zustand** mit Begründung; die Maßnahmen stehen in `optimize.md`.
 

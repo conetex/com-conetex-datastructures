@@ -1,7 +1,4 @@
-
-- invarianten: welche zustaende gibt es? welche nicht?
-- responsibility: um welche zustaende kuemmere ich mich? was delegiere ich? um welche zustände kuemmere ich mich nicht?
-- purpose: warum, wozu?
-- track KI
-
-
+- Invariants: Which states are possible? Which are not?
+- Responsibility: Which states do I handle? What do I delegate? Which states do I not handle?
+- Purpose: Why does this exist? What is it for?
+- Track known issues.

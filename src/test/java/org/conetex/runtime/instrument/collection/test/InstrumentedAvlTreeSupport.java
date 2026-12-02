@@ -1,10 +1,10 @@
 package org.conetex.runtime.instrument.collection.test;
 
 import java.util.concurrent.atomic.AtomicInteger;
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
-import org.conetex.runtime.instrument.collection.AvlTreeVisualizer;
 
-import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
+import org.conetex.runtime.instrument.collection.*;
+
+import static org.conetex.runtime.instrument.collection.AvlTreePrinter.printNodes;
 
 /** Test-source-only node construction scaffold. Rotation callbacks and their repair IDs live entirely in test sources. */
 public final class InstrumentedAvlTreeSupport {
@@ -46,9 +46,9 @@ public final class InstrumentedAvlTreeSupport {
     @FunctionalInterface
     public interface RotationCompletedTestHook {
         void afterRotation(String rotationType, long repairId,
-                AvlTree2mfr2.Node<?, ?> outerParent, AvlTree2mfr2.Node<?, ?> originalRoot,
-                AvlTree2mfr2.Node<?, ?> heavyChild, AvlTree2mfr2.Node<?, ?> innerGrandchild,
-                AvlTree2mfr2.Node<?, ?> newLocalRoot, AvlTree2mfr2.Node<?, ?> rotatedDown);
+                           AvlTree.Node<?, ?> outerParent, AvlTree.Node<?, ?> originalRoot,
+                           AvlTree.Node<?, ?> heavyChild, AvlTree.Node<?, ?> innerGrandchild,
+                           AvlTree.Node<?, ?> newLocalRoot, AvlTree.Node<?, ?> rotatedDown);
     }
 
     private static volatile RotationCompletedTestHook rotationCompletedTestHook;
@@ -66,9 +66,9 @@ public final class InstrumentedAvlTreeSupport {
     }
 
     private static void notifyRotation(String type,
-            AvlTree2mfr2.Node<?, ?> parent, AvlTree2mfr2.Node<?, ?> current,
-            AvlTree2mfr2.Node<?, ?> heavy, AvlTree2mfr2.Node<?, ?> inner,
-            AvlTree2mfr2.Node<?, ?> newRoot, AvlTree2mfr2.Node<?, ?> down) {
+                                       AvlTree.Node<?, ?> parent, AvlTree.Node<?, ?> current,
+                                       AvlTree.Node<?, ?> heavy, AvlTree.Node<?, ?> inner,
+                                       AvlTree.Node<?, ?> newRoot, AvlTree.Node<?, ?> down) {
         RotationCompletedTestHook hook = rotationCompletedTestHook;
         if (hook != null) hook.afterRotation(type, ACTIVE_REPAIR_ID.get(),
                 parent, current, heavy, inner, newRoot, down);
@@ -76,7 +76,7 @@ public final class InstrumentedAvlTreeSupport {
 
     @FunctionalInterface
     public interface ChildPublishedTestHook {
-        void afterChildPublished(AvlTree2mfr2.Node<?, ?> insertedNode);
+        void afterChildPublished(AvlTree.Node<?, ?> insertedNode);
     }
 
     private static volatile ChildPublishedTestHook childPublishedTestHook;
@@ -92,9 +92,9 @@ public final class InstrumentedAvlTreeSupport {
     @FunctionalInterface
     public interface LocalRebalanceCompletedTestHook {
         void afterLocalRebalance(
-                AvlTree2mfr2.Node<?, ?> current,
-                AvlTree2mfr2.Node<?, ?> previousParent,
-                AvlTree2mfr2.Node<?, ?> nextToBalance,
+                AvlTree.Node<?, ?> current,
+                AvlTree.Node<?, ?> previousParent,
+                AvlTree.Node<?, ?> nextToBalance,
                 int incomingRepairDirection);
     }
 
@@ -108,8 +108,8 @@ public final class InstrumentedAvlTreeSupport {
 
     @FunctionalInterface
     public interface RepairContinuationSelectedTestHook {
-        void afterContinuationSelected(AvlTree2mfr2.Node<?, ?> previousCurrent,
-                AvlTree2mfr2.Node<?, ?> nextCurrent, int nextIncomingRepairDirection);
+        void afterContinuationSelected(AvlTree.Node<?, ?> previousCurrent,
+                                       AvlTree.Node<?, ?> nextCurrent, int nextIncomingRepairDirection);
     }
     private static volatile RepairContinuationSelectedTestHook repairContinuationSelectedTestHook;
     private static final ThreadLocal<Integer> TEST_REPAIR_DIRECTION = ThreadLocal.withInitial(() -> 0);
@@ -121,7 +121,7 @@ public final class InstrumentedAvlTreeSupport {
         TEST_REPAIR_DIRECTION.remove();
     }
     private static <K extends Comparable<K>, V> int testRepairDirection(
-            AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
+            AvlTree.Node<K, V> current, AvlTree.Node<K, V> next,
             boolean descending, int incoming) {
         if (descending) return 0;
         if (next != null) {
@@ -136,10 +136,10 @@ public final class InstrumentedAvlTreeSupport {
     public static volatile boolean DEBUG_ROTATE = Boolean.parseBoolean(System.getenv("AVLTREE_DEBUG"));
 
     public static class TestNode<K extends Comparable<K>, V>
-            extends AvlTree2mfr2.Node<K, V> {
-        public TestNode(AvlTree2mfr2.Node<K, V> parent,
-                        AvlTree2mfr2.Node<K, V> left, K key, V value,
-                        AvlTree2mfr2.Node<K, V> right, int height) {
+            extends AvlTree.Node<K, V> {
+        public TestNode(AvlTree.Node<K, V> parent,
+                        AvlTree.Node<K, V> left, K key, V value,
+                        AvlTree.Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
         }
 
@@ -149,7 +149,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public void rebalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current){
+        public void rebalanceRepairWithWriteLocks(AvlTree.Node<K, V> current){
             if (skipRepair) {
                 // Keeps the former skip-repair semantics: a second-child publication still
                 // updates the publication target's own height without propagating it.
@@ -162,8 +162,8 @@ public final class InstrumentedAvlTreeSupport {
             super.rebalanceRepairWithWriteLocks(current);
         }
 
-        private static void assertStructureMarkedI2(AvlTree2mfr2.Node<?, ?>... nodes) {
-            for (AvlTree2mfr2.Node<?, ?> node : nodes) {
+        private static void assertStructureMarkedI2(AvlTree.Node<?, ?>... nodes) {
+            for (AvlTree.Node<?, ?> node : nodes) {
                 if (!node.isStructureMarkedByCurrentThread()) {
                     throw new AssertionError("I2 violated: child pointers of node " + node.key
                             + " rewritten without structural mark");
@@ -176,7 +176,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
+        protected void publishChildLocked(AvlTree.Node<K, V> inserted, boolean leftSide) {
             assertStructureMarkedI2(this);
             super.publishChildLocked(inserted, leftSide);
             ChildPublishedTestHook hook = childPublishedTestHook;
@@ -184,12 +184,12 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+        protected AvlTree.Node<K, V> createChildNode(K key, V value) {
             return new TestNode<>(this, null, key, value, null, 1);
         }
 
         protected int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
+                AvlTree.Node<K, V> current, AvlTree.Node<K, V> next,
                 boolean descending, int incoming) {
             int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
@@ -199,7 +199,7 @@ public final class InstrumentedAvlTreeSupport {
         
         @Override
         protected void repairContinuationSelected(
-                AvlTree2mfr2.Node<K, V> previousCurrent, AvlTree2mfr2.Node<K, V> nextCurrent) {
+                AvlTree.Node<K, V> previousCurrent, AvlTree.Node<K, V> nextCurrent) {
             int selected = testRepairDirection(previousCurrent, nextCurrent, false,
                     TEST_REPAIR_DIRECTION.get());
             TEST_REPAIR_DIRECTION.set(selected);
@@ -209,7 +209,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         protected LocalRepairResult<K, V> repairLocalIteration(
-                AvlTree2mfr2.Node<K, V> current) {
+                AvlTree.Node<K, V> current) {
             LocalRepairResult<K, V> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
@@ -221,7 +221,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public void rebalanceRepairWithWriteLocksImpl(
-                AvlTree2mfr2.Node<K, V> current) {
+                AvlTree.Node<K, V> current) {
             long previous = ACTIVE_REPAIR_ID.get();
             boolean identify = rotationCompletedTestHook != null;
             if (identify) ACTIVE_REPAIR_ID.set(REPAIR_ID_SEQUENCE.incrementAndGet());
@@ -236,12 +236,12 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         /** Helper method to print tree state during rotations in debug mode */
-        private static <K extends Comparable<K>, V> void debugPrintRotation(String rotationType, AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTreeVisualizer.KeyStringProvider<K, V> keyStringProvider) {
+        private static <K extends Comparable<K>, V> void debugPrintRotation(String rotationType, AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTreePrinter.KeyStringProvider<K, V> keyStringProvider) {
             if (!DEBUG_ROTATE) {
                 return;
             }
-            AvlTree2mfr2.Node<K,V> root = parent;
-            while(root.parent instanceof AvlTree2mfr2.Node<K,V> p && p != p.parent){
+            AvlTree.Node<K,V> root = parent;
+            while(root.parent instanceof AvlTree.Node<K,V> p && p != p.parent){
                 root = p;
             }
             System.out.println("------------------- " + rotationType + " " + current.key);
@@ -250,9 +250,9 @@ public final class InstrumentedAvlTreeSupport {
 
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+        public AvlTree.Node<K, V> rotateLeftLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> right) {
             assertStructureMarkedI2(parent, current, right);
-            AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
+            AvlTree.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             debugPrintRotation("rotateLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
@@ -260,9 +260,9 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+        public AvlTree.Node<K, V> rotateRightLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> left) {
             assertStructureMarkedI2(parent, current, left);
-            AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
+            AvlTree.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             debugPrintRotation("rotateRight", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
@@ -270,9 +270,9 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+        public AvlTree.Node<K, V> rotateLeftRightLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> left, AvlTree.Node<K, V> leftRight) {
             assertStructureMarkedI2(parent, current, left, leftRight);
-            AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+            AvlTree.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             debugPrintRotation("rotateLeftRight", current, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
@@ -280,9 +280,9 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+        public AvlTree.Node<K, V> rotateRightLeftLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> right, AvlTree.Node<K, V> rightLeft) {
             assertStructureMarkedI2(parent, current, right, rightLeft);
-            AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+            AvlTree.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             debugPrintRotation("rotateRightLeft", parent, current, n -> String.valueOf(n.key) + "|" + n.height);
             rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
@@ -291,7 +291,7 @@ public final class InstrumentedAvlTreeSupport {
     }
 
     public static class TestRootRoot<K extends Comparable<K>, V>
-            extends AvlTree2mfr2.RootRoot<K, V> {
+            extends AvlTree.RootRoot<K, V> {
         public TestRootRoot() {
             super(null, null, null, null, null, 1);
         }
@@ -301,8 +301,8 @@ public final class InstrumentedAvlTreeSupport {
             return !conservativeRepair;
         }
 
-        private static void assertStructureMarkedI2(AvlTree2mfr2.Node<?, ?>... nodes) {
-            for (AvlTree2mfr2.Node<?, ?> node : nodes) {
+        private static void assertStructureMarkedI2(AvlTree.Node<?, ?>... nodes) {
+            for (AvlTree.Node<?, ?> node : nodes) {
                 if (!node.isStructureMarkedByCurrentThread()) {
                     throw new AssertionError("I2 violated: child pointers of node " + node.key
                             + " rewritten without structural mark");
@@ -315,7 +315,7 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected void publishChildLocked(AvlTree2mfr2.Node<K, V> inserted, boolean leftSide) {
+        protected void publishChildLocked(AvlTree.Node<K, V> inserted, boolean leftSide) {
             assertStructureMarkedI2(this);
             super.publishChildLocked(inserted, leftSide);
             ChildPublishedTestHook hook = childPublishedTestHook;
@@ -323,12 +323,12 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+        protected AvlTree.Node<K, V> createChildNode(K key, V value) {
             return new TestNode<>(this, null, key, value, null, 1);
         }
 
         protected int selectRepairContinuationDirection(
-                AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> next,
+                AvlTree.Node<K, V> current, AvlTree.Node<K, V> next,
                 boolean descending, int incoming) {
             int selected = testRepairDirection(current, next, descending, incoming);
             RepairContinuationSelectedTestHook hook = repairContinuationSelectedTestHook;
@@ -338,7 +338,7 @@ public final class InstrumentedAvlTreeSupport {
         
         @Override
         protected void repairContinuationSelected(
-                AvlTree2mfr2.Node<K, V> previousCurrent, AvlTree2mfr2.Node<K, V> nextCurrent) {
+                AvlTree.Node<K, V> previousCurrent, AvlTree.Node<K, V> nextCurrent) {
             int selected = testRepairDirection(previousCurrent, nextCurrent, false,
                     TEST_REPAIR_DIRECTION.get());
             TEST_REPAIR_DIRECTION.set(selected);
@@ -348,7 +348,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         protected LocalRepairResult<K, V> repairLocalIteration(
-                AvlTree2mfr2.Node<K, V> current) {
+                AvlTree.Node<K, V> current) {
             LocalRepairResult<K, V> step = super.repairLocalIteration(current);
             LocalRebalanceCompletedTestHook hook = localRebalanceCompletedTestHook;
             if (step.localRebalanceExecuted() && hook != null) {
@@ -360,7 +360,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public void rebalanceRepairWithWriteLocks(
-                AvlTree2mfr2.Node<K, V> current) {
+                AvlTree.Node<K, V> current) {
             if (skipRepair) {
                 super.rebalanceRepairWithWriteLocksParentUnlock(current);
                 return;
@@ -370,7 +370,7 @@ public final class InstrumentedAvlTreeSupport {
 
         @Override
         public void rebalanceRepairWithWriteLocksImpl(
-                AvlTree2mfr2.Node<K, V> current) {
+                AvlTree.Node<K, V> current) {
             long previous = ACTIVE_REPAIR_ID.get();
             boolean identify = rotationCompletedTestHook != null;
             if (identify) ACTIVE_REPAIR_ID.set(REPAIR_ID_SEQUENCE.incrementAndGet());
@@ -385,36 +385,36 @@ public final class InstrumentedAvlTreeSupport {
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right) {
+        public AvlTree.Node<K, V> rotateLeftLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> right) {
             assertStructureMarkedI2(parent, current, right);
-            AvlTree2mfr2.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
+            AvlTree.Node<K, V> result = super.rotateLeftLocked(parent, current, right);
             rotateLeftLockedCount.incrementAndGet();
             notifyRotation("LEFT", parent, current, right, null, right, current);
             return result;
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left) {
+        public AvlTree.Node<K, V> rotateRightLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> left) {
             assertStructureMarkedI2(parent, current, left);
-            AvlTree2mfr2.Node<K, V> result = super.rotateRightLocked(parent, current, left);
+            AvlTree.Node<K, V> result = super.rotateRightLocked(parent, current, left);
             rotateRightLockedCount.incrementAndGet();
             notifyRotation("RIGHT", parent, current, left, null, left, current);
             return result;
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateLeftRightLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> leftRight) {
+        public AvlTree.Node<K, V> rotateLeftRightLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> left, AvlTree.Node<K, V> leftRight) {
             assertStructureMarkedI2(parent, current, left, leftRight);
-            AvlTree2mfr2.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
+            AvlTree.Node<K, V> result = super.rotateLeftRightLocked(parent, current, left, leftRight);
             rotateLeftRightLockedCount.incrementAndGet();
             notifyRotation("LEFT_RIGHT", parent, current, left, leftRight, leftRight, left);
             return result;
         }
 
         @Override
-        public AvlTree2mfr2.Node<K, V> rotateRightLeftLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, AvlTree2mfr2.Node<K, V> rightLeft) {
+        public AvlTree.Node<K, V> rotateRightLeftLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> right, AvlTree.Node<K, V> rightLeft) {
             assertStructureMarkedI2(parent, current, right, rightLeft);
-            AvlTree2mfr2.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
+            AvlTree.Node<K, V> result = super.rotateRightLeftLocked(parent, current, right, rightLeft);
             rotateRightLeftLockedCount.incrementAndGet();
             notifyRotation("RIGHT_LEFT", parent, current, right, rightLeft, rightLeft, right);
             return result;
@@ -424,26 +424,26 @@ public final class InstrumentedAvlTreeSupport {
 
 
     public static class TestMap<K extends Comparable<K>, V>
-            extends AvlTree2mfr2.Map<K, V> {
+            extends AvlMap<K, V> {
         public TestMap() {
             this(new TestRootRoot<>());
         }
-        protected TestMap(AvlTree2mfr2.RootRoot<K, V> rootroot) {
+        protected TestMap(AvlTree.RootRoot<K, V> rootroot) {
             super(rootroot);
         }
 
         // Test helper: expose internal root node for testing/traversal
-        public AvlTree2mfr2.Node<K, V> getInternalRootForTest() {
+        public AvlTree.Node<K, V> getInternalRootForTest() {
             return super.getRoot();
         }
 
         // Starts the production repair path for an internal test node.
         @SuppressWarnings({"rawtypes", "unchecked"})
-        public static <K extends Comparable<K>, V> void repairNodeForTest(AvlTree2mfr2.AbstractNode<K, V> node) {
+        public static <K extends Comparable<K>, V> void repairNodeForTest(AvlTree.AbstractNode<K, V> node) {
             if (node == null) return;
-            if (node instanceof AvlTree2mfr2.Node n) {
+            if (node instanceof AvlTree.Node n) {
 
-                if (n.parent instanceof AvlTree2mfr2.Node p) {
+                if (n.parent instanceof AvlTree.Node p) {
                     // Start repair through the node's current parent, matching production repair entry semantics.
                     p.rebalanceRepairWithWriteLocks(n);
                     return;
@@ -451,24 +451,24 @@ public final class InstrumentedAvlTreeSupport {
 
                 if (n.parent == null) {
                     throw new IllegalArgumentException(
-                            "Expected AvlTree2mfr2.Node, got node.parent null");
+                            "Expected AvlTree.Node, got node.parent null");
                 }
 
                 throw new IllegalArgumentException(
-                            "Expected AvlTree2mfr2.Node, got node.parent "
+                            "Expected AvlTree.Node, got node.parent "
                                     + n.parent.getClass().getName());
 
             }
 
             throw new IllegalArgumentException(
-                        "Expected AvlTree2mfr2.Node, got "
+                        "Expected AvlTree.Node, got "
                                 + node.getClass().getName());
 
         }
     }
 
     public static class TestSet<K extends Comparable<K>>
-            extends AvlTree2mfr2.Set<K> {
+            extends AvlSet<K> {
         public TestSet() {
             super(new TestRootRoot<>());
         }

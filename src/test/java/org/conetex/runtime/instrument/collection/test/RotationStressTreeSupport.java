@@ -1,6 +1,6 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlTree;
 
 /** Test-only AVL family for deliberate rotation stress. */
 public final class RotationStressTreeSupport {
@@ -10,17 +10,17 @@ public final class RotationStressTreeSupport {
             extends InstrumentedAvlTreeSupport.TestNode<K, V> {
         private enum LocalRebalanceStatus { ROTATED, BALANCED, BALANCED_HEIGHT_NOT_CHANGED }
 
-        public StressNode(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> left,
-                K key, V value, AvlTree2mfr2.Node<K, V> right, int height) {
+        public StressNode(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> left,
+                          K key, V value, AvlTree.Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
         }
 
         @Override
-        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+        protected AvlTree.Node<K, V> createChildNode(K key, V value) {
             return new StressNode<>(this, null, key, value, null, 1);
         }
 
-        public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(AvlTree2mfr2.Node<K, V> current, boolean goLeft, boolean doubleRotate) {
+        public <K extends Comparable<K>, V> void unbalanceRepairWithWriteLocks(AvlTree.Node<K, V> current, boolean goLeft, boolean doubleRotate) {
 
             int guard = 0;
             int currentIsLeft = 0;
@@ -31,12 +31,12 @@ public final class RotationStressTreeSupport {
                 if (++guard > 1_000_000) {
                     throw new IllegalStateException("AVL repair did not converge for key " + current.key);
                 }
-                AvlTree2mfr2.Node<K, V> nextToBalance;
+                AvlTree.Node<K, V> nextToBalance;
                 int retryCount = 0;
                 loopRetryBalanceCurrent:
                 while (true) {
 
-                    AvlTree2mfr2.Node<K, V> parent = (AvlTree2mfr2.Node<K, V>) current.parent;
+                    AvlTree.Node<K, V> parent = (AvlTree.Node<K, V>) current.parent;
 
                     if(! parent.isStructureLockedByCurrentThread() //! subclassIsWriteLocked(parent)
                     ){
@@ -76,10 +76,10 @@ public final class RotationStressTreeSupport {
             }
         }
 
-        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, boolean goLeft, boolean doubleRotate) {
+        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, int leftRightWasRepaired, boolean goLeft, boolean doubleRotate) {
 
-            AvlTree2mfr2.Node<K, V> left = current.left;
-            AvlTree2mfr2.Node<K, V> right = current.right;
+            AvlTree.Node<K, V> left = current.left;
+            AvlTree.Node<K, V> right = current.right;
             boolean leftLocked = false;
             boolean rightLocked = false;
 
@@ -131,7 +131,7 @@ public final class RotationStressTreeSupport {
             }
         }
 
-        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, int leftRightWasRepaired, AvlTree2mfr2.Node<K, V> left, AvlTree2mfr2.Node<K, V> right, boolean goleft, boolean doubleRotate) {
+        private static <K extends Comparable<K>, V> void unbalanceAtLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, int leftRightWasRepaired, AvlTree.Node<K, V> left, AvlTree.Node<K, V> right, boolean goleft, boolean doubleRotate) {
             //subclassRecalculateHeight(current);
             current.recalculateHeightLocked();
                 if (goleft) {
@@ -153,10 +153,10 @@ public final class RotationStressTreeSupport {
 
         }
 
-        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceLeftHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> left, boolean doubleRotate) {
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceLeftHeavyLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> left, boolean doubleRotate) {
 
-            AvlTree2mfr2.Node<K, V> leftLeft = left.left;
-            AvlTree2mfr2.Node<K, V> leftRight = left.right;
+            AvlTree.Node<K, V> leftLeft = left.left;
+            AvlTree.Node<K, V> leftRight = left.right;
             boolean leftLeftLocked = false;
             boolean leftRightLocked = false;
             if (leftLeft != null) {
@@ -188,8 +188,8 @@ public final class RotationStressTreeSupport {
 
                 if (doubleRotate && leftRight != null) {
 
-                    AvlTree2mfr2.Node<K, V> innerLeft = leftRight.left;
-                    AvlTree2mfr2.Node<K, V> innerRight = leftRight.right;
+                    AvlTree.Node<K, V> innerLeft = leftRight.left;
+                    AvlTree.Node<K, V> innerRight = leftRight.right;
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
@@ -248,9 +248,9 @@ public final class RotationStressTreeSupport {
 
         }
 
-        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceRightHeavyLocked(AvlTree2mfr2.Node<K, V> parent, AvlTree2mfr2.Node<K, V> current, AvlTree2mfr2.Node<K, V> right, boolean doubleRotate) {
-            AvlTree2mfr2.Node<K, V> rightLeft = right.left;
-            AvlTree2mfr2.Node<K, V> rightRight = right.right;
+        private static <K extends Comparable<K>, V> LocalRebalanceStatus unbalanceRightHeavyLocked(AvlTree.Node<K, V> parent, AvlTree.Node<K, V> current, AvlTree.Node<K, V> right, boolean doubleRotate) {
+            AvlTree.Node<K, V> rightLeft = right.left;
+            AvlTree.Node<K, V> rightRight = right.right;
             boolean rightLeftLocked = false;
             boolean rightRightLocked = false;
             if (rightLeft != null) {
@@ -281,8 +281,8 @@ public final class RotationStressTreeSupport {
             try {
 
                 if (doubleRotate && rightLeft != null) {
-                    AvlTree2mfr2.Node<K, V> innerLeft = rightLeft.left;
-                    AvlTree2mfr2.Node<K, V> innerRight = rightLeft.right;
+                    AvlTree.Node<K, V> innerLeft = rightLeft.left;
+                    AvlTree.Node<K, V> innerRight = rightLeft.right;
                     boolean innerLeftLocked = false;
                     boolean innerRightLocked = false;
                     if (innerLeft != null) {
@@ -344,7 +344,7 @@ public final class RotationStressTreeSupport {
     public static final class StressRootRoot<K extends Comparable<K>, V>
             extends InstrumentedAvlTreeSupport.TestRootRoot<K, V> {
         @Override
-        protected AvlTree2mfr2.Node<K, V> createChildNode(K key, V value) {
+        protected AvlTree.Node<K, V> createChildNode(K key, V value) {
             return new StressNode<>(this, null, key, value, null, 1);
         }
     }

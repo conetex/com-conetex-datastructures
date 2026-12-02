@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`Topic1TraversalStateBenchmark` is a reusable, bounded A/B performance harness for `AvlTree2mfr2`.
+`Topic1TraversalStateBenchmark` is a reusable, bounded A/B performance harness for `AvlTree`.
 
 It was introduced to check whether Topic-1 readability refactorings, especially `OptimisticInsertTraversalState`, materially changed insert throughput.
 

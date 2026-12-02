@@ -1,6 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlTree;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
+import static org.conetex.runtime.instrument.collection.AvlTreePrinter.printNodes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -25,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Deterministic insert/rotation interleaving tests:.
  *
- * <p>A blocking {@link AvlTree2mfr2.ValueFactory} pauses an insert after the
+ * <p>A blocking {@link AvlTree.ValueFactory} pauses an insert after the
  * insertion target has been write-locked, but before the new child is
  * published.</p>
  */
@@ -89,21 +90,21 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         //      35 (h=2) 45
         //       /
         //     33
-        AvlTree2mfr2.Node<Integer, String> parent =
+        AvlTree.Node<Integer, String> parent =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 5);
-        AvlTree2mfr2.Node<Integer, String> current =
+        AvlTree.Node<Integer, String> current =
                 new InstrumentedAvlTreeSupport.TestNode<>(parent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> parentRight =
+        AvlTree.Node<Integer, String> parentRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(parent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> repairStart =
+        AvlTree.Node<Integer, String> repairStart =
                 new InstrumentedAvlTreeSupport.TestNode<>(current, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(current, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> rightLeft =
+        AvlTree.Node<Integer, String> rightLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> rightLeftLeft =
+        AvlTree.Node<Integer, String> rightLeftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(rightLeft, null, 33, "33", null, 1);
-        AvlTree2mfr2.Node<Integer, String> rightRight =
+        AvlTree.Node<Integer, String> rightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 45, "45", null, 1);
 
         map.rootroot.right = parent;
@@ -169,21 +170,21 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Node 30 is the heavy child of 50 and is itself at balance -2, i.e. not
         // AVL-valid. Rotating 50 through 30 is undefined and used to leave a
         // rotated-down node unbalanced. The repair must fix 30 first.
-        AvlTree2mfr2.Node<Integer, String> parent =
+        AvlTree.Node<Integer, String> parent =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 5);
-        AvlTree2mfr2.Node<Integer, String> invalidHeavyChild =
+        AvlTree.Node<Integer, String> invalidHeavyChild =
                 new InstrumentedAvlTreeSupport.TestNode<>(parent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> parentRight =
+        AvlTree.Node<Integer, String> parentRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(parent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> childLeft =
+        AvlTree.Node<Integer, String> childLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(invalidHeavyChild, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(invalidHeavyChild, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> rightLeft =
+        AvlTree.Node<Integer, String> rightLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> rightLeftLeft =
+        AvlTree.Node<Integer, String> rightLeftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(rightLeft, null, 33, "33", null, 1);
-        AvlTree2mfr2.Node<Integer, String> rightRight =
+        AvlTree.Node<Integer, String> rightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 45, "45", null, 1);
 
         map.rootroot.right = parent;
@@ -209,8 +210,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     firstRotationOriginalRootKey.compareAndSet(null, originalRoot.key());
                     if (rotatedDown != null) {
                         @SuppressWarnings("unchecked")
-                        AvlTree2mfr2.Node<Integer, String> typedRotatedDown =
-                                (AvlTree2mfr2.Node<Integer, String>) rotatedDown;
+                        AvlTree.Node<Integer, String> typedRotatedDown =
+                                (AvlTree.Node<Integer, String>) rotatedDown;
                         int balance = calculateActualHeight(typedRotatedDown.left)
                                 - calculateActualHeight(typedRotatedDown.right);
                         if (Math.abs(balance) >= 2) {
@@ -245,31 +246,31 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // uses it as its pivot, so rotating through it is undefined and used to
         // leave the rotated-down node at balance -2. The repair must descend to
         // 40 first instead of rotating at 20.
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 20, "20", null, 6);
-        AvlTree2mfr2.Node<Integer, String> rootLeft =
+        AvlTree.Node<Integer, String> rootLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 10, "10", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 60, "60", null, 5);
-        AvlTree2mfr2.Node<Integer, String> inner =
+        AvlTree.Node<Integer, String> inner =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 40, "40", null, 4);
-        AvlTree2mfr2.Node<Integer, String> innerLeft =
+        AvlTree.Node<Integer, String> innerLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(inner, null, 30, "30", null, 3);
-        AvlTree2mfr2.Node<Integer, String> innerLeftLeft =
+        AvlTree.Node<Integer, String> innerLeftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerLeft, null, 25, "25", null, 2);
-        AvlTree2mfr2.Node<Integer, String> innerLeftLeftLeft =
+        AvlTree.Node<Integer, String> innerLeftLeftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerLeftLeft, null, 22, "22", null, 1);
-        AvlTree2mfr2.Node<Integer, String> innerLeftRight =
+        AvlTree.Node<Integer, String> innerLeftRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerLeft, null, 35, "35", null, 1);
-        AvlTree2mfr2.Node<Integer, String> innerRight =
+        AvlTree.Node<Integer, String> innerRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(inner, null, 50, "50", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRight =
+        AvlTree.Node<Integer, String> heavyRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 80, "80", null, 3);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRightLeft =
+        AvlTree.Node<Integer, String> heavyRightRightLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRightRight, null, 70, "70", null, 2);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRightLeftLeft =
+        AvlTree.Node<Integer, String> heavyRightRightLeftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRightRightLeft, null, 65, "65", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRightRight =
+        AvlTree.Node<Integer, String> heavyRightRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRightRight, null, 90, "90", null, 1);
 
         map.rootroot.right = root;
@@ -307,8 +308,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     }
                     /*if (rotatedDown != null) {
                         @SuppressWarnings("unchecked")
-                        AvlTree2mfr2.Node<Integer, String> typedRotatedDown =
-                                (AvlTree2mfr2.Node<Integer, String>) rotatedDown;
+                        AvlTree.Node<Integer, String> typedRotatedDown =
+                                (AvlTree.Node<Integer, String>) rotatedDown;
                         int balance = calculateActualHeight(typedRotatedDown.left)
                                 - calculateActualHeight(typedRotatedDown.right);
                         if (Math.abs(balance) >= 2) {
@@ -344,7 +345,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
-        AvlTree2mfr2.Node<Integer, String> ancestor =
+        AvlTree.Node<Integer, String> ancestor =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -353,7 +354,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         6);
 
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         ancestor,
                         null,
@@ -362,7 +363,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         4);
 
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot,
                         null,
@@ -371,7 +372,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> repairRight =
+        AvlTree.Node<Integer, String> repairRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot,
                         null,
@@ -380,7 +381,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairLeft,
                         null,
@@ -389,7 +390,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> innerHeavyChild =
+        AvlTree.Node<Integer, String> innerHeavyChild =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairLeft,
                         null,
@@ -398,7 +399,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> innerHeavyGrandchild =
+        AvlTree.Node<Integer, String> innerHeavyGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         innerHeavyChild,
                         null,
@@ -407,7 +408,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> tallRightSubtree =
+        AvlTree.Node<Integer, String> tallRightSubtree =
                 buildPerfectSubtree(
                         ancestor,
                         60,
@@ -734,7 +735,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                                 + "paused after the stale rotation");
             }
 
-            AvlTree2mfr2.Node<Integer, String> insertedTwo = insertTarget.left;
+            AvlTree.Node<Integer, String> insertedTwo = insertTarget.left;
 
             repairCFuture = executor.submit(() ->
                     InstrumentedAvlTreeSupport.TestMap.repairNodeForTest(insertedTwo));
@@ -859,7 +860,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Finally B is released. B must carry its already selected continuation
         // to ancestor 50 and repair the newly exposed ancestor imbalance.
 
-        AvlTree2mfr2.Node<Integer, String> ancestor =
+        AvlTree.Node<Integer, String> ancestor =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -868,7 +869,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         6);
 
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         ancestor,
                         null,
@@ -877,7 +878,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         4);
 
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot,
                         null,
@@ -886,7 +887,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> repairRight =
+        AvlTree.Node<Integer, String> repairRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot,
                         null,
@@ -895,7 +896,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairLeft,
                         null,
@@ -904,7 +905,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> innerHeavyChild =
+        AvlTree.Node<Integer, String> innerHeavyChild =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairLeft,
                         null,
@@ -913,7 +914,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> innerHeavyGrandchild =
+        AvlTree.Node<Integer, String> innerHeavyGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         innerHeavyChild,
                         null,
@@ -922,7 +923,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> tallRightSubtree =
+        AvlTree.Node<Integer, String> tallRightSubtree =
                 buildPerfectSubtree(
                         ancestor,
                         60,
@@ -1151,7 +1152,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     repairBFuture.isDone(),
                     "repair B completed while its post-rotation hook was blocked");
 
-            AvlTree2mfr2.Node<Integer, String> insertedTwo = insertTarget.left;
+            AvlTree.Node<Integer, String> insertedTwo = insertTarget.left;
 
             repairCFuture = executor.submit(() ->
                     InstrumentedAvlTreeSupport.TestMap.repairNodeForTest(insertedTwo));
@@ -1261,8 +1262,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
 
 
-    private static AvlTree2mfr2.Node<Integer, String> buildPerfectSubtree(
-            AvlTree2mfr2.Node<Integer, String> parent,
+    private static AvlTree.Node<Integer, String> buildPerfectSubtree(
+            AvlTree.Node<Integer, String> parent,
             int minimumKey,
             int maximumKey
     ) {
@@ -1272,7 +1273,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
         int middleKey = (minimumKey + maximumKey) >>> 1;
 
-        AvlTree2mfr2.Node<Integer, String> node =
+        AvlTree.Node<Integer, String> node =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         parent,
                         null,
@@ -1334,7 +1335,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Subsequent tests verify that the resulting repair obligations are
         // still propagated and completed correctly.
 
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -1343,7 +1344,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         4);
 
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -1352,7 +1353,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -1361,7 +1362,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -1370,7 +1371,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> leftRight =
+        AvlTree.Node<Integer, String> leftRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -1379,7 +1380,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> leftRightRight =
+        AvlTree.Node<Integer, String> leftRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         leftRight,
                         null,
@@ -1616,7 +1617,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // before applying its continuation decision. Insert A repairs through
         // the already changed ancestor path while B remains paused.
 
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -1625,7 +1626,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         4);
 
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -1634,7 +1635,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -1643,7 +1644,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+        AvlTree.Node<Integer, String> secondInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         right,
                         null,
@@ -1652,7 +1653,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> rightRight =
+        AvlTree.Node<Integer, String> rightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         right,
                         null,
@@ -1661,7 +1662,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+        AvlTree.Node<Integer, String> firstInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         rightRight,
                         null,
@@ -2054,7 +2055,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Repair B pauses after the rotation, after lock release, but before its
         // next repair iteration. Insert A then repairs through the changed path.
 
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -2063,7 +2064,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         4);
 
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -2072,7 +2073,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -2081,7 +2082,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> leftLeft =
+        AvlTree.Node<Integer, String> leftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -2090,7 +2091,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+        AvlTree.Node<Integer, String> secondInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -2099,7 +2100,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+        AvlTree.Node<Integer, String> firstInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         leftLeft,
                         null,
@@ -2537,7 +2538,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // the same ancestor path. That repair initially encounters a mixture
         // of current structure and not-yet-propagated stored heights.
 
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot,
                         null,
@@ -2546,7 +2547,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         3);
 
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -2555,7 +2556,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         2);
 
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         root,
                         null,
@@ -2564,7 +2565,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+        AvlTree.Node<Integer, String> firstInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -2573,7 +2574,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         null,
                         1);
 
-        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+        AvlTree.Node<Integer, String> secondInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         left,
                         null,
@@ -2823,11 +2824,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         //     20 (h=2)   <- insert target for key 25
         //     /
         //   10 (h=1)     <- repair starts here and needs 20 for rotation
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 30, "30", null, 3);
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 20, "20", null, 2);
-        AvlTree2mfr2.Node<Integer, String> repairStart =
+        AvlTree.Node<Integer, String> repairStart =
                 new InstrumentedAvlTreeSupport.TestNode<>(insertTarget, null, 10, "10", null, 1);
         map.rootroot.right = root;
         root.left = insertTarget;
@@ -2851,11 +2852,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         //      20 (h=2)  <- insert target for key 15
         //         \
         //         30     <- repair starts here and needs 20 for rotation
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 10, "10", null, 3);
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 20, "20", null, 2);
-        AvlTree2mfr2.Node<Integer, String> repairStart =
+        AvlTree.Node<Integer, String> repairStart =
                 new InstrumentedAvlTreeSupport.TestNode<>(insertTarget, null, 30, "30", null, 1);
         map.rootroot.right = root;
         root.right = insertTarget;
@@ -2883,11 +2884,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Repair at 30 requires a left-right rotation. The rotation needs the
         // write-locked inner grandchild 20 and must therefore wait until the
         // trapped ValueFactory returns and publishes key 15.
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 30, "30", null, 3);
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 10, "10", null, 2);
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 20, "20", null, 1);
 
         map.rootroot.right = root;
@@ -2985,11 +2986,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Repair at 10 requires a right-left rotation. The rotation needs the
         // write-locked inner grandchild 20 and must therefore wait until the
         // trapped ValueFactory returns and publishes key 25.
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 10, "10", null, 3);
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 30, "30", null, 2);
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(right, null, 20, "20", null, 1);
 
         map.rootroot.right = root;
@@ -3087,17 +3088,17 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         //    /
         //  10 (h=1)                <- insert target for key 5; not in the
         //                              immediate lock set of the rotation at 50
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 30, "30", null, 3);
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> leftLeft =
+        AvlTree.Node<Integer, String> leftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 20, "20", null, 2);
-        AvlTree2mfr2.Node<Integer, String> repairStart =
+        AvlTree.Node<Integer, String> repairStart =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 40, "40", null, 1);
-        AvlTree2mfr2.Node<Integer, String> insertTarget =
+        AvlTree.Node<Integer, String> insertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(leftLeft, null, 10, "10", null, 1);
 
         map.rootroot.right = root;
@@ -3199,17 +3200,17 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Insert B publishes 45 and its normal repair rotates 50 to the right.
         // Insert A then publishes 5 and runs its own normal repair on the
         // already rotated tree.
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 30, "30", null, 3);
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> leftLeft =
+        AvlTree.Node<Integer, String> leftLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 20, "20", null, 2);
-        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+        AvlTree.Node<Integer, String> secondInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 40, "40", null, 1);
-        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+        AvlTree.Node<Integer, String> firstInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(leftLeft, null, 10, "10", null, 1);
 
         map.rootroot.right = root;
@@ -3329,15 +3330,15 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // both repair paths may produce any valid AVL-equivalent final shape.
         // Releasing A starts A's repair while B is already active on the same
         // ancestor path.
-        AvlTree2mfr2.Node<Integer, String> root =
+        AvlTree.Node<Integer, String> root =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> left =
+        AvlTree.Node<Integer, String> left =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 20, "20", null, 2);
-        AvlTree2mfr2.Node<Integer, String> right =
+        AvlTree.Node<Integer, String> right =
                 new InstrumentedAvlTreeSupport.TestNode<>(root, null, 50, "50", null, 1);
-        AvlTree2mfr2.Node<Integer, String> firstInsertTarget =
+        AvlTree.Node<Integer, String> firstInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 10, "10", null, 1);
-        AvlTree2mfr2.Node<Integer, String> secondInsertTarget =
+        AvlTree.Node<Integer, String> secondInsertTarget =
                 new InstrumentedAvlTreeSupport.TestNode<>(left, null, 30, "30", null, 1);
 
         map.rootroot.right = root;
@@ -3458,7 +3459,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
             InstrumentedAvlTreeSupport.TestMap<Integer, String> map,
             int insertedKey,
             String insertedValue,
-            AvlTree2mfr2.Node<Integer, String> repairStart,
+            AvlTree.Node<Integer, String> repairStart,
             List<Integer> expectedKeys
     ) throws Exception {
         CountDownLatch factoryEntered = new CountDownLatch(1);
@@ -3532,7 +3533,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         AvlTreeValidator.validateTree(map);
     }
 
-    private static void printNode(String info, AvlTree2mfr2.AbstractNode<?, ?> node) {
+    private static void printNode(String info, AvlTree.AbstractNode<?, ?> node) {
         String nullNodeRepresentationToUse = "";
         String hiddenSubtreeRepresentationToUse = "A";
         int maxDepth = 9;
@@ -3556,9 +3557,9 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         }
     }
 
-    private static List<Integer> keysInOrder(AvlTree2mfr2.Map<Integer, String> map) {
+    private static List<Integer> keysInOrder(AvlMap<Integer, String> map) {
         List<Integer> keys = new ArrayList<>();
-        for (AvlTree2mfr2.Entry<Integer, String> entry : map) {
+        for (AvlTree.Entry<Integer, String> entry : map) {
             keys.add(entry.key());
         }
         return keys;
@@ -3570,21 +3571,21 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
-        AvlTree2mfr2.Node<Integer, String> outerParent =
+        AvlTree.Node<Integer, String> outerParent =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> outerRight =
+        AvlTree.Node<Integer, String> outerRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> innerGrandchild =
+        AvlTree.Node<Integer, String> innerGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> innerLeft =
+        AvlTree.Node<Integer, String> innerLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerGrandchild, null, 33, "33", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRight =
+        AvlTree.Node<Integer, String> heavyRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 42, "42", null, 1);
 
         map.rootroot.right = outerParent;
@@ -3716,11 +3717,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                             - calculateActualHeight(outerParent.right),
                     "repair B did not leave the moved outer parent AVL-valid");
 
-            AvlTree2mfr2.Node<Integer, String> inserted37 =
+            AvlTree.Node<Integer, String> inserted37 =
                     new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 37, "37", null, 1);
-            AvlTree2mfr2.Node<Integer, String> inserted45 =
+            AvlTree.Node<Integer, String> inserted45 =
                     new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 45, "45", null, 1);
-            AvlTree2mfr2.Node<Integer, String> inserted47 =
+            AvlTree.Node<Integer, String> inserted47 =
                     new InstrumentedAvlTreeSupport.TestNode<>(inserted45, null, 47, "47", null, 1);
             heavyRight.left = inserted37;
             heavyRight.right = inserted45;
@@ -3831,21 +3832,21 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Node 40 needs its right child 45: a rotation may only turn through a
         // heavy child that is itself AVL-valid. Without 45, node 40 has balance
         // +2 and the repair correctly descends to it instead of rotating.
-        AvlTree2mfr2.Node<Integer, String> outerParent =
+        AvlTree.Node<Integer, String> outerParent =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> outerRight =
+        AvlTree.Node<Integer, String> outerRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> innerGrandchild =
+        AvlTree.Node<Integer, String> innerGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> innerLeft =
+        AvlTree.Node<Integer, String> innerLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerGrandchild, null, 33, "33", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRight =
+        AvlTree.Node<Integer, String> heavyRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 45, "45", null, 1);
 
         map.rootroot.right = outerParent;
@@ -4006,21 +4007,21 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
-        AvlTree2mfr2.Node<Integer, String> outerParent =
+        AvlTree.Node<Integer, String> outerParent =
                 new InstrumentedAvlTreeSupport.TestNode<>(map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> outerRight =
+        AvlTree.Node<Integer, String> outerRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(outerParent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(repairRoot, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> innerGrandchild =
+        AvlTree.Node<Integer, String> innerGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRight =
+        AvlTree.Node<Integer, String> heavyRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(heavyRight, null, 45, "45", null, 1);
-        AvlTree2mfr2.Node<Integer, String> innerLeft =
+        AvlTree.Node<Integer, String> innerLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(innerGrandchild, null, 33, "33", null, 1);
 
         map.rootroot.right = outerParent;
@@ -4122,7 +4123,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
             assertEquals(35, outerParent.left.key());
 
-            AvlTree2mfr2.Node<Integer, String> insertedTen =
+            AvlTree.Node<Integer, String> insertedTen =
                     new InstrumentedAvlTreeSupport.TestNode<>(repairLeft, null, 10, "10", null, 1);
             repairLeft.left = insertedTen;
 
@@ -4203,28 +4204,28 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         // Repairing 30 performs a right-left rotation below 50. The resulting
         // local root 35 has height 3, so unchanged outer parent 50 is left-heavy
         // by two levels and must be taken over by the same repair.
-        AvlTree2mfr2.Node<Integer, String> outerParent =
+        AvlTree.Node<Integer, String> outerParent =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         map.rootroot, null, 50, "50", null, 4);
-        AvlTree2mfr2.Node<Integer, String> repairRoot =
+        AvlTree.Node<Integer, String> repairRoot =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         outerParent, null, 30, "30", null, 4);
-        AvlTree2mfr2.Node<Integer, String> outerRight =
+        AvlTree.Node<Integer, String> outerRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         outerParent, null, 70, "70", null, 1);
-        AvlTree2mfr2.Node<Integer, String> repairLeft =
+        AvlTree.Node<Integer, String> repairLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot, null, 20, "20", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRight =
+        AvlTree.Node<Integer, String> heavyRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         repairRoot, null, 40, "40", null, 3);
-        AvlTree2mfr2.Node<Integer, String> innerGrandchild =
+        AvlTree.Node<Integer, String> innerGrandchild =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         heavyRight, null, 35, "35", null, 2);
-        AvlTree2mfr2.Node<Integer, String> innerLeft =
+        AvlTree.Node<Integer, String> innerLeft =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         innerGrandchild, null, 33, "33", null, 1);
-        AvlTree2mfr2.Node<Integer, String> heavyRightRight =
+        AvlTree.Node<Integer, String> heavyRightRight =
                 new InstrumentedAvlTreeSupport.TestNode<>(
                         heavyRight, null, 45, "45", null, 1);
 
@@ -4239,9 +4240,9 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
 
         AtomicInteger observedRightLeftRotations = new AtomicInteger();
         AtomicInteger observedOuterParentAttempts = new AtomicInteger();
-        AtomicReference<AvlTree2mfr2.Node<Integer, String>> observedNewLocalRoot =
+        AtomicReference<AvlTree.Node<Integer, String>> observedNewLocalRoot =
                 new AtomicReference<>();
-        AtomicReference<AvlTree2mfr2.Node<Integer, String>> observedRotatedDown =
+        AtomicReference<AvlTree.Node<Integer, String>> observedRotatedDown =
                 new AtomicReference<>();
 
         InstrumentedAvlTreeSupport.setRotationCompletedTestHook(
@@ -4257,11 +4258,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                     assertEquals(heavyRight, heavyChild);
                     assertEquals(innerGrandchild, observedInnerGrandchild);
                     @SuppressWarnings("unchecked")
-                    AvlTree2mfr2.Node<Integer, String> typedNewLocalRoot =
-                            (AvlTree2mfr2.Node<Integer, String>) newLocalRoot;
+                    AvlTree.Node<Integer, String> typedNewLocalRoot =
+                            (AvlTree.Node<Integer, String>) newLocalRoot;
                     @SuppressWarnings("unchecked")
-                    AvlTree2mfr2.Node<Integer, String> typedRotatedDown =
-                            (AvlTree2mfr2.Node<Integer, String>) rotatedDown;
+                    AvlTree.Node<Integer, String> typedRotatedDown =
+                            (AvlTree.Node<Integer, String>) rotatedDown;
                     observedNewLocalRoot.set(typedNewLocalRoot);
                     observedRotatedDown.set(typedRotatedDown);
                 });
@@ -4307,7 +4308,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     void rightLeftRotationReportsRotatedDownNodeAndActiveRepair() {
         InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                 new InstrumentedAvlTreeSupport.TestMap<>();
-        AtomicReference<AvlTree2mfr2.Node<Integer, String>> rotatedDownRef = new AtomicReference<>();
+        AtomicReference<AvlTree.Node<Integer, String>> rotatedDownRef = new AtomicReference<>();
         AtomicInteger balanceAtCompletion = new AtomicInteger(Integer.MIN_VALUE);
         AtomicLong repairIdAtCompletion = new AtomicLong(Long.MIN_VALUE);
 
@@ -4318,8 +4319,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                         return;
                     }
                     @SuppressWarnings("unchecked")
-                    AvlTree2mfr2.Node<Integer, String> typed =
-                            (AvlTree2mfr2.Node<Integer, String>) rotatedDown;
+                    AvlTree.Node<Integer, String> typed =
+                            (AvlTree.Node<Integer, String>) rotatedDown;
                     rotatedDownRef.set(typed);
                     balanceAtCompletion.set(
                             calculateActualHeight(typed.left) - calculateActualHeight(typed.right));
@@ -4330,7 +4331,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         map.insertIntoTree(30, "30");
         map.insertIntoTree(20, "20");
 
-        AvlTree2mfr2.Node<Integer, String> rotatedDown = rotatedDownRef.get();
+        AvlTree.Node<Integer, String> rotatedDown = rotatedDownRef.get();
         assertNotNull(rotatedDown, "expected a completed right-left rotation");
         assertTrue(repairIdAtCompletion.get() > 0L, "rotation must retain the active repair id");
         assertEquals(30, rotatedDown.key(), "right-heavy child must be the rotated-down node");
@@ -4347,12 +4348,12 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
         // 50/3 [30/2 [20/2 [10/1], -], 70/2 [60/1, -]]; 30 is stale (child 20 already has h=2)
-        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 3);
-        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n50, 30, 2);
-        AvlTree2mfr2.Node<Integer, String> n70 = testNode(n50, 70, 2);
-        AvlTree2mfr2.Node<Integer, String> n20 = testNode(n30, 20, 2);
-        AvlTree2mfr2.Node<Integer, String> n10 = testNode(n20, 10, 1);
-        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n70, 60, 1);
+        AvlTree.Node<Integer, String> n50 = testNode(map.rootroot, 50, 3);
+        AvlTree.Node<Integer, String> n30 = testNode(n50, 30, 2);
+        AvlTree.Node<Integer, String> n70 = testNode(n50, 70, 2);
+        AvlTree.Node<Integer, String> n20 = testNode(n30, 20, 2);
+        AvlTree.Node<Integer, String> n10 = testNode(n20, 10, 1);
+        AvlTree.Node<Integer, String> n60 = testNode(n70, 60, 1);
         map.rootroot.right = n50;
         n50.left = n30;
         n50.right = n70;
@@ -4374,11 +4375,11 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
         // 20/2 [-, 40/2 [30/1, 50/2 [-, 60/1]]]; 40 is an invalid heavy child (stored 2, computed 3)
-        AvlTree2mfr2.Node<Integer, String> n20 = testNode(map.rootroot, 20, 2);
-        AvlTree2mfr2.Node<Integer, String> n40 = testNode(n20, 40, 2);
-        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n40, 30, 1);
-        AvlTree2mfr2.Node<Integer, String> n50 = testNode(n40, 50, 2);
-        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n50, 60, 1);
+        AvlTree.Node<Integer, String> n20 = testNode(map.rootroot, 20, 2);
+        AvlTree.Node<Integer, String> n40 = testNode(n20, 40, 2);
+        AvlTree.Node<Integer, String> n30 = testNode(n40, 30, 1);
+        AvlTree.Node<Integer, String> n50 = testNode(n40, 50, 2);
+        AvlTree.Node<Integer, String> n60 = testNode(n50, 60, 1);
         map.rootroot.right = n20;
         n20.right = n40;
         n40.left = n30;
@@ -4408,15 +4409,15 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
         // 50/4 [30/3 [20/1, 40/2 [35/1, 45/1]], 70/2 [60/1, 80/1]]
-        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 4);
-        AvlTree2mfr2.Node<Integer, String> n30 = testNode(n50, 30, 3);
-        AvlTree2mfr2.Node<Integer, String> n70 = testNode(n50, 70, 2);
-        AvlTree2mfr2.Node<Integer, String> n20 = testNode(n30, 20, 1);
-        AvlTree2mfr2.Node<Integer, String> n40 = testNode(n30, 40, 2);
-        AvlTree2mfr2.Node<Integer, String> n35 = testNode(n40, 35, 1);
-        AvlTree2mfr2.Node<Integer, String> n45 = testNode(n40, 45, 1);
-        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n70, 60, 1);
-        AvlTree2mfr2.Node<Integer, String> n80 = testNode(n70, 80, 1);
+        AvlTree.Node<Integer, String> n50 = testNode(map.rootroot, 50, 4);
+        AvlTree.Node<Integer, String> n30 = testNode(n50, 30, 3);
+        AvlTree.Node<Integer, String> n70 = testNode(n50, 70, 2);
+        AvlTree.Node<Integer, String> n20 = testNode(n30, 20, 1);
+        AvlTree.Node<Integer, String> n40 = testNode(n30, 40, 2);
+        AvlTree.Node<Integer, String> n35 = testNode(n40, 35, 1);
+        AvlTree.Node<Integer, String> n45 = testNode(n40, 45, 1);
+        AvlTree.Node<Integer, String> n60 = testNode(n70, 60, 1);
+        AvlTree.Node<Integer, String> n80 = testNode(n70, 80, 1);
         map.rootroot.right = n50;
         n50.left = n30;
         n50.right = n70;
@@ -4427,8 +4428,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         n70.left = n60;
         n70.right = n80;
 
-        AtomicReference<AvlTree2mfr2.Node<?, ?>> lastPrevious = new AtomicReference<>();
-        AtomicReference<AvlTree2mfr2.Node<?, ?>> lastNext = new AtomicReference<>();
+        AtomicReference<AvlTree.Node<?, ?>> lastPrevious = new AtomicReference<>();
+        AtomicReference<AvlTree.Node<?, ?>> lastNext = new AtomicReference<>();
         AtomicInteger iterationsAt50 = new AtomicInteger();
         InstrumentedAvlTreeSupport.setRepairContinuationSelectedTestHook(
                 (previousCurrent, nextCurrent, direction) -> {
@@ -4479,8 +4480,8 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
                 new InstrumentedAvlTreeSupport.TestMap<>();
 
         // 50/2 [-, 60/1]; insert A targets the empty left edge of 50 and traps in its factory.
-        AvlTree2mfr2.Node<Integer, String> n50 = testNode(map.rootroot, 50, 2);
-        AvlTree2mfr2.Node<Integer, String> n60 = testNode(n50, 60, 1);
+        AvlTree.Node<Integer, String> n50 = testNode(map.rootroot, 50, 2);
+        AvlTree.Node<Integer, String> n60 = testNode(n50, 60, 1);
         map.rootroot.right = n50;
         n50.right = n60;
 
@@ -4529,15 +4530,15 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
         AvlTreeValidator.validateTree(map);
     }
 
-    private static AvlTree2mfr2.Node<Integer, String> testNode(
-            AvlTree2mfr2.Node<Integer, String> parent, int key, int height
+    private static AvlTree.Node<Integer, String> testNode(
+            AvlTree.Node<Integer, String> parent, int key, int height
     ) {
         return new InstrumentedAvlTreeSupport.TestNode<>(parent, null, key, "" + key, null, height);
     }
 
     private static void assertParentLinks(
-            AvlTree2mfr2.Node<Integer, String> node,
-            AvlTree2mfr2.AbstractNode<Integer, String> expectedParent
+            AvlTree.Node<Integer, String> node,
+            AvlTree.AbstractNode<Integer, String> expectedParent
     ) {
         if (node == null) {
             return;
@@ -4549,13 +4550,13 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     private static int storedHeight(
-            AvlTree2mfr2.Node<Integer, String> node
+            AvlTree.Node<Integer, String> node
     ) {
         return node == null ? 0 : node.height();
     }
 
     private static int calculateActualHeight(
-            AvlTree2mfr2.Node<Integer, String> node
+            AvlTree.Node<Integer, String> node
     ) {
         if (node == null) {
             return 0;
@@ -4568,7 +4569,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     private static void assertStoredHeightsMatchActualHeights(
-            AvlTree2mfr2.Node<Integer, String> node
+            AvlTree.Node<Integer, String> node
     ) {
         if (node == null) {
             return;
@@ -4586,7 +4587,7 @@ public class AvlTreeConcurrentInsertRotationInterleavingTest {
     }
 
     private static void assertNoBalanceFactorTwo(
-            AvlTree2mfr2.Node<Integer, String> node
+            AvlTree.Node<Integer, String> node
     ) {
         if (node == null) {
             return;

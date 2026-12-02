@@ -1,6 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlTree;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 import org.junit.jupiter.api.Test;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -9,12 +10,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class AvlTreeTestNodeConstructionTest {
     @Test
     void ordinaryTreesStillConstructOrdinaryNodes() {
-        AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
+        AvlMap<Integer, String> map = new AvlMap<>();
         map.insertIntoTree(2, "two");
         map.insertIntoTree(1, "one");
-        assertEquals(AvlTree2mfr2.RootRoot.class, map.rootroot.getClass());
-        assertEquals(AvlTree2mfr2.Node.class, map.getRoot().getClass());
-        assertEquals(AvlTree2mfr2.Node.class, map.getRoot().left.getClass());
+        assertEquals(AvlTree.RootRoot.class, map.rootroot.getClass());
+        assertEquals(AvlTree.Node.class, map.getRoot().getClass());
+        assertEquals(AvlTree.Node.class, map.getRoot().left.getClass());
         AvlTreeValidator.validateTree(map);
     }
 
@@ -51,7 +52,7 @@ class AvlTreeTestNodeConstructionTest {
     }
 
     private static <K extends Comparable<K>, V> void assertTestNodes(
-            AvlTree2mfr2.Node<K, V> node, AvlTree2mfr2.Node<K, V> parent) {
+            AvlTree.Node<K, V> node, AvlTree.Node<K, V> parent) {
         if (node == null) return;
         assertInstanceOf(InstrumentedAvlTreeSupport.TestNode.class, node);
         assertSame(parent, node.parent);

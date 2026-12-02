@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
-import static org.conetex.runtime.instrument.collection.AvlTreeVisualizer.printNodes;
+import static org.conetex.runtime.instrument.collection.AvlTreePrinter.printNodes;
 import static org.junit.jupiter.api.Assertions.*;
 
 
@@ -93,8 +93,8 @@ public class AvlTreeConcurrencyRotationAnalyse {
          * @param node The node to repair
          * @param tree The tree containing the node
          */
-        void repairNode(AvlTree2mfr2.Node<Integer, String> node,
-                        AvlTree2mfr2.Map<Integer, String> tree);
+        void repairNode(AvlTree.Node<Integer, String> node,
+                        AvlMap<Integer, String> tree);
     }
 
     /**
@@ -146,7 +146,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
             nodesVisitedCount = 0;
             debugLog = new StringBuilder();
 
-            AvlTree2mfr2.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
+            AvlTree.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
             if (root == null) {
                 return; // Empty tree
             }
@@ -161,15 +161,15 @@ public class AvlTreeConcurrencyRotationAnalyse {
          * - If node has no children: 100% call repair
          * - Otherwise: 25% chance to call repair, 75% chance to descend to a child
          */
-        private void traverseAndRepair(AvlTree2mfr2.Map<Integer, String> tree, AvlTree2mfr2.AbstractNode<Integer, String> currentNode) {
+        private void traverseAndRepair(AvlMap<Integer, String> tree, AvlTree.AbstractNode<Integer, String> currentNode) {
             if (currentNode == null) {
                 return;
             }
 
             nodesVisitedCount++;
             int nodeHeight = currentNode.height();
-            AvlTree2mfr2.AbstractNode<Integer, String> leftChild = currentNode.left();
-            AvlTree2mfr2.AbstractNode<Integer, String> rightChild = currentNode.right();
+            AvlTree.AbstractNode<Integer, String> leftChild = currentNode.left();
+            AvlTree.AbstractNode<Integer, String> rightChild = currentNode.right();
 
             debugLog.append("  Node visited: height=").append(nodeHeight)
                     .append(" left=").append(leftChild != null)
@@ -190,7 +190,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
                 } else {
                     // Descend to a child (75% prob)
                     boolean goLeft = random.nextBoolean();
-                    AvlTree2mfr2.AbstractNode<Integer, String> child = goLeft ? leftChild : rightChild;
+                    AvlTree.AbstractNode<Integer, String> child = goLeft ? leftChild : rightChild;
                     if (child == null) {
                         child = goLeft ? rightChild : leftChild;
                     }
@@ -217,9 +217,9 @@ public class AvlTreeConcurrencyRotationAnalyse {
     /**
      * Validates that BST properties are maintained (no sort errors).
      */
-    static void validateBSTProperties(AvlTree2mfr2.Map<Integer, String> tree) {
+    static void validateBSTProperties(AvlMap<Integer, String> tree) {
         List<Integer> sortedKeys = new ArrayList<>();
-        for (AvlTree2mfr2.Entry<Integer, String> entry : tree) {
+        for (AvlTree.Entry<Integer, String> entry : tree) {
             sortedKeys.add(entry.key());
         }
 
@@ -278,23 +278,23 @@ public class AvlTreeConcurrencyRotationAnalyse {
         Collections.shuffle(keys, new Random(42)); // Deterministic shuffle for reproducibility
 
         // Insert with skipRepair enabled
-        AvlTree2mfr2.Node.setSkipRepair(true);
+        AvlTree.Node.setSkipRepair(true);
         try {
             for (int key : keys) {
                 tree.insertIntoTree(key, "value_" + key);
             }
             System.out.println("  Inserted " + numInserts + " items in random order without rebalancing");
         } finally {
-            AvlTree2mfr2.Node.setSkipRepair(false);
+            AvlTree.Node.setSkipRepair(false);
         }
 
         // Verify skipRepair flag is disabled
-        assertFalse(AvlTree2mfr2.Node.getSkipRepair(), "skipRepair flag must be FALSE before repair phase");
-        System.out.println("  skipRepair flag verified: " + AvlTree2mfr2.Node.getSkipRepair());
+        assertFalse(AvlTree.Node.getSkipRepair(), "skipRepair flag must be FALSE before repair phase");
+        System.out.println("  skipRepair flag verified: " + AvlTree.Node.getSkipRepair());
 
         // Verify tree is built
         int treeSize = 0;
-        for (@SuppressWarnings("unused") AvlTree2mfr2.Entry<Integer, String> entry : tree) {
+        for (@SuppressWarnings("unused") AvlTree.Entry<Integer, String> entry : tree) {
             treeSize++;
         }
         assertEquals(numInserts, treeSize, "Expected " + numInserts + " items in tree");
@@ -432,7 +432,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
     private static AtomicInteger countBalanceErrors(InstrumentedAvlTreeSupport.TestMap<Integer, String> tree, boolean printErrors) {
         AtomicInteger balanceErrorCount;
         balanceErrorCount = new AtomicInteger(0);
-        AvlTree2mfr2.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
+        AvlTree.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
         if (root != null) {
             AvlTreeValidator.validateNodeCountingErrors(root, null, null, false, balanceErrorCount, printErrors);
         }
@@ -656,7 +656,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
 
         // Phase 1b: Distribute keys fairly among threads and create node lists
         System.out.println("  Distributing keys to threads and creating node lists...");
-        List<List<AvlTree2mfr2.Node<Integer, String>>> nodeListsPerThread = new ArrayList<>();
+        List<List<AvlTree.Node<Integer, String>>> nodeListsPerThread = new ArrayList<>();
 
         for (int t = 0; t < numThreads; t++) {
             nodeListsPerThread.add(new ArrayList<>());
@@ -667,7 +667,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
             int threadIndex = i % numThreads;
             Integer key = keys.get(i);
             int keyint = key.intValue();
-            AvlTree2mfr2.Node<Integer, String> node = findNodeByKeyInTree(tree, key);
+            AvlTree.Node<Integer, String> node = findNodeByKeyInTree(tree, key);
             if(PRINT_DEBUG_INFOS) {
                 if (keyint < 156364 && keyint > 156344) {
                     System.out.println("small example 1  key " + key + " is in tranche " + threadIndex + " at " + nodeListsPerThread.get(threadIndex).size());
@@ -739,10 +739,10 @@ public class AvlTreeConcurrencyRotationAnalyse {
             //for (int t = end - 1; t >= start; t--) {
             for (int t = start; t < end; t++) {
                 final int threadId = t;
-                final List<AvlTree2mfr2.Node<Integer, String>> nodesToRepair = nodeListsPerThread.get(t);
+                final List<AvlTree.Node<Integer, String>> nodesToRepair = nodeListsPerThread.get(t);
                 trancheFutures.add(trancheExecutor.submit(() -> {
                     try {
-                        for (AvlTree2mfr2.Node<Integer, String> node : nodesToRepair) {
+                        for (AvlTree.Node<Integer, String> node : nodesToRepair) {
                             strategy.repairNode(node, tree);
                         }
                     } catch (Exception e) {
@@ -827,7 +827,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
 
         // Verify tree is built
         int treeSize = 0;
-        for (@SuppressWarnings("unused") AvlTree2mfr2.Entry<Integer, String> entry : tree) {
+        for (@SuppressWarnings("unused") AvlTree.Entry<Integer, String> entry : tree) {
             treeSize++;
         }
         assertEquals(numInserts, treeSize, "Expected " + numInserts + " items in tree");
@@ -876,7 +876,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
      * we need to recalculate heights before repair testing begins.
      */
     private static int recalculateHeights(InstrumentedAvlTreeSupport.TestMap<Integer, String> tree) {
-        AvlTree2mfr2.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
+        AvlTree.AbstractNode<Integer, String> root = tree.getInternalRootForTest();
         if (root == null) {
             return 0;
         }
@@ -888,20 +888,20 @@ public class AvlTreeConcurrencyRotationAnalyse {
     /**
      * Recursively recalculates heights bottom-up.
      */
-    private static int recalculateHeightsRecursive(AvlTree2mfr2.AbstractNode<Integer, String> node, AtomicInteger counter) {
+    private static int recalculateHeightsRecursive(AvlTree.AbstractNode<Integer, String> node, AtomicInteger counter) {
         if (node == null) {
             return 0;
         }
 
-        AvlTree2mfr2.AbstractNode<Integer, String> left = node.left();
-        AvlTree2mfr2.AbstractNode<Integer, String> right = node.right();
+        AvlTree.AbstractNode<Integer, String> left = node.left();
+        AvlTree.AbstractNode<Integer, String> right = node.right();
 
         int leftHeight = recalculateHeightsRecursive(left, counter);
         int rightHeight = recalculateHeightsRecursive(right, counter);
 
         int newHeight = 1 + Math.max(leftHeight, rightHeight);
 
-        // Set height
+        // AvlSet height
         if (node instanceof InstrumentedAvlTreeSupport.TestNode<?, ?> testNode) {
             testNode.setHeightForTest(newHeight);
         } else if (node instanceof InstrumentedAvlTreeSupport.TestRootRoot<?, ?> testRootRoot) {
@@ -996,9 +996,9 @@ public class AvlTreeConcurrencyRotationAnalyse {
      * Finds and returns the Node with the given key in the tree.
      * Similar to tree lookup but returns the Node itself instead of the value.
      */
-    private static AvlTree2mfr2.Node<Integer, String> findNodeByKeyInTree(
+    private static AvlTree.Node<Integer, String> findNodeByKeyInTree(
             InstrumentedAvlTreeSupport.TestMap<Integer, String> tree, Integer key) {
-        AvlTree2mfr2.Node<Integer, String> current = tree.getInternalRootForTest();
+        AvlTree.Node<Integer, String> current = tree.getInternalRootForTest();
 
         while (current != null && !current.isOverRoot()) {
             int cmp = key.compareTo(current.key());
@@ -1050,30 +1050,30 @@ key	tranche	at
             // Enable debug mode for this test
             debugField.setBoolean(null, true);
 
-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-            Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
+            AvlMap<Integer, String> map = new AvlMap<>();
+            Field rootField = AvlTree.AbstractTree.class.getDeclaredField("rootroot");
             rootField.setAccessible(true);
-            AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
-            rootroot.right                                        = new AvlTree2mfr2.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree2mfr2.Node<Integer, String> n99 = rootroot.right                                       ;
-            rootroot.right.right                                  = new AvlTree2mfr2.MapNode<>(rootroot.right                                , null, 62, "62", null, 7); AvlTree2mfr2.Node<Integer, String> n4  = rootroot.right.right                                 ;
-            rootroot.right.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 56, "56", null, 6); AvlTree2mfr2.Node<Integer, String> n15 = rootroot.right.right.left                            ;
-            rootroot.right.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 5); AvlTree2mfr2.Node<Integer, String> n16 = rootroot.right.right.left.left                       ;
-            rootroot.right.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 47, "47", null, 4); AvlTree2mfr2.Node<Integer, String> n10 = rootroot.right.right.left.left.left                  ;
-            rootroot.right.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 45, "45", null, 2); AvlTree2mfr2.Node<Integer, String> n7  = rootroot.right.right.left.left.left.left             ;
-            rootroot.right.right.left.left.left.left.right        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 1); AvlTree2mfr2.Node<Integer, String> n1  = rootroot.right.right.left.left.left.left.right       ;
-            rootroot.right.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 51, "51", null, 3); AvlTree2mfr2.Node<Integer, String> n11 = rootroot.right.right.left.left.left.right            ;
-            rootroot.right.right.left.left.left.right.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right     , null, 49, "49", null, 2); AvlTree2mfr2.Node<Integer, String> n8  = rootroot.right.right.left.left.left.right.left       ;
-            rootroot.right.right.left.left.left.right.left.left   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 48, "48", null, 1); AvlTree2mfr2.Node<Integer, String> n19 = rootroot.right.right.left.left.left.right.left.left  ;
-            rootroot.right.right.left.left.left.right.left.right  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 50, "50", null, 1); AvlTree2mfr2.Node<Integer, String> n6  = rootroot.right.right.left.left.left.right.left.right ;
-            rootroot.right.right.left.left.right                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 55, "55", null, 3); AvlTree2mfr2.Node<Integer, String> n12 = rootroot.right.right.left.left.right                 ;
-            rootroot.right.right.left.left.right.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right          , null, 54, "54", null, 2); AvlTree2mfr2.Node<Integer, String> n9  = rootroot.right.right.left.left.right.left            ;
-            rootroot.right.right.left.left.right.left.left        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.right.left     , null, 53, "53", null, 1); AvlTree2mfr2.Node<Integer, String> n18 = rootroot.right.right.left.left.right.left.left       ;
-            rootroot.right.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 60, "60", null, 4); AvlTree2mfr2.Node<Integer, String> n5  = rootroot.right.right.left.right                      ;
-            rootroot.right.right.left.right.left                  = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 59, "59", null, 3); AvlTree2mfr2.Node<Integer, String> n13 = rootroot.right.right.left.right.left                 ;
-            rootroot.right.right.left.right.left.left             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left          , null, 57, "57", null, 2); AvlTree2mfr2.Node<Integer, String> n17 = rootroot.right.right.left.right.left.left            ;
-            rootroot.right.right.left.right.left.left.right       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.left.left     , null, 58, "58", null, 1); AvlTree2mfr2.Node<Integer, String> n14 = rootroot.right.right.left.right.left.left.right      ;
-            rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree2mfr2.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
-            rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree2mfr2.Node<Integer, String> n3  = rootroot.right.right.right                           ;
+            AvlTree.RootRoot<Integer, String> rootroot = (AvlTree.RootRoot<Integer, String>) rootField.get(map);
+            rootroot.right                                        = new AvlTree.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree.Node<Integer, String> n99 = rootroot.right                                       ;
+            rootroot.right.right                                  = new AvlTree.MapNode<>(rootroot.right                                , null, 62, "62", null, 7); AvlTree.Node<Integer, String> n4  = rootroot.right.right                                 ;
+            rootroot.right.right.left                             = new AvlTree.MapNode<>(rootroot.right.right                          , null, 56, "56", null, 6); AvlTree.Node<Integer, String> n15 = rootroot.right.right.left                            ;
+            rootroot.right.right.left.left                        = new AvlTree.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 5); AvlTree.Node<Integer, String> n16 = rootroot.right.right.left.left                       ;
+            rootroot.right.right.left.left.left                   = new AvlTree.MapNode<>(rootroot.right.right.left.left                , null, 47, "47", null, 4); AvlTree.Node<Integer, String> n10 = rootroot.right.right.left.left.left                  ;
+            rootroot.right.right.left.left.left.left              = new AvlTree.MapNode<>(rootroot.right.right.left.left.left           , null, 45, "45", null, 2); AvlTree.Node<Integer, String> n7  = rootroot.right.right.left.left.left.left             ;
+            rootroot.right.right.left.left.left.left.right        = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 1); AvlTree.Node<Integer, String> n1  = rootroot.right.right.left.left.left.left.right       ;
+            rootroot.right.right.left.left.left.right             = new AvlTree.MapNode<>(rootroot.right.right.left.left.left           , null, 51, "51", null, 3); AvlTree.Node<Integer, String> n11 = rootroot.right.right.left.left.left.right            ;
+            rootroot.right.right.left.left.left.right.left        = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.right     , null, 49, "49", null, 2); AvlTree.Node<Integer, String> n8  = rootroot.right.right.left.left.left.right.left       ;
+            rootroot.right.right.left.left.left.right.left.left   = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 48, "48", null, 1); AvlTree.Node<Integer, String> n19 = rootroot.right.right.left.left.left.right.left.left  ;
+            rootroot.right.right.left.left.left.right.left.right  = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.right.left, null, 50, "50", null, 1); AvlTree.Node<Integer, String> n6  = rootroot.right.right.left.left.left.right.left.right ;
+            rootroot.right.right.left.left.right                  = new AvlTree.MapNode<>(rootroot.right.right.left.left                , null, 55, "55", null, 3); AvlTree.Node<Integer, String> n12 = rootroot.right.right.left.left.right                 ;
+            rootroot.right.right.left.left.right.left             = new AvlTree.MapNode<>(rootroot.right.right.left.left.right          , null, 54, "54", null, 2); AvlTree.Node<Integer, String> n9  = rootroot.right.right.left.left.right.left            ;
+            rootroot.right.right.left.left.right.left.left        = new AvlTree.MapNode<>(rootroot.right.right.left.left.right.left     , null, 53, "53", null, 1); AvlTree.Node<Integer, String> n18 = rootroot.right.right.left.left.right.left.left       ;
+            rootroot.right.right.left.right                       = new AvlTree.MapNode<>(rootroot.right.right.left                     , null, 60, "60", null, 4); AvlTree.Node<Integer, String> n5  = rootroot.right.right.left.right                      ;
+            rootroot.right.right.left.right.left                  = new AvlTree.MapNode<>(rootroot.right.right.left.right               , null, 59, "59", null, 3); AvlTree.Node<Integer, String> n13 = rootroot.right.right.left.right.left                 ;
+            rootroot.right.right.left.right.left.left             = new AvlTree.MapNode<>(rootroot.right.right.left.right.left          , null, 57, "57", null, 2); AvlTree.Node<Integer, String> n17 = rootroot.right.right.left.right.left.left            ;
+            rootroot.right.right.left.right.left.left.right       = new AvlTree.MapNode<>(rootroot.right.right.left.right.left.left     , null, 58, "58", null, 1); AvlTree.Node<Integer, String> n14 = rootroot.right.right.left.right.left.left.right      ;
+            rootroot.right.right.left.right.right                 = new AvlTree.MapNode<>(rootroot.right.right.left.right               , null, 61, "61", null, 1); AvlTree.Node<Integer, String> n2  = rootroot.right.right.left.right.right                ;
+            rootroot.right.right.right                            = new AvlTree.MapNode<>(rootroot.right.right                          , null, 63, "63", null, 1); AvlTree.Node<Integer, String> n3  = rootroot.right.right.right                           ;
 
             String expectedCompactVisualizationOfInitialState =
                     """
@@ -1198,30 +1198,30 @@ key	tranche	at
             // Enable debug mode for this test
             debugField.setBoolean(null, true);
 
-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-            Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
+            AvlMap<Integer, String> map = new AvlMap<>();
+            Field rootField = AvlTree.AbstractTree.class.getDeclaredField("rootroot");
             rootField.setAccessible(true);
-            AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
-            rootroot.right                                  = new AvlTree2mfr2.MapNode<>(rootroot                                , null, 57, "57", null, 7); AvlTree2mfr2.Node<Integer, String> n00  = rootroot.right                                     ;
-            rootroot.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right                          , null, 58, "58", null, 4); AvlTree2mfr2.Node<Integer, String> n13  = rootroot.right.right                               ;
-            rootroot.right.right.right                      = new AvlTree2mfr2.MapNode<>(rootroot.right.right                    , null, 59, "59", null, 3); AvlTree2mfr2.Node<Integer, String> n08  = rootroot.right.right.right                         ;
-            rootroot.right.right.right.right                = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right              , null, 61, "61", null, 2); AvlTree2mfr2.Node<Integer, String> n03  = rootroot.right.right.right.right                   ;
-            rootroot.right.right.right.right.right          = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right.right        , null, 62, "62", null, 1); AvlTree2mfr2.Node<Integer, String> n16_62  = rootroot.right.right.right.right.right             ;
-            rootroot.right.right.right.right.left           = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right.right        , null, 60, "60", null, 1); AvlTree2mfr2.Node<Integer, String> n09_60  = rootroot.right.right.right.right.left              ;
+            AvlTree.RootRoot<Integer, String> rootroot = (AvlTree.RootRoot<Integer, String>) rootField.get(map);
+            rootroot.right                                  = new AvlTree.MapNode<>(rootroot                                , null, 57, "57", null, 7); AvlTree.Node<Integer, String> n00  = rootroot.right                                     ;
+            rootroot.right.right                            = new AvlTree.MapNode<>(rootroot.right                          , null, 58, "58", null, 4); AvlTree.Node<Integer, String> n13  = rootroot.right.right                               ;
+            rootroot.right.right.right                      = new AvlTree.MapNode<>(rootroot.right.right                    , null, 59, "59", null, 3); AvlTree.Node<Integer, String> n08  = rootroot.right.right.right                         ;
+            rootroot.right.right.right.right                = new AvlTree.MapNode<>(rootroot.right.right.right              , null, 61, "61", null, 2); AvlTree.Node<Integer, String> n03  = rootroot.right.right.right.right                   ;
+            rootroot.right.right.right.right.right          = new AvlTree.MapNode<>(rootroot.right.right.right.right        , null, 62, "62", null, 1); AvlTree.Node<Integer, String> n16_62  = rootroot.right.right.right.right.right             ;
+            rootroot.right.right.right.right.left           = new AvlTree.MapNode<>(rootroot.right.right.right.right        , null, 60, "60", null, 1); AvlTree.Node<Integer, String> n09_60  = rootroot.right.right.right.right.left              ;
 
-            rootroot.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right                          , null, 51, "51", null, 6); AvlTree2mfr2.Node<Integer, String> n07b = rootroot.right.left                                ;
-            rootroot.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.left                     , null, 52, "52", null, 4); AvlTree2mfr2.Node<Integer, String> n05  = rootroot.right.left.right                          ;
-            rootroot.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.left.right               , null, 53, "53", null, 3); AvlTree2mfr2.Node<Integer, String> n14  = rootroot.right.left.right.right                    ;
-            rootroot.right.left.right.right.right           = new AvlTree2mfr2.MapNode<>(rootroot.right.left.right.right         , null, 55, "55", null, 2); AvlTree2mfr2.Node<Integer, String> n01  = rootroot.right.left.right.right.right              ;
-            rootroot.right.left.right.right.right.right     = new AvlTree2mfr2.MapNode<>(rootroot.right.left.right.right.right   , null, 56, "56", null, 1); AvlTree2mfr2.Node<Integer, String> n12_56  = rootroot.right.left.right.right.right.right        ;
-            rootroot.right.left.right.right.right.left      = new AvlTree2mfr2.MapNode<>(rootroot.right.left.right.right.right   , null, 54, "54", null, 1); AvlTree2mfr2.Node<Integer, String> n15_54  = rootroot.right.left.right.right.right.left         ;
+            rootroot.right.left                             = new AvlTree.MapNode<>(rootroot.right                          , null, 51, "51", null, 6); AvlTree.Node<Integer, String> n07b = rootroot.right.left                                ;
+            rootroot.right.left.right                       = new AvlTree.MapNode<>(rootroot.right.left                     , null, 52, "52", null, 4); AvlTree.Node<Integer, String> n05  = rootroot.right.left.right                          ;
+            rootroot.right.left.right.right                 = new AvlTree.MapNode<>(rootroot.right.left.right               , null, 53, "53", null, 3); AvlTree.Node<Integer, String> n14  = rootroot.right.left.right.right                    ;
+            rootroot.right.left.right.right.right           = new AvlTree.MapNode<>(rootroot.right.left.right.right         , null, 55, "55", null, 2); AvlTree.Node<Integer, String> n01  = rootroot.right.left.right.right.right              ;
+            rootroot.right.left.right.right.right.right     = new AvlTree.MapNode<>(rootroot.right.left.right.right.right   , null, 56, "56", null, 1); AvlTree.Node<Integer, String> n12_56  = rootroot.right.left.right.right.right.right        ;
+            rootroot.right.left.right.right.right.left      = new AvlTree.MapNode<>(rootroot.right.left.right.right.right   , null, 54, "54", null, 1); AvlTree.Node<Integer, String> n15_54  = rootroot.right.left.right.right.right.left         ;
 
-            rootroot.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.left                     , null, 50, "50", null, 5); AvlTree2mfr2.Node<Integer, String> n06  = rootroot.right.left.left                           ;
-            rootroot.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.left.left                , null, 48, "48", null, 4); AvlTree2mfr2.Node<Integer, String> n04  = rootroot.right.left.left.left                      ;
-            rootroot.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.left.left.left           , null, 47, "47", null, 3); AvlTree2mfr2.Node<Integer, String> n10  = rootroot.right.left.left.left.left                 ;
-            rootroot.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.left.left.left           , null, 49, "49", null, 1); AvlTree2mfr2.Node<Integer, String> n02_49  = rootroot.right.left.left.left.right                ;
-            rootroot.right.left.left.left.left.left         = new AvlTree2mfr2.MapNode<>(rootroot.right.left.left.left.left      , null, 46, "46", null, 2); AvlTree2mfr2.Node<Integer, String> n11  = rootroot.right.left.left.left.left.left            ;
-            rootroot.right.left.left.left.left.left.left    = new AvlTree2mfr2.MapNode<>(rootroot.right.left.left.left.left.left , null, 45, "45", null, 1); AvlTree2mfr2.Node<Integer, String> n07_45  = rootroot.right.left.left.left.left.left.left       ;
+            rootroot.right.left.left                        = new AvlTree.MapNode<>(rootroot.right.left                     , null, 50, "50", null, 5); AvlTree.Node<Integer, String> n06  = rootroot.right.left.left                           ;
+            rootroot.right.left.left.left                   = new AvlTree.MapNode<>(rootroot.right.left.left                , null, 48, "48", null, 4); AvlTree.Node<Integer, String> n04  = rootroot.right.left.left.left                      ;
+            rootroot.right.left.left.left.left              = new AvlTree.MapNode<>(rootroot.right.left.left.left           , null, 47, "47", null, 3); AvlTree.Node<Integer, String> n10  = rootroot.right.left.left.left.left                 ;
+            rootroot.right.left.left.left.right             = new AvlTree.MapNode<>(rootroot.right.left.left.left           , null, 49, "49", null, 1); AvlTree.Node<Integer, String> n02_49  = rootroot.right.left.left.left.right                ;
+            rootroot.right.left.left.left.left.left         = new AvlTree.MapNode<>(rootroot.right.left.left.left.left      , null, 46, "46", null, 2); AvlTree.Node<Integer, String> n11  = rootroot.right.left.left.left.left.left            ;
+            rootroot.right.left.left.left.left.left.left    = new AvlTree.MapNode<>(rootroot.right.left.left.left.left.left , null, 45, "45", null, 1); AvlTree.Node<Integer, String> n07_45  = rootroot.right.left.left.left.left.left.left       ;
 
 
 
@@ -1305,31 +1305,31 @@ key	tranche	at
             // Enable debug mode for this test
             debugField.setBoolean(null, true);
 
-            AvlTree2mfr2.Map<Integer, String> map = new AvlTree2mfr2.Map<>();
-            Field rootField = AvlTree2mfr2.AbstractTree.class.getDeclaredField("rootroot");
+            AvlMap<Integer, String> map = new AvlMap<>();
+            Field rootField = AvlTree.AbstractTree.class.getDeclaredField("rootroot");
             rootField.setAccessible(true);
-            AvlTree2mfr2.RootRoot<Integer, String> rootroot = (AvlTree2mfr2.RootRoot<Integer, String>) rootField.get(map);
-            rootroot.right                                        = new AvlTree2mfr2.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree2mfr2.Node<Integer, String> n99  = rootroot.right                                           ;
-            rootroot.right.right                                  = new AvlTree2mfr2.MapNode<>(rootroot.right                                , null, 57, "57", null, 7); AvlTree2mfr2.Node<Integer, String> n00  = rootroot.right.right                                     ;
-            rootroot.right.right.right                            = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 58, "58", null, 1); AvlTree2mfr2.Node<Integer, String> n13  = rootroot.right.right.right                               ;
-            rootroot.right.right.right.right                      = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right                    , null, 59, "59", null, 6); AvlTree2mfr2.Node<Integer, String> n08  = rootroot.right.right.right.right                         ;
-            rootroot.right.right.right.right.right                = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right.right              , null, 61, "61", null, 4); AvlTree2mfr2.Node<Integer, String> n03  = rootroot.right.right.right.right.right                   ;
-            rootroot.right.right.right.right.right.right          = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right.right.right        , null, 62, "62", null, 2); AvlTree2mfr2.Node<Integer, String> n16  = rootroot.right.right.right.right.right.right             ;
-            rootroot.right.right.right.right.right.left           = new AvlTree2mfr2.MapNode<>(rootroot.right.right.right.right.right        , null, 60, "60", null, 2); AvlTree2mfr2.Node<Integer, String> n09  = rootroot.right.right.right.right.right.left              ;
+            AvlTree.RootRoot<Integer, String> rootroot = (AvlTree.RootRoot<Integer, String>) rootField.get(map);
+            rootroot.right                                        = new AvlTree.MapNode<>(rootroot                                      , null, 44, "44", null, 8); AvlTree.Node<Integer, String> n99  = rootroot.right                                           ;
+            rootroot.right.right                                  = new AvlTree.MapNode<>(rootroot.right                                , null, 57, "57", null, 7); AvlTree.Node<Integer, String> n00  = rootroot.right.right                                     ;
+            rootroot.right.right.right                            = new AvlTree.MapNode<>(rootroot.right.right                          , null, 58, "58", null, 1); AvlTree.Node<Integer, String> n13  = rootroot.right.right.right                               ;
+            rootroot.right.right.right.right                      = new AvlTree.MapNode<>(rootroot.right.right.right                    , null, 59, "59", null, 6); AvlTree.Node<Integer, String> n08  = rootroot.right.right.right.right                         ;
+            rootroot.right.right.right.right.right                = new AvlTree.MapNode<>(rootroot.right.right.right.right              , null, 61, "61", null, 4); AvlTree.Node<Integer, String> n03  = rootroot.right.right.right.right.right                   ;
+            rootroot.right.right.right.right.right.right          = new AvlTree.MapNode<>(rootroot.right.right.right.right.right        , null, 62, "62", null, 2); AvlTree.Node<Integer, String> n16  = rootroot.right.right.right.right.right.right             ;
+            rootroot.right.right.right.right.right.left           = new AvlTree.MapNode<>(rootroot.right.right.right.right.right        , null, 60, "60", null, 2); AvlTree.Node<Integer, String> n09  = rootroot.right.right.right.right.right.left              ;
 
-            rootroot.right.right.left                             = new AvlTree2mfr2.MapNode<>(rootroot.right.right                          , null, 51, "51", null, 7); AvlTree2mfr2.Node<Integer, String> n07b = rootroot.right.right.left                                ;
-            rootroot.right.right.left.right                       = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 7); AvlTree2mfr2.Node<Integer, String> n05  = rootroot.right.right.left.right                          ;
-            rootroot.right.right.left.right.right                 = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right               , null, 53, "53", null, 1); AvlTree2mfr2.Node<Integer, String> n14  = rootroot.right.right.left.right.right                    ;
-            rootroot.right.right.left.right.right.right           = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.right         , null, 55, "55", null, 6); AvlTree2mfr2.Node<Integer, String> n01  = rootroot.right.right.left.right.right.right              ;
-            rootroot.right.right.left.right.right.right.right     = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.right.right   , null, 56, "56", null, 4); AvlTree2mfr2.Node<Integer, String> n12  = rootroot.right.right.left.right.right.right.right        ;
-            rootroot.right.right.left.right.right.right.left      = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.right.right.right   , null, 54, "54", null, 2); AvlTree2mfr2.Node<Integer, String> n15  = rootroot.right.right.left.right.right.right.left         ;
+            rootroot.right.right.left                             = new AvlTree.MapNode<>(rootroot.right.right                          , null, 51, "51", null, 7); AvlTree.Node<Integer, String> n07b = rootroot.right.right.left                                ;
+            rootroot.right.right.left.right                       = new AvlTree.MapNode<>(rootroot.right.right.left                     , null, 52, "52", null, 7); AvlTree.Node<Integer, String> n05  = rootroot.right.right.left.right                          ;
+            rootroot.right.right.left.right.right                 = new AvlTree.MapNode<>(rootroot.right.right.left.right               , null, 53, "53", null, 1); AvlTree.Node<Integer, String> n14  = rootroot.right.right.left.right.right                    ;
+            rootroot.right.right.left.right.right.right           = new AvlTree.MapNode<>(rootroot.right.right.left.right.right         , null, 55, "55", null, 6); AvlTree.Node<Integer, String> n01  = rootroot.right.right.left.right.right.right              ;
+            rootroot.right.right.left.right.right.right.right     = new AvlTree.MapNode<>(rootroot.right.right.left.right.right.right   , null, 56, "56", null, 4); AvlTree.Node<Integer, String> n12  = rootroot.right.right.left.right.right.right.right        ;
+            rootroot.right.right.left.right.right.right.left      = new AvlTree.MapNode<>(rootroot.right.right.left.right.right.right   , null, 54, "54", null, 2); AvlTree.Node<Integer, String> n15  = rootroot.right.right.left.right.right.right.left         ;
 
-            rootroot.right.right.left.left                        = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left                     , null, 50, "50", null, 7); AvlTree2mfr2.Node<Integer, String> n06  = rootroot.right.right.left.left                           ;
-            rootroot.right.right.left.left.left                   = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left                , null, 48, "48", null, 1); AvlTree2mfr2.Node<Integer, String> n04  = rootroot.right.right.left.left.left                      ;
-            rootroot.right.right.left.left.left.left              = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 47, "47", null, 6); AvlTree2mfr2.Node<Integer, String> n10  = rootroot.right.right.left.left.left.left                 ;
-            rootroot.right.right.left.left.left.right             = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left           , null, 49, "49", null, 6); AvlTree2mfr2.Node<Integer, String> n02  = rootroot.right.right.left.left.left.right                ;
-            rootroot.right.right.left.left.left.left.left         = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 2); AvlTree2mfr2.Node<Integer, String> n11  = rootroot.right.right.left.left.left.left.left            ;
-            rootroot.right.right.left.left.left.left.left.left    = new AvlTree2mfr2.MapNode<>(rootroot.right.right.left.left.left.left.left , null, 45, "45", null, 2); AvlTree2mfr2.Node<Integer, String> n07  = rootroot.right.right.left.left.left.left.left.left       ;
+            rootroot.right.right.left.left                        = new AvlTree.MapNode<>(rootroot.right.right.left                     , null, 50, "50", null, 7); AvlTree.Node<Integer, String> n06  = rootroot.right.right.left.left                           ;
+            rootroot.right.right.left.left.left                   = new AvlTree.MapNode<>(rootroot.right.right.left.left                , null, 48, "48", null, 1); AvlTree.Node<Integer, String> n04  = rootroot.right.right.left.left.left                      ;
+            rootroot.right.right.left.left.left.left              = new AvlTree.MapNode<>(rootroot.right.right.left.left.left           , null, 47, "47", null, 6); AvlTree.Node<Integer, String> n10  = rootroot.right.right.left.left.left.left                 ;
+            rootroot.right.right.left.left.left.right             = new AvlTree.MapNode<>(rootroot.right.right.left.left.left           , null, 49, "49", null, 6); AvlTree.Node<Integer, String> n02  = rootroot.right.right.left.left.left.right                ;
+            rootroot.right.right.left.left.left.left.left         = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.left      , null, 46, "46", null, 2); AvlTree.Node<Integer, String> n11  = rootroot.right.right.left.left.left.left.left            ;
+            rootroot.right.right.left.left.left.left.left.left    = new AvlTree.MapNode<>(rootroot.right.right.left.left.left.left.left , null, 45, "45", null, 2); AvlTree.Node<Integer, String> n07  = rootroot.right.right.left.left.left.left.left.left       ;
 
 
 

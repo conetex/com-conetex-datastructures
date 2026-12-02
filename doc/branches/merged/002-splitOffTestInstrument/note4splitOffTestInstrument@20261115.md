@@ -1,19 +1,17 @@
-ziel soll es sein, instrumentierung, die für test gebraucht wird,
-aus der produktiven klasse zu entfernen. ich würde gern mit den TestHooks anfangen.
-ich weiß nicht, welche weiteren möglichkeiten es gibt (Annotationen, aspektorientierung ...),
-hatte mir aber vorgestellt, dass es ggf. möglich ist die instrumentierungen nur in einer 
-erbenden klasse im testpaket zu machen.
-dazu nüssten aber zum Beispiel die TestHooks immer nur am anfang oder ende einer methode 
-angesprochen werden. dann ist in der erbenden klasse sowas wie 
- 
+The goal is to remove the instrumentation needed for tests
+from the production class. I'd like to start with the test hooks.
+I don't know what other options are available (annotations, aspect-oriented programming, etc.),
+but I thought it might be possible to implement the instrumentation only in a
+subclass in the test package.
+For that to work, for example, the test hooks would have to be called only at the beginning or end of a method.
+The subclass could then do something like this:
+
 @Override
 method(){
   testHook.notify();
   super.method();
 }
- 
-möglich.
 
-was denkst du?
+What do you think?
 
 

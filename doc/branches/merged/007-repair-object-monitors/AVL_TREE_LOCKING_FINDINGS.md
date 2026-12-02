@@ -1,4 +1,4 @@
-# `AvlTree2mfr2` locking findings
+# `AvlTree` locking findings
 
 ## Status
 

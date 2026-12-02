@@ -1,5 +1,6 @@
 package org.conetex.runtime.instrument.collection.test;
-import org.conetex.runtime.instrument.collection.AvlTree2mfr2;
+import org.conetex.runtime.instrument.collection.AvlMap;
+import org.conetex.runtime.instrument.collection.AvlTree;
 import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
 
 import java.util.*;
@@ -9,7 +10,7 @@ class AvlTreeChildPublicationHookTest {
   try {
    List<Integer> seen=new ArrayList<>();
    InstrumentedAvlTreeSupport.setChildPublishedTestHook(n->{
-    var parent=(AvlTree2mfr2.Node<?,?>)n.parent;
+    var parent=(AvlTree.Node<?,?>)n.parent;
     if(parent.left!=n && parent.right!=n)throw new AssertionError("not published");
     if(n.height!=1 || n.left!=null || n.right!=null)throw new AssertionError("not fresh leaf");
     seen.add((Integer)n.key);
@@ -21,7 +22,7 @@ class AvlTreeChildPublicationHookTest {
    map.insertIntoTree(10,"updated");
    if(!seen.equals(expected))throw new AssertionError("update callback");
    AvlTreeValidator.validateTree(map);
-   var ordinary=new AvlTree2mfr2.Map<Integer,String>();ordinary.insertIntoTree(1,"a");ordinary.insertIntoTree(2,"b");
+   var ordinary=new AvlMap<Integer,String>();ordinary.insertIntoTree(1,"a");ordinary.insertIntoTree(2,"b");
    if(!seen.equals(expected))throw new AssertionError("production callback");
    InstrumentedAvlTreeSupport.clearChildPublishedTestHook();
 

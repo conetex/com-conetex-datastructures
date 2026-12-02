@@ -1,4 +1,4 @@
-package org.conetex.runtime.instrument.collection;
+package legacy;
 
 import java.util.Iterator;
 
@@ -33,10 +33,10 @@ import java.util.Iterator;
  *
  * <p><b>Usage</b>
  * <pre>
- *   AvlTree.Set&lt;Integer&gt; set = new AvlTree.Set&lt;&gt;();
+ *   AvlTree.AvlSet&lt;Integer&gt; set = new AvlTree.AvlSet&lt;&gt;();
  *   set.insertIntoTree(42);
  *
- *   AvlTree.Map&lt;String, Integer&gt; map = new AvlTree.Map&lt;&gt;();
+ *   AvlTree.AvlMap&lt;String, Integer&gt; map = new AvlTree.AvlMap&lt;&gt;();
  *   map.insertIntoTree("key", 123);
  * </pre>
  *

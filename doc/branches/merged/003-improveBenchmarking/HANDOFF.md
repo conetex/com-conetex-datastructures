@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `benchmark-commits` subproject compares throughput across two or more Git revisions of `AvlTree2mfr2` under committed scenario profiles. The runner checks out every requested revision into an isolated temporary clone, overlays the current benchmark harness bundle, executes balanced paired measurements in separate JVM processes, validates correctness, and publishes raw and summarized results.
+The `benchmark-commits` subproject compares throughput across two or more Git revisions of `AvlTree` under committed scenario profiles. The runner checks out every requested revision into an isolated temporary clone, overlays the current benchmark harness bundle, executes balanced paired measurements in separate JVM processes, validates correctness, and publishes raw and summarized results.
 
 This document records the current project state so work can resume without reconstructing the development history. Operational instructions belong in `../../../../benchmark-commits/readme.md`; calibration, JFR, and methodological background belong in the corresponding dedicated documents.
 
@@ -161,7 +161,7 @@ The runner can benchmark commits that predate the harness by overlaying the comm
 - old test module descriptors without the required `opens` directive;
 - current test module descriptors with an existing qualified or unqualified directive.
 
-The runner normalizes only benchmark infrastructure in temporary clones. It must not patch measured production algorithms merely to make a revision compile. If a future historical revision exposes an incompatible `AvlTree2mfr2` API, treat that as a new compatibility boundary and document any adapter explicitly.
+The runner normalizes only benchmark infrastructure in temporary clones. It must not patch measured production algorithms merely to make a revision compile. If a future historical revision exposes an incompatible `AvlTree` API, treat that as a new compatibility boundary and document any adapter explicitly.
 
 ## Documentation map
 
