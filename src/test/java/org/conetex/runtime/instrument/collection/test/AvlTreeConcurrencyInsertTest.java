@@ -314,14 +314,14 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
-                "AvlTree3 insert test timed out; workers remain active after cancellation");
+                "AvlTree insert test timed out; workers remain active after cancellation");
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         System.out.println("concurrentMapInsertKeepsAllKeys insert done");
 
 
         int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree lost or duplicated keys");
 
         AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
 
@@ -369,7 +369,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
-                "AvlTree3 trap test timed out; workers remain active after cancellation");
+                "AvlTree trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertNeverUpdatesUniqueKeys insert done");
 
@@ -378,7 +378,7 @@ public class AvlTreeConcurrencyInsertTest {
 
 
         int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree lost or duplicated keys");
 
         AvlTreeValidator.validateNode(map.getRoot(), null, null, false);
         AvlTreeValidator.validateTree(map);
@@ -426,7 +426,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
-                "AvlTree3 slow-factory trap test timed out; workers remain active after cancellation");
+                "AvlTree slow-factory trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
 
@@ -434,7 +434,7 @@ public class AvlTreeConcurrencyInsertTest {
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree lost or duplicated keys");
 
         System.err.println();
         for (int key = 0; key < expectedSize; key++) {
@@ -507,7 +507,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
-                "AvlTree3 slow-factory trap test timed out; workers remain active after cancellation");
+                "AvlTree slow-factory trap test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertWithSlowValueFactoryKeepsAllKeysAndNeverUpdates insert done");
 
@@ -515,7 +515,7 @@ public class AvlTreeConcurrencyInsertTest {
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree lost or duplicated keys");
 
         System.err.println();
         for (int key = 0; key < expectedSize; key++) {
@@ -646,7 +646,7 @@ public class AvlTreeConcurrencyInsertTest {
         }
 
         assertTrue(ExecutorTestSupport.shutdownAndAwaitTermination(executor, 360, TimeUnit.SECONDS),
-                "AvlTree3 alternating-wait test timed out; workers remain active after cancellation");
+                "AvlTree alternating-wait test timed out; workers remain active after cancellation");
 
         System.out.println("concurrentMapInsertAlternatingWaitPerf insert done");
 
@@ -654,7 +654,7 @@ public class AvlTreeConcurrencyInsertTest {
         assertEquals(numThreads, doneThreads.size(), "worker thread did not finish cleanly");
 
         int expectedSize = numThreads * keysPerThread;
-        assertEquals(expectedSize, map.size(), "AvlTree3 lost or duplicated keys");
+        assertEquals(expectedSize, map.size(), "AvlTree lost or duplicated keys");
 
         System.err.println();
         for (int key = 0; key < expectedSize; key++) {

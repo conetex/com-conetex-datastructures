@@ -3,7 +3,7 @@ package org.conetex.runtime.instrument.collection;
 import java.util.*;
 import java.util.function.Consumer;
 
-public class AvlTravers {
+public class AvlTraversal {
 
     private static final class EntryChainItem<K extends Comparable<K>, V> {
 
@@ -48,9 +48,9 @@ public class AvlTravers {
 
 
     // InOrder Node iterator (yields AbstractNode<K,V>) — no imports, full qualified types
-    private static class NodeIterator<K extends Comparable<K>, V> extends AbstractNodeIterator<K,V> {
+    private static class InOrderNodeIterator<K extends Comparable<K>, V> extends AbstractNodeIterator<K,V> {
 
-        NodeIterator(AvlTree.AbstractNode<K,V> root) {
+        InOrderNodeIterator(AvlTree.AbstractNode<K,V> root) {
             pushLeft(root);
         }
 
@@ -94,9 +94,9 @@ public class AvlTravers {
      *
      * @param <K> element type
      */
-    static class SetIterator<K extends Comparable<K>> extends NodeIterator<K, K> implements Iterator<K> {
+    static class InOrderSetIterator<K extends Comparable<K>> extends InOrderNodeIterator<K, K> implements Iterator<K> {
 
-        SetIterator(AvlTree.AbstractNode<K, K> root) {
+        InOrderSetIterator(AvlTree.AbstractNode<K, K> root) {
             super(root);
         }
 
@@ -118,9 +118,9 @@ public class AvlTravers {
      * @param <K> key type
      * @param <V> entry type
      */
-    static class MapIterator<K extends Comparable<K>, V> extends NodeIterator<K, V> implements Iterator<AvlTree.Entry<K,V>> {
+    static class InOrderMapIterator<K extends Comparable<K>, V> extends InOrderNodeIterator<K, V> implements Iterator<AvlTree.Entry<K,V>> {
 
-        MapIterator(AvlTree.Node<K, V> root) {
+        InOrderMapIterator(AvlTree.Node<K, V> root) {
             super(root);
         }
 
@@ -225,7 +225,7 @@ public class AvlTravers {
         }
     }
 
-    private static final class Snapshot<K extends Comparable<K>, V> implements Iterable<AvlTree.Entry<K, V>> {
+    static final class Snapshot<K extends Comparable<K>, V> implements Iterable<AvlTree.Entry<K, V>> {
 
         private EntryChainItem<K, V> first;
         private EntryChainItem<K, V> last;
@@ -330,17 +330,6 @@ public class AvlTravers {
             return inOrder(node.right(), stopAtKey, consumer);
         }
 
-    }
-
-    private record XLinkedListEntry<K extends Comparable<K>, V>(
-            AvlTree.AbstractNode<K, V> entry,
-            XLinkedListEntry<K, V> next
-    ) {
-    }
-
-    private record XSnapshotEntry<K extends Comparable<K>, V>(//K key, V entry,
-                                                             AvlTree.AbstractNode<K, V> n) //implements AvlTree.Entry<K, V>
-    {
     }
 
 }

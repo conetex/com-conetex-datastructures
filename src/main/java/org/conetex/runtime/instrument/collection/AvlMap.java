@@ -3,7 +3,7 @@ package org.conetex.runtime.instrument.collection;
 import java.util.Collection;
 import java.util.Iterator;
 
-public class AvlMap<K extends Comparable<K>, V> extends AvlTravers.TreeSnapshotable<K, V>
+public class AvlMap<K extends Comparable<K>, V> extends AvlTraversal.TreeSnapshotable<K, V>
         implements Iterable<AvlTree.Entry<K, V>>
         , java.util.Map<K, V> {
 
@@ -45,7 +45,7 @@ public class AvlMap<K extends Comparable<K>, V> extends AvlTravers.TreeSnapshota
     @Override
     public Iterator<AvlTree.Entry<K, V>> iterator() {
         //return super.inOrderSnapshot().iterator();
-        return new AvlTravers.MapIterator<>(this.getRoot());
+        return new AvlTraversal.InOrderMapIterator<>(this.getRoot());
     }
 
     /**
@@ -54,7 +54,7 @@ public class AvlMap<K extends Comparable<K>, V> extends AvlTravers.TreeSnapshota
      * @return an iterable for reverse-order traversal of entries
      */
     public Iterable<AvlTree.Entry<K, V>> reverseIterable() {
-        return () -> new AvlTravers.ReverseMapIterator<>(this.getRoot());
+        return () -> new AvlTraversal.ReverseMapIterator<>(this.getRoot());
     }
 
     /**
@@ -63,7 +63,7 @@ public class AvlMap<K extends Comparable<K>, V> extends AvlTravers.TreeSnapshota
      * @return an iterator for reverse-order traversal of entries
      */
     public Iterator<AvlTree.Entry<K, V>> reverseIterator() {
-        return new AvlTravers.ReverseMapIterator<>(this.getRoot());
+        return new AvlTraversal.ReverseMapIterator<>(this.getRoot());
     }
 
     public void deleteFromTree(K keyToDelete) {

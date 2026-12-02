@@ -3,7 +3,7 @@ package org.conetex.runtime.instrument.collection;
 import java.util.Collection;
 import java.util.Iterator;
 
-public class AvlSet<K extends Comparable<K>> extends AvlTravers.TreeSnapshotable<K, K>
+public class AvlSet<K extends Comparable<K>> extends AvlTraversal.TreeSnapshotable<K, K>
         implements Iterable<K>,
         java.util.Set<K> {
 
@@ -28,11 +28,11 @@ public class AvlSet<K extends Comparable<K>> extends AvlTravers.TreeSnapshotable
      * @return an iterator for reverse-order traversal of keys
      */
     public Iterator<K> reverseIterator() {
-        return new AvlTravers.ReverseSetIterator<>(this.getRoot());
+        return new AvlTraversal.ReverseSetIterator<>(this.getRoot());
     }
 
     public Iterable<K> reverseIterable() {
-        return () -> new AvlTravers.ReverseSetIterator<>(this.getRoot());
+        return () -> new AvlTraversal.ReverseSetIterator<>(this.getRoot());
     }
 
     /**
