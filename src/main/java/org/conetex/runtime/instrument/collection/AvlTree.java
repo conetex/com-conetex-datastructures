@@ -1,7 +1,5 @@
 package org.conetex.runtime.instrument.collection;
 
-import legacy.AvlTree1;
-
 /**
  * Concurrent AVL tree with stable node identities and optimistic insertion.
  *
@@ -30,11 +28,7 @@ public final class AvlTree {
         V update(V existingValue);
     }
 
-    public interface XEntry<K extends Comparable<K>, V> extends AvlTree1.Entry<K, V> {
-        K key();
 
-        V value();
-    }
 
     public interface Entry<K extends Comparable<K>, V> {
         K key();
