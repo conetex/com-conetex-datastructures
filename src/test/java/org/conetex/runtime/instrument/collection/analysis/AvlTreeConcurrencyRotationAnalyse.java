@@ -6,6 +6,8 @@ import org.conetex.runtime.instrument.collection.test.ExecutorTestSupport;
 import org.conetex.runtime.instrument.collection.test.InstrumentedAvlTreeSupport;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -33,25 +35,37 @@ import static org.junit.jupiter.api.Assertions.*;
 /*
 TODO
 
-rotateLeftLocked, rotateRightLocked, rotateLeftRightLocked, rotateRightLeftLocked in der klasse Node.
-findest du die usages dieser methoden (rebalanceRightHeavyLocked, rebalanceLeftHeavyLocked, rebalanceAtLocked, repairWithWriteLocks) bis zum initialen aufrufer insertWithWriteLocksRecursiveNew?
-diese aufruf-kette betrachend: gibt es hierbei Entscheidungen zu rotationen, die auf basis von height informationen getroffen werden, die aus nicht per writeLock geschützen Nodes stammen?
-bitte antworte so knapp wie möglich
+rotateLeftLocked, rotateRightLocked, rotateLeftRightLocked, rotateRightLeftLocked in class Node.
+Can you find the usages of these methods (rebalanceRightHeavyLocked, rebalanceLeftHeavyLocked, rebalanceAtLocked, repairWithWriteLocks) up to the initial caller insertWithWriteLocksRecursiveNew?
+Looking at this call chain: are there rotation decisions that are based on height information taken from nodes that are not protected by a write lock?
+Please answer as briefly as possible.
 ---
-Ja, teilweise:
-Die unmittelbare Entscheidung ob und welche Rotation ausgeführt wird, basiert auf write-gelockten Nodes (current, left/right und deren Kinder).
-Nach der Rotation wird jedoch in rebalanceAtLocked() mit
+Yes, partially:
+The immediate decision whether and which rotation is executed is based on write-locked nodes (current, left/right and their children).
+After the rotation, however, rebalanceAtLocked() reads heights with
 Math.max(heightOf(parent.left()), heightOf(parent.right()))
-auf Höhen zugegriffen. Der nicht beteiligte Geschwisterknoten ist dabei nicht zwingend write-gelockt. Das beeinflusst, ob repairWithWriteLocks() weiter nach oben läuft oder abbricht.
-Also: Rotationsauswahl geschützt; Fortsetzungsentscheidung nach Rotation nicht vollständig geschützt.
+The uninvolved sibling node is not necessarily write-locked. This influences whether repairWithWriteLocks() continues upwards or stops.
+So: rotation selection is protected; the continuation decision after a rotation is not fully protected.
 ===
 
 
 
-eine kluge AI sagte: weitermachen oder nicht, muss auch von parent abhängen - nicht nur von "ich hab schon was gemacht"
-wieder von meiner seite gedacht ("ich kümmer mich nur um meinen kram, wenn das jeder macht ist um alles gekümmert"):
-durch die rotation skippe ich ggf. balance notwendigkeiten anderer?
+A clever AI said: whether to continue must also depend on the parent - not only on "I already did something".
+Thought again from my side ("I only take care of my own business; if everyone does that, everything is taken care of"):
+by rotating, do I possibly skip balance needs of others?
  */
+/**
+ * Long-running analysis, skipped in a normal {@code mvn test}. It only runs with
+ * {@code -Danalysis.rotation=true}. Direct invocation (repository root, PowerShell):
+ *
+ * <pre>
+ * mvn -q test "-Dtest=AvlTreeConcurrencyRotationAnalyse" "-Danalysis.rotation=true"
+ * </pre>
+ *
+ * <p>A single method: {@code "-Dtest=AvlTreeConcurrencyRotationAnalyse#methodName"}.
+ * In an IDE run configuration add {@code -Danalysis.rotation=true} as VM option.</p>
+ */
+@EnabledIfSystemProperty(named = "analysis.rotation", matches = "true")
 @TestMethodOrder(MethodOrderer.MethodName.class)
 public class AvlTreeConcurrencyRotationAnalyse {
 
@@ -62,7 +76,7 @@ public class AvlTreeConcurrencyRotationAnalyse {
     public static final boolean PRINT_DEBUG_INFOS = false;
 
     /*
-    big szenario
+    big scenario
     public static final int NUM_OF_INSERTS = 2000000;
     public static final int NUM_OF_THREADS = 256;
     public static final int NUM_OF_TRANCHES_MULTI = 8;

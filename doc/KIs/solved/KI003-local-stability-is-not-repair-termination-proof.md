@@ -38,4 +38,4 @@ A deferred obligation makes the run continue to the root, as before.
 - Local predicates alone still prove nothing. The three run conditions must not be simplified.
 - Trees that are broken before any publication are not healed by early-exit repair (see [KI006](../KI006-early-exit-repair-does-not-heal-pre-broken-trees.md)).
 
-**References:** [repair-convergence.md](../../architecture/repair-convergence.md), [ADR-early-repair-termination.md](../../ADRs/ADR003-early-repair-termination.md), `doc/branches/merged/011-optimize/` (`optimize-docu.md` section 4.5, `session_handoff.md` section 4).
+**References:** [repair-convergence.md](../../architecture/repair-convergence.md), [ADR-early-repair-termination.md](../../ADRs/ADR003-early-repair-termination.md), `../../branches/011-optimize` (`optimize-docu.md` section 4.5, `session_handoff.md` section 4).

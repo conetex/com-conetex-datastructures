@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true, Position=0)][string[]]$Commits,
     [Parameter(Mandatory=$true)][string[]]$Scenarios,
@@ -19,8 +19,8 @@ $BenchmarkSourceRoot = (Resolve-Path -LiteralPath $BenchmarkSourceRoot).Path
 
 $benchmarkSources = @(
     [pscustomobject]@{
-        FileName = 'AvlTreeScenario.java'
-        Relative = "$benchmarkPackageRelative/AvlTreeScenario.java"
+        FileName = 'AvlTreeCommitsPerformanceComparator.java'
+        Relative = "$benchmarkPackageRelative/AvlTreeCommitsPerformanceComparator.java"
     }
     [pscustomobject]@{
         FileName = 'AvlTreeValidator.java'
@@ -285,7 +285,7 @@ try {
         $classpath = (Join-Path $dir 'target/test-classes') + [IO.Path]::PathSeparator + (Join-Path $dir 'target/classes')
         foreach ($scenario in $scenarioItems) {
             $profile = Join-Path $scenarioDir ($scenario.Name + '.properties')
-            $preflight = @(& java "-Dbenchmark.scenarios=$profile" "-Dbenchmark.measurementIterations=1" -cp $classpath org.conetex.runtime.instrument.collection.benchmark.AvlTreeScenario)
+            $preflight = @(& java "-Dbenchmark.scenarios=$profile" "-Dbenchmark.measurementIterations=1" -cp $classpath org.conetex.runtime.instrument.collection.benchmark.AvlTreeCommitsPerformanceComparator)
             if ($LASTEXITCODE) { throw "Scenario preflight failed for '$c' / '$($scenario.Name)'." }
             $records = @($preflight | Where-Object { $_ -like 'BENCHMARK_CONFIG *' })
             if ($records.Count -ne 1) { throw "Expected one preflight record for '$c' / '$($scenario.Name)'." }
@@ -306,7 +306,7 @@ try {
         $suffix = if ($preconditioning) { "-preconditioning-$preconditioningIndex" } else { '' }
         $log = Join-Path $out ("{0}-{1}-r{2:00}-o{3:00}{4}.log" -f $scenario.Name,$item.FileLabel,$round,$order,$suffix)
         $profile = Join-Path $item.ScenarioDir ($scenario.Name + '.properties')
-        $mvnArgs = @('-q','-f',(Join-Path $item.Dir 'pom.xml'),'-Dcustomized.build.directory=target','-Dtest=AvlTreeScenario','-Dbenchmark.measurementIterations=1',("-Dbenchmark.scenarios=" + $profile),'test')
+        $mvnArgs = @('-q','-f',(Join-Path $item.Dir 'pom.xml'),'-Dcustomized.build.directory=target','-Dtest=AvlTreeCommitsPerformanceComparator','-Dbenchmark.measurementIterations=1',("-Dbenchmark.scenarios=" + $profile),'test')
         $jfrFile = $null
         if ($JfrDiagnostics -and -not $preconditioning) {
             $scenarioJfrDir = Join-Path $jfrRoot $scenario.Name

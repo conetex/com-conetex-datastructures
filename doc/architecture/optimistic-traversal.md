@@ -1,6 +1,17 @@
 ## Optimistic traversal and recovery
 
-Optimistic insert traverses volatile topology without structure ownership. Correctness comes from validating versions, bidirectional relations, and historical movement before acting on a snapshot.
+Optimistic traversal reads volatile topology without structure ownership. Correctness comes from validating versions, bidirectional relations, and historical movement before acting on a snapshot.
+
+### Shared search phase (insert and find)
+
+Insert and `findInTree` share one private search phase, `optimisticSearch`. It performs the descent, the validation and the recovery described below and reports one of two outcomes:
+
+- **found:** `state.current` is the node holding the key;
+- **missing:** the traversal state describes the validated empty edge (current node, its version, the comparison result that selected the edge). The tree is empty when the state has no current node; insert then publishes the first node below the root sentinel.
+
+The traversal state records the validated snapshot, so the caller can continue from it. Insert revalidates it under stable ownership and publishes. If its publication validation fails, it resumes the search at the recovered anchor instead of restarting at the root; a restart at the root happens only when no anchor can be recovered.
+
+`findInTree` returns the value of the found node, or `null` for a missing key. `findNodeInTree` exposes the node, which distinguishes a missing key from a key mapped to `null`. Find never takes structure ownership and never repairs. The value is read with a volatile read, so it observes the last completed replacement or atomic update of that node ([value-semantics.md](value-semantics.md)). It makes no statement about concurrent inserts of other keys that complete after the search validated its snapshot.
 
 ### Snapshot contract
 
@@ -11,7 +22,7 @@ A usable traversal step requires all of the following:
 - the child still points back to that parent;
 - the retained recovery anchor has not moved downward since it was recorded.
 
-Failure causes local recovery from a validated anchor or restart at the root. Measured rates are low: at most 0.0003 parent/edge retries per insert, and at most 0.02 root restarts per 1000 inserts even with 64 threads or a slow value factory (`doc/branches/merged/011-optimize/phase0-baseline.md`).
+Failure causes local recovery from a validated anchor or restart at the root. Measured rates are low: at most 0.0003 parent/edge retries per insert, and at most 0.02 root restarts per 1000 inserts even with 64 threads or a slow value factory (`../branches/011-optimize`).
 
 ### Why `structureVersion` is not enough
 

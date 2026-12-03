@@ -35,7 +35,7 @@ optimistic descent
 
 ## Optimistic descent
 
-Traversal owns no lock. Stable even versions, bidirectional relations, and rotation generations validate observations. Interference causes local recovery or root restart. Measured retry rates are negligible (≤ 0.0003 parent/edge retries per insert; `doc/branches/merged/011-optimize/phase0-baseline.md`).
+Traversal owns no lock. Stable even versions, bidirectional relations, and rotation generations validate observations. Interference causes local recovery or root restart. Measured retry rates are negligible (≤ 0.0003 parent/edge retries per insert; `../branches/011-optimize`).
 
 ## Existing-key update
 

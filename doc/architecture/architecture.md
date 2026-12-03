@@ -4,7 +4,7 @@ This is the entry point for `AvlTree`. It states the global model and delegates 
 
 ### Three phases
 
-- **Optimistic descent:** insert reads volatile topology without structure ownership.
+- **Optimistic descent:** insert and find read volatile topology without structure ownership. Both use the same search phase (`optimisticSearch`), which ends either at the node holding the key or at the validated empty edge where the key would be published. Find stops after the search phase and performs no publication or repair.
 - **Publication commit:** at an empty edge, insert acquires stable, version-silent ownership of the target and revalidates. It creates the value exactly once, marks the target only while writing the child pointer, and publishes one fresh leaf.
 - **Repair convergence:** if the target's height changed, the operation leaves the insert phase. It repairs from the target upward and discharges or transfers repair responsibility.
 

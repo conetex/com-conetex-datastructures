@@ -23,7 +23,7 @@ A  KI-AVL-001-KNOWN_ISSUE_CONCURRENT_RIGHT_LEFT_ROTATION.md
 M  SESSION_HANDOFF.md
 ```
 
-`../branches/merged` ist bereits gestaged, aber noch nicht committed. `SESSION_HANDOFF.md` muss nach Übernahme dieser Aktualisierung ebenfalls gestaged werden.
+`../branches/archive` ist bereits gestaged, aber noch nicht committed. `SESSION_HANDOFF.md` muss nach Übernahme dieser Aktualisierung ebenfalls gestaged werden.
 
 Die bekannten unversionierten lokalen Artefakte dürfen weiterhin nicht mit `git add .` aufgenommen werden.
 
@@ -373,7 +373,7 @@ D: vl-topic1-bench\logs\propagation-isolation-report.md
 
 Thema 1 bleibt fachlich abgeschlossen. Der aktuelle Arbeitsfokus liegt auf `KI-AVL-001`.
 
-`KI-AVL-001` wurde von „sporadisch und nicht zuverlässig reproduzierbar“ auf **deterministisch reproduzierbar** hochgestuft. Reproduktion und Fix-Vorbereitung sind in `../branches/merged` dokumentiert.
+`KI-AVL-001` wurde von „sporadisch und nicht zuverlässig reproduzierbar“ auf **deterministisch reproduzierbar** hochgestuft. Reproduktion und Fix-Vorbereitung sind in `../branches/archive` dokumentiert.
 
 Der nächste fachliche Schritt ist ein minimaler, lock-sicherer Produktionsfix für residuale Unbalance am `rotatedDown`-Knoten nach einer Doppelrotation.
 

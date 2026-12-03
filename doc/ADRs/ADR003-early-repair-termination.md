@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01
 - **Scope:** `AvlTree` repair loop (`rebalanceRepairWithWriteLocksImpl`, `LocalRepairResult`, publication entry)
-- **Branch context:** `010b-tryout-optimize`; documents in `doc/branches/merged/011-optimize/`
+- **Branch context:** `010b-tryout-optimize`; documents in `../branches/011-optimize`
 
 ## Context
 

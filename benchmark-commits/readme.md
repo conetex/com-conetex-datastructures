@@ -4,7 +4,7 @@
 
 This subproject compares the throughput of two or more Git revisions of `AvlTree` under explicitly defined benchmark scenarios.
 
-For every selected revision, `run.ps1` creates a temporary clone, overlays the common `AvlTreeScenario` harness, executes balanced paired measurements in separate JVM processes, validates tree correctness, and publishes CSV and Markdown summaries.
+For every selected revision, `run.ps1` creates a temporary clone, overlays the common `AvlTreeCommitsPerformanceComparator` harness, executes balanced paired measurements in separate JVM processes, validates tree correctness, and publishes CSV and Markdown summaries.
 
 The goal is controlled comparative measurement with quantified uncertainty. Exact repetition of absolute timings is neither expected nor claimed.
 
@@ -15,7 +15,7 @@ Run all commands from the repository root.
 ### 1. Verify the scenario loader
 
 ```powershell
-mvn -q "-Dtest=TraversalStateBenchmarkScenarioTest" test
+mvn -q "-Dtest=AvlTreeCommitPerformanceComparatorTest" test
 ```
 
 A successful Maven run returns to the prompt without an error.
@@ -57,7 +57,7 @@ benchmark-commits/target/<timestamp>/measurements.csv
 - A compatible JDK with `java` available on `PATH`.
 - The repository checked out locally.
 - Commands executed from the repository root unless paths are supplied explicitly.
-- `AvlTreeScenarioBenchmarkTest` passing before meaningful measurements.
+- `AvlTreeCommitPerformanceComparatorTest` passing before meaningful measurements.
 - The harness, runner, summarizer, scenario files, and documentation committed before benchmark results intended for retention.
 
 ## Scenario inventory
@@ -115,7 +115,7 @@ For each scenario:
 
 1. Resolve every `-Commits` entry to a fixed Git commit.
 2. Create a separate temporary clone per entry.
-3. Overlay the common `AvlTreeScenarioBenchmark.java` harness.
+3. Overlay the common `AvlTreeCommitsPerformanceComparator.java` harness.
 4. Copy the selected scenario into the clone.
 5. Compile and preflight the scenario profile.
 6. Execute the configured preconditioning runs and discard their measurements.
@@ -255,7 +255,7 @@ relevant-regression/usable
     -Commits <baseline>,<candidate> `
     -Scenarios <scenario-file>[,<scenario-file>...] `
     [-Repo <repository-root>] `
-    [-HarnessSource <TraversalStateBenchmark.java>] `
+    [-HarnessSource <AvlTreeCommitsPerformanceComparator.java>] `
     [-WorkRoot <temporary-root>] `
     [-ResultRoot <result-parent>] `
     [-JfrDiagnostics]
@@ -264,7 +264,7 @@ relevant-regression/usable
 - **`-Commits`**: Two or more Git revisions. The first is the baseline.
 - **`-Scenarios`**: One or more `.properties` paths. Filename without extension is the scenario identity.
 - **`-Repo`**: Repository root, default current directory.
-- **`-HarnessSource`**: Common benchmark harness, default current checkout's `AvlTreeScenarioBenchmark.java`.
+- **`-HarnessSource`**: Common benchmark harness, default current checkout's `AvlTreeCommitsPerformanceComparator.java`.
 - **`-WorkRoot`**: Temporary clones and logs, default `%TEMP%\general-benchmark`.
 - **`-ResultRoot`**: Published result parent, default current directory.
 - **`-JfrDiagnostics`**: Records measured JVMs with Java Flight Recorder profile settings. Diagnostic timings are not final benchmark evidence.

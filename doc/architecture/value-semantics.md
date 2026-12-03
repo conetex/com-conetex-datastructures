@@ -51,3 +51,11 @@ Effects on other threads:
 Factories must therefore be short, must not block, and must not access the same tree ([KI007](../KIs/KI007-value-factory-runs-under-structure-ownership.md)).
 
 For an existing key, `insertOrReplace` invokes the factory without any structure ownership.
+
+### Reading values
+
+`findInTree` searches with the optimistic search phase shared with insert ([optimistic-traversal.md](optimistic-traversal.md)) and performs one volatile read of the found node's value. It does not take `nodeValueLock`. A read that overlaps an atomic update sees either the value before or after that update, never an intermediate state of the reference. `AvlMap.containsKey` uses `findNodeInTree`, so a key mapped to `null` is still reported as present.
+
+### Collection views
+
+`AvlMap` and `AvlSet` implement `Map` and `Set` for the operations that do not need deletion. `remove`, `clear`, `removeAll` and `retainAll` throw `UnsupportedOperationException` until deletion exists ([KI005](../KIs/KI005-concurrent-deletion-is-incomplete.md)). `keySet()`, `values()` and `entrySet()` return unmodifiable snapshots in ascending key order, not live views. `AvlSet.add` checks for presence and then inserts, so two concurrent adds of the same new key can both return `true`; the tree contains the key once.

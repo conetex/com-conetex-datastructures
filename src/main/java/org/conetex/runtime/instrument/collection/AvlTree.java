@@ -761,12 +761,12 @@ public final class AvlTree {
             int ll2 = heightOf(leftLeft);
             int lr2 = heightOf(leftRight);
                 /*
-Folgende Prüfung ist auf Balance beschränkt, denn
-Bei einem Knoten mit korrekter Balance, aber zu kleiner gespeicherter Höhe:
-Die Wahl zwischen Einfach- und Doppelrotation nutzt heightOf(rightLeft) > heightOf(rightRight) — also die Höhen der Kinder, nicht die des schweren Kindes selbst. Die Entscheidung ist davon unberührt.
-Nach der Rotation ruft rotateLeftLocked ohnehin right.recalculateHeightLocked() auf. Die veraltete Höhe wird dabei korrigiert.
-Eine zu kleine Höhe lässt balance in rebalanceWithLockedChildren weniger extrem erscheinen. Das führt höchstens dazu, dass eine nötige Rotation ausbleibt — konservativ, nicht gefährlich.
-Für diese Fälle abzusteigen wäre also unnötige Arbeit.
+The following check is limited to balance, because:
+for a node with correct balance but a too small stored height,
+the choice between single and double rotation uses heightOf(rightLeft) > heightOf(rightRight), i.e. the heights of the children, not the height of the heavy child itself. The decision is therefore unaffected.
+After the rotation, rotateLeftLocked calls right.recalculateHeightLocked() anyway, which corrects the stale height.
+A too small height makes the balance in rebalanceWithLockedChildren look less extreme. At worst, a necessary rotation is skipped - conservative, not dangerous.
+Descending for these cases would therefore be unnecessary work.
                 */
             if (ll2 - lr2 > 1 || ll2 - lr2 < -1
                 // do not check height:        || Math.max(ll2, lr2) + 1 != left.height
@@ -1526,18 +1526,18 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         /**
-         * Performs optimistic descent, the publication commit, and the transition to repair.
+         * Shared optimistic search phase of insert and find: optimistic descent from the root
+         * sentinel (or from the recovered anchor in {@code state}) without structure ownership.
          *
-         * <p>Active marked repair takes precedence during descent: insert owns no structure lock and
-         * retries or recovers when versions, relations, or rotation generations invalidate its
+         * <p>Active marked repair takes precedence during descent: the search owns no structure lock
+         * and retries or recovers when versions, relations, or rotation generations invalidate its
          * snapshot.</p>
          *
-         * <p>At an empty edge, insert briefly acquires marked ownership, revalidates, and publishes
-         * the fresh node. This is the only insert-side structural commit and the narrow exception to
-         * repair priority. Publication ends the insert phase and creates the repair obligation.</p>
-         *
-         * <p>Existing-key replacement is last-write-wins and lock-free with respect to value state;
-         * atomic update is independently serialized by the lazy node value lock.</p>
+         * <p>Result: {@code true} if the key was found; {@code state.current} is then the node
+         * holding the key. {@code false} if the key is absent; {@code state} then describes the
+         * validated empty edge (current node, its version, comparison result) so that insert can
+         * publish there, and {@code state.current == null} means the tree is empty. The search never
+         * publishes, updates values, or repairs; those are the caller's responsibility.</p>
          */
         private boolean optimisticSearch(K keyToFind, OptimisticInsertTraversalState<K, V> state) {
             int insertRetryCount = 0;
@@ -1676,6 +1676,14 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            /*
+             * Search phase: see optimisticSearch. Publication commit: at an empty edge, insert briefly
+             * acquires marked ownership, revalidates, and publishes the fresh node. This is the only
+             * insert-side structural commit and the narrow exception to repair priority; it ends the
+             * insert phase and creates the repair obligation. Existing-key replacement is
+             * last-write-wins and lock-free with respect to value state; atomic update is serialized
+             * by the lazy node value lock.
+             */
             int insertRetryCount = 0;
             OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
 

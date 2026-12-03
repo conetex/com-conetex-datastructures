@@ -13,5 +13,5 @@ module org.conetex.runtime.instrument.collection.test {
             to org.junit.platform.commons, org.junit.jupiter.api;
 
     opens org.conetex.runtime.instrument.collection.benchmark
-            to org.junit.jupiter.api, org.junit.platform.commons;
+            to org.junit.platform.commons, org.junit.jupiter.api;
 }
