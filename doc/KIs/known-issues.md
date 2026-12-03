@@ -11,6 +11,7 @@ This is the central index. Full explanations live in one file per issue.
 | [KI005](KI005-concurrent-deletion-is-incomplete.md) | Open; outside insert/repair scope. | deletion is incomplete |
 | [KI006](KI006-early-exit-repair-does-not-heal-pre-broken-trees.md) | Accepted constraint (011). | early-exit repair does not heal pre-broken trees |
 | [KI007](KI007-value-factory-runs-under-structure-ownership.md) | Open API contract. | value factory runs under structure ownership of the publication target |
+| [KI008](KI008-iterator-strategies-are-mixed-and-confusing.md) | Open design cleanup. | iterator implementation uses parallel strategies (snapshot vs stack traversal) |
 
 ## Adding an issue
 

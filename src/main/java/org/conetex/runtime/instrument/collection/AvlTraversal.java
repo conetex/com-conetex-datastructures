@@ -277,8 +277,8 @@ public class AvlTraversal {
         public TreeSnapshotable() {
         }
 
-        protected TreeSnapshotable(AvlTree.RootRoot<K, V> rootroot) {
-            super(rootroot);
+        protected TreeSnapshotable(AvlTree.RootSentinel<K, V> rootSentinel) {
+            super(rootSentinel);
         }
 
         public int size() {
@@ -287,7 +287,7 @@ public class AvlTraversal {
 
         Snapshot<K, V> reverseOrderSnapshot() {
             Snapshot<K, V> entries = new Snapshot<>();
-            reverseOrder(super.rootroot.right, entries);
+            reverseOrder(super.rootSentinel.right, entries);
             return entries;
         }
 
@@ -302,7 +302,7 @@ public class AvlTraversal {
 
         Snapshot<K, V> inOrderSnapshot() {
             Snapshot<K, V> entries = new Snapshot<>();
-            inOrder(super.rootroot.right, entries);
+            inOrder(super.rootSentinel.right, entries);
             return entries;
         }
 

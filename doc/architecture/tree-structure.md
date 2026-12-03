@@ -4,10 +4,10 @@ This document explains why the concurrent tree uses a sentinel, stable node obje
 
 ### Why the tree uses a self-parented root sentinel
 
-`rootroot` is structural infrastructure, not a map entry. Its right child is the real root and its parent points to itself.
+`rootSentinel` is structural infrastructure, not a map entry. Its right child is the real root and its parent points to itself.
 
 ```text
-rootroot (sentinel, parent == self)
+rootSentinel (sentinel, parent == self)
     \
      real root
       /   \
@@ -18,7 +18,7 @@ The sentinel gives the real root an ordinary, lockable parent. First-root public
 
 ```mermaid
 flowchart TD
-    S[rootroot sentinel] -->|right| R[real root]
+    S[rootSentinel sentinel] -->|right| R[real root]
     R --> L[left subtree]
     R --> Q[right subtree]
     S -->|parent| S

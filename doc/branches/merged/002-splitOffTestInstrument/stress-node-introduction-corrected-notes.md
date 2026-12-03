@@ -3,7 +3,7 @@
 Replaces the withdrawn Patch A. The support class now stays in the existing test-module package `org.conetex.runtime.instrument.collection.test`, avoiding a JPMS split package.
 
 ## Changes
-- Adds `RotationStressTreeSupport` with `StressNode`, `StressRootRoot`, and `StressMap`.
+- Adds `RotationStressTreeSupport` with `StressNode`, `StressRootSentinel`, and `StressMap`.
 - `StressNode` extends the existing general-purpose `InstrumentedAvlTreeSupport.TestNode`.
 - Migrates `AvlTreeConcurrencyInsertWithRotationStressTest` to `StressMap`.
 - Adds a protected root-accepting `TestMap` constructor.

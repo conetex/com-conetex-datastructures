@@ -1,36 +1,49 @@
 package org.conetex.runtime.instrument.collection;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
+/**
+ * Insert-only concurrent map. Operations that require deletion ({@code remove}, {@code clear})
+ * are not supported yet.
+ *
+ * <p>{@code keySet()}, {@code values()} and {@code entrySet()} return unmodifiable snapshots,
+ * not live views.</p>
+ */
 public class AvlMap<K extends Comparable<K>, V> extends AvlTraversal.TreeSnapshotable<K, V>
         implements Iterable<AvlTree.Entry<K, V>>
-        , java.util.Map<K, V> {
+        , Map<K, V> {
 
     public AvlMap() {
     }
 
-    protected AvlMap(AvlTree.RootRoot<K, V> rootroot) {
-        super(rootroot);
+    protected AvlMap(AvlTree.RootSentinel<K, V> rootSentinel) {
+        super(rootSentinel);
     }
 
     public void insertOrReplace(K keyToInsert, V valueToInsert) {
         this.insertOrReplace(keyToInsert, () -> valueToInsert);
     }
 
-    public int insertOrReplace(K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
+    public void insertOrReplace(K keyToInsert, AvlTree.ValueFactory<V> valueFactory) {
         if (keyToInsert == null) {
-            return 0;
+            return;
         }
-        return super.insertOrReplace(keyToInsert, valueFactory);
+        super.insertOrReplace(keyToInsert, valueFactory);
     }
 
-    public int insertOrUpdate(K keyToInsert, AvlTree.ValueFactory<V> valueFactory,
+    public void insertOrUpdate(K keyToInsert, AvlTree.ValueFactory<V> valueFactory,
                               AvlTree.ValueUpdate<V> valueUpdate) {
         if (keyToInsert == null) {
-            return 0;
+            return;
         }
-        return super.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
+        super.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
     }
 
     public void insertIntoTree(K keyToInsert, V valueToInsert) {
@@ -76,57 +89,171 @@ public class AvlMap<K extends Comparable<K>, V> extends AvlTraversal.TreeSnapsho
 
     @Override
     public boolean isEmpty() {
-        throw new UnsupportedOperationException();
+        return this.getRoot() == null;
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public boolean containsKey(Object o) {
-        throw new UnsupportedOperationException();
+        if (o == null) {
+            return false;
+        }
+        try {
+            return this.findNodeInTree((K) o) != null;
+        } catch (ClassCastException e) {
+            return false;
+        }
     }
 
     @Override
     public boolean containsValue(Object o) {
-        throw new UnsupportedOperationException();
+        for (AvlTree.Entry<K, V> entry : this) {
+            if (Objects.equals(o, entry.value())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public V get(Object o) {
-        throw new UnsupportedOperationException();
+        if (o == null) {
+            return null;
+        }
+        try {
+            return this.findInTree((K) o);
+        } catch (ClassCastException e) {
+            return null;
+        }
     }
 
+    /**
+     * Associates the value with the key and returns the previous value, or {@code null}.
+     *
+     * @throws NullPointerException if {@code k} is null
+     */
     @Override
     public V put(K k, V v) {
-        throw new UnsupportedOperationException();
+        if (k == null) {
+            throw new NullPointerException();
+        }
+        Object[] previous = new Object[1];
+        super.insertOrUpdate(k, () -> v, existing -> {
+            previous[0] = existing;
+            return v;
+        });
+        @SuppressWarnings("unchecked")
+        V result = (V) previous[0];
+        return result;
     }
 
     @Override
     public V remove(Object o) {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
     @Override
-    public void putAll(java.util.Map<? extends K, ? extends V> map) {
-        throw new UnsupportedOperationException();
+    public void putAll(Map<? extends K, ? extends V> map) {
+        for (Map.Entry<? extends K, ? extends V> e : map.entrySet()) {
+            this.put(e.getKey(), e.getValue());
+        }
     }
 
     @Override
     public void clear() {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
+    /**
+     * Unmodifiable snapshot of the keys in ascending order.
+     */
     @Override
-    public java.util.Set<K> keySet() {
-        throw new UnsupportedOperationException();
+    public Set<K> keySet() {
+        AvlSet<K> keys = new AvlSet<>();
+        for (AvlTree.Entry<K, V> entry : this) {
+            keys.add(entry.key());
+        }
+        return Collections.unmodifiableSet(keys);
     }
 
+    /**
+     * Unmodifiable snapshot of the values in ascending key order.
+     */
     @Override
     public Collection<V> values() {
-        throw new UnsupportedOperationException();
+        List<V> values = new ArrayList<>();
+        for (AvlTree.Entry<K, V> entry : this) {
+            values.add(entry.value());
+        }
+        return Collections.unmodifiableList(values);
     }
 
+    /**
+     * Immutable map entry that is ordered by its key, so entries can be stored in an {@link AvlSet}.
+     * Equality follows the {@link Map.Entry} contract (key and value), ordering uses the key only.
+     */
+    private static final class ComparableEntry<K extends Comparable<K>, V>
+            implements Map.Entry<K, V>, Comparable<ComparableEntry<K, V>> {
+
+        private final K key;
+        private final V value;
+
+        private ComparableEntry(K key, V value) {
+            this.key = key;
+            this.value = value;
+        }
+
+        @Override
+        public K getKey() {
+            return this.key;
+        }
+
+        @Override
+        public V getValue() {
+            return this.value;
+        }
+
+        @Override
+        public V setValue(V value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int compareTo(ComparableEntry<K, V> other) {
+            return this.key.compareTo(other.key);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Map.Entry<?, ?> e
+                    && Objects.equals(this.key, e.getKey())
+                    && Objects.equals(this.value, e.getValue());
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hashCode(this.key) ^ Objects.hashCode(this.value);
+        }
+
+        @Override
+        public String toString() {
+            return this.key + "=" + this.value;
+        }
+    }
+
+    /**
+     * Unmodifiable snapshot of the entries in ascending key order. {@code contains(Object)} on the
+     * result only recognizes entries of this snapshot type; foreign {@link Map.Entry} instances yield false.
+     */
     @Override
-    public java.util.Set<Entry<K, V>> entrySet() {
-        throw new UnsupportedOperationException();
+    public Set<Map.Entry<K, V>> entrySet() {
+        AvlSet<ComparableEntry<K, V>> entries = new AvlSet<>();
+        for (AvlTree.Entry<K, V> entry : this) {
+            entries.add(new ComparableEntry<>(entry.key(), entry.value()));
+        }
+        return Collections.unmodifiableSet(entries);
     }
 
 }
+

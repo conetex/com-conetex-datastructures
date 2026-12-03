@@ -47,10 +47,16 @@ public class AvlTreeScenario {
     private static final String INSERT_VALUE = "v0";
     private static final String ALTERNATE_VALUE = "v1";
     private static final String NO_EXCEPTION = "none";
+    private static final java.util.concurrent.atomic.AtomicLong LOOKUP_HITS_SINK =
+            new java.util.concurrent.atomic.AtomicLong();
 
     public enum Operation {
         INSERT_OR_REPLACE("insert-or-replace"),
-        INSERT_OR_UPDATE("insert-or-update");
+        INSERT_OR_UPDATE("insert-or-update"),
+        /** Pure lookups via findInTree; requires a prefilled map, every lookup must hit. */
+        FIND("find"),
+        /** Fixed mix: 50% findInTree, 50% insert-or-replace, chosen per operation. */
+        READ_INSERT("read-insert");
 
         private final String profileValue;
         Operation(String profileValue) { this.profileValue = profileValue; }
@@ -58,7 +64,8 @@ public class AvlTreeScenario {
             for (Operation operation : values()) {
                 if (operation.profileValue.equals(raw)) return operation;
             }
-            throw new IllegalArgumentException("operation must be insert-or-replace or insert-or-update in " + path);
+            throw new IllegalArgumentException(
+                    "operation must be insert-or-replace, insert-or-update, find or read-insert in " + path);
         }
         @Override public String toString() { return this.profileValue; }
     }
@@ -122,6 +129,8 @@ public class AvlTreeScenario {
             String rawPrefilled = props.getProperty("prefilled").trim();
             if (!rawPrefilled.equals("true") && !rawPrefilled.equals("false"))
                 throw new IllegalArgumentException("prefilled must be true or false in " + path);
+            if (operation == Operation.FIND && !rawPrefilled.equals("true"))
+                throw new IllegalArgumentException("operation find requires prefilled=true in " + path);
             long operations = positiveLong(props, "operations", MAX_OPERATIONS, path);
             long baseSeed = positiveLong(props, "baseSeed", MAX_BASE_SEED, path);
             long warmupOps = positiveLong(props, "operationsPerJvmWarmupIteration", MAX_OPERATIONS, path);
@@ -507,17 +516,32 @@ public class AvlTreeScenario {
         }
 
         SplittableRandom random = new SplittableRandom(baseSeed + workerIndex);
+        long hits = 0L;
         for (long op = 0L; op < workerOps; op++) {
             int key = random.nextInt(keyRange);
-            if (operation == Operation.INSERT_OR_REPLACE) {
-                map.insertIntoTree(key, INSERT_VALUE);
-            }
-            else {
-                map.insertIntoTree(
+            switch (operation) {
+                case INSERT_OR_REPLACE -> map.insertIntoTree(key, INSERT_VALUE);
+                case INSERT_OR_UPDATE -> map.insertIntoTree(
                         key,
                         () -> INSERT_VALUE,
                         existing -> INSERT_VALUE.equals(existing) ? ALTERNATE_VALUE : INSERT_VALUE);
+                case FIND -> {
+                    if (map.findInTree(key) != null) hits++;
+                }
+                case READ_INSERT -> {
+                    if (random.nextBoolean()) {
+                        if (map.findInTree(key) != null) hits++;
+                    } else {
+                        map.insertIntoTree(key, INSERT_VALUE);
+                    }
+                }
             }
+        }
+        // Consume the lookup results so they cannot be optimized away; on a fully prefilled map
+        // every pure lookup must hit.
+        LOOKUP_HITS_SINK.addAndGet(hits);
+        if (operation == Operation.FIND && hits != workerOps) {
+            throw new IllegalStateException("Lookup misses on prefilled map: hits=" + hits + " of " + workerOps);
         }
         return workerOps;
     }

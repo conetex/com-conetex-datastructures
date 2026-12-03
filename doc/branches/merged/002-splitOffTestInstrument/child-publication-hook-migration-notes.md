@@ -11,7 +11,7 @@ performs the actual child-edge assignment and retains the existing CHILD_PUBLISH
 trace event. It neither constructs nodes nor acquires/releases locks or propagates
 heights. Caller validates the empty edge and holds the parent write lock.
 
-TestNode and TestRootRoot override this operation, call super, then notify the
+TestNode and TestRootSentinel override this operation, call super, then notify the
 test-only hook. The callback sees the published leaf before height propagation,
 with the same caller-held lock. Value-factory evaluation and exception handling at
 call sites are unchanged. The five existing notification sites are migrated.

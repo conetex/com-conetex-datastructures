@@ -1,6 +1,7 @@
 package org.conetex.runtime.instrument.collection.test;
 
 import org.conetex.runtime.instrument.collection.AvlTree;
+import org.conetex.runtime.instrument.collection.analysis.AvlTreeConcurrencyRotationAnalyse;
 import org.junit.jupiter.api.Test;
 
 import java.util.IdentityHashMap;
@@ -19,7 +20,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.conetex.runtime.instrument.collection.test.AvlTreeConcurrencyRotationAnalyse.countBalanceErrors;
+import static org.conetex.runtime.instrument.collection.analysis.AvlTreeConcurrencyRotationAnalyse.countBalanceErrors;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AvlTreeConcurrencyInsertWithRotationStressTest {

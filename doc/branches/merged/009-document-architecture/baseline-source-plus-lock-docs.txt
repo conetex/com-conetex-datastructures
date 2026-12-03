@@ -14,7 +14,7 @@ a.) Insert-Repair-Pfad durch den Baum
 
 Der Ablauf ist in `insertOptimistically(...)` als optimistic descent aufgebaut:
 
-- Start am `rootroot.right` (Wurzelkind).
+- Start am `rootSentinel.right` (Wurzelkind).
 - Auf jedem Schritt:
   - `structureVersion` muss gerade (ungerade = struktur-locked/mutation) sein.
   - `parent/child`-Relation und `downRotationGeneration` werden erneut validiert.

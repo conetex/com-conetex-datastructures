@@ -17,7 +17,7 @@ The patch is based on the supplied AvlTree2mfr2.java snapshot.
 Node.create evaluates ValueFactory once and delegates construction to the parent's
 protected createChildNode. Ordinary parents create ordinary nodes; test sentinels
 and test nodes create TestNode instances. Publication stays at the original sites.
-Node and RootRoot constructors and four rotation methods become protected.
+Node and RootSentinel constructors and four rotation methods become protected.
 Map and Set are no longer final and accept an injected fresh empty sentinel through
 protected constructors. No overridable method is called during tree construction.
 Test support lives in src/test/java in the production package. Manually assembled

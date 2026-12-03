@@ -43,7 +43,7 @@ API changes:
   - `valueFactoryDoesNotBlockTraversalThroughTarget`
 - **`InstrumentedAvlTreeSupport`:**
   - Adds the `setConservativeRepair(boolean)` switch.
-  - `TestNode` and `TestRootRoot` override `earlyRepairExitAllowed()` and check I2.
+  - `TestNode` and `TestRootSentinel` override `earlyRepairExitAllowed()` and check I2.
   - Height behavior in `skipRepair` mode is unchanged.
 - **Conservative mode** ([KI006](../../../KIs/KI006-early-exit-repair-does-not-heal-pre-broken-trees.md)): used by three interleaving tests with deliberately broken starting trees and by `AvlTreeConcurrencyInsertWithRotationStressTest`.
 
@@ -86,7 +86,7 @@ API changes:
 
 | Goal | Result | Assessment |
 |---|---|---|
-| 1 Avoid retries from the root | Phase 0 observed at most 0.02 root restarts per 1,000 inserts, so this was not a material problem. V1–V3 shorten odd-version windows and thus indirectly reduce anchor rejection. Accepting odd-version anchors and using `rootroot` as an anchor (T4) were not implemented. No follow-up measurement was taken. | Not a material problem; addressed only indirectly |
+| 1 Avoid retries from the root | Phase 0 observed at most 0.02 root restarts per 1,000 inserts, so this was not a material problem. V1–V3 shorten odd-version windows and thus indirectly reduce anchor rejection. Accepting odd-version anchors and using `rootSentinel` as an anchor (T4) were not implemented. No follow-up measurement was taken. | Not a material problem; addressed only indirectly |
 | 2 Structure version | The version is now odd only when writing child pointers (I2), with test-hook checks. Lock-only bumps, previously 62.8%, are eliminated by design. Throughput was neutral, as predicted. | Fully achieved |
 | 3 Retries without structural changes | The cause (lock-only bumps) is gone. Validation still uses the parent's version (T1–T3 were not implemented); the volume was already negligible. | Largely achieved |
 | 4 Exit repair early | Repair stops at the first unchanged ancestor and starts at the publication target. Tests confirm at most one rotation per repair for sequential inserts. Under interference, repair conservatively ascends to the root (rare). `single-create` +22.8%, `parallel-create` +28.2%. | Achieved; main gain |

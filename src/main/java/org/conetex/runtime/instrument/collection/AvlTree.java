@@ -1310,9 +1310,9 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         void assign(Node<K, V> newNode);
     }
 
-    public static class RootRoot<K extends Comparable<K>, V> extends Node<K, V> {
+    public static class RootSentinel<K extends Comparable<K>, V> extends Node<K, V> {
 
-        protected RootRoot(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
+        protected RootSentinel(Node<K, V> parent, Node<K, V> left, K key, V value, Node<K, V> right, int height) {
             super(parent, left, key, value, right, height);
         }
 
@@ -1337,49 +1337,47 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
     public static abstract class AbstractTree<K extends Comparable<K>, V> {
 
-        public volatile RootRoot<K, V> rootroot;
+        public volatile RootSentinel<K, V> rootSentinel;
 
         public AbstractTree() {
-            this(new RootRoot<>(null, null, null, null, null, 1));
+            this(new RootSentinel<>(null, null, null, null, null, 1));
         }
 
         /**
          * Supplies a fresh, empty sentinel without calling overridable methods.
          */
-        protected AbstractTree(RootRoot<K, V> rootroot) {
-            if (rootroot == null || rootroot.parent != null
-                    || rootroot.left != null || rootroot.right != null
-                    || rootroot.key != null || rootroot.value != null
-                    || rootroot.height != 1) {
+        protected AbstractTree(RootSentinel<K, V> RootSentinel) {
+            if (RootSentinel == null || RootSentinel.parent != null
+                    || RootSentinel.left != null || RootSentinel.right != null
+                    || RootSentinel.key != null || RootSentinel.value != null
+                    || RootSentinel.height != 1) {
                 throw new IllegalArgumentException("Expected a fresh, empty root sentinel");
             }
-            rootroot.parent = rootroot;
-            this.rootroot = rootroot;
+            RootSentinel.parent = RootSentinel;
+            this.rootSentinel = RootSentinel;
         }
 
         public Node<K, V> getRoot() {
-            return this.rootroot.right;
+            return this.rootSentinel.right;
         }
 
-        public int insertOrReplace(K keyToInsert, ValueFactory<V> valueFactory) {
+        public void insertOrReplace(K keyToInsert, ValueFactory<V> valueFactory) {
             insertOptimistically(keyToInsert, valueFactory, null);
-            return 0;
         }
 
-        public int insertOrUpdate(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        public void insertOrUpdate(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
             if (valueUpdate == null) {
                 throw new IllegalArgumentException("valueUpdate must not be null");
             }
             insertOptimistically(keyToInsert, valueFactory, valueUpdate);
-            return 0;
         }
 
         /**
          * @deprecated use {@link #insertOrUpdate(Comparable, ValueFactory, ValueUpdate)}
          */
         @Deprecated
-        public int insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
-            return this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
+        public void insert(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            this.insertOrUpdate(keyToInsert, valueFactory, valueUpdate);
         }
 
         private static boolean isExpectedChild(Node<?, ?> parent, Node<?, ?> child, boolean expectedLeft) {
@@ -1421,6 +1419,12 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
             private Node<K, V> expectedGreatGrandParent;
             private int expectedGreatGrandParentDownRotationGeneration;
 
+            // search outcome / resume control
+            private boolean resume;
+            private long rootVersion;
+            private long currentVersion;
+            private int cmp;
+
             private void descendToChild(
                     Node<K, V> child,
                     long currentVersion,
@@ -1455,7 +1459,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
 
         private static <K extends Comparable<K>, V> OptimisticTraversalAnchor<K, V> tryCreateRecoveryAnchor(
                 Node<K, V> candidate, int expectedDownRotationGeneration) {
-            if (candidate == null || candidate instanceof AvlTree.RootRoot<?, ?>) {
+            if (candidate == null || candidate instanceof AvlTree.RootSentinel<?, ?>) {
                 return null;
             }
 
@@ -1535,45 +1539,32 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
          * <p>Existing-key replacement is last-write-wins and lock-free with respect to value state;
          * atomic update is independently serialized by the lazy node value lock.</p>
          */
-        private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+        private boolean optimisticSearch(K keyToFind, OptimisticInsertTraversalState<K, V> state) {
             int insertRetryCount = 0;
-            OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
 
             retryInsertAtRoot:
             while (true) {
-                long rootVersion = structureVersionOf(this.rootroot);
+                if (!state.resume) {
+                long rootVersion = structureVersionOf(this.rootSentinel);
                 if ((rootVersion & 1L) != 0L) {
                     retryRootBusy(++insertRetryCount);
                     continue;
                 }
 
-                state.current = this.rootroot.right;
+                state.current = this.rootSentinel.right;
                 state.expectedCurrentDownRotationGeneration =
                         state.current == null ? 0 : state.current.downRotationGeneration;
-                if (structureVersionOf(this.rootroot) != rootVersion) {
+                if (structureVersionOf(this.rootSentinel) != rootVersion) {
                     retryEdgeChanged(++insertRetryCount);
                     continue;
                 }
 
                 if (state.current == null) {
-                    synchronized (this.rootroot){
-                    ((Node<K, V>) this.rootroot).lockStructureStable();
-                    try {
-                        if (structureVersionOf(this.rootroot) != rootVersion || this.rootroot.right != null) {
-                            retryAfterPublicationValidation(++insertRetryCount);
-                            continue;
-                        }
-                        Node<K, V> first = Node.create(this.rootroot, keyToInsert, valueFactory);
-                        ((Node<K, V>) this.rootroot).lockedMarkStructureOn();
-                        this.rootroot.right = first;
-                        this.rootroot.recalculateHeightLocked();
-                        return;
-                    } finally {
-                        this.rootroot.unlockStructure();
-                    }}
+                    state.rootVersion = rootVersion;
+                    return false;
                 }
 
-                state.expectedParent = this.rootroot;
+                state.expectedParent = this.rootSentinel;
                 state.expectedParentVersion = rootVersion;
                 state.expectedParentDownRotationGeneration = 0;
                 state.expectedLeft = false;
@@ -1581,6 +1572,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                 state.expectedGrandParentDownRotationGeneration = 0;
                 state.expectedGreatGrandParent = null;
                 state.expectedGreatGrandParentDownRotationGeneration = 0;
+                }
+                state.resume = false;
                 while (true) {
                     long currentVersion = state.current.structureVersion;
                     if ((currentVersion & 1L) != 0L) {
@@ -1620,7 +1613,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         continue;
                     }
 
-                    int cmp = keyToInsert.compareTo(state.current.key);
+                    int cmp = keyToFind.compareTo(state.current.key);
                     Node<K, V> selectedChild = cmp < 0 ? state.current.left : cmp > 0 ? state.current.right : null;
                     int childDownRotationGeneration =
                             selectedChild == null ? 0 : selectedChild.downRotationGeneration;
@@ -1661,12 +1654,8 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                     }
 
                     if (cmp == 0) {
-                        if (valueUpdate == null) {
-                            state.current.value = valueFactory.create();
-                        } else {
-                            state.current.updateValue(valueUpdate);
-                        }
-                        return;
+                        state.currentVersion = currentVersion;
+                        return true;
                     }
 
                     if (selectedChild != null) {
@@ -1679,6 +1668,51 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                         continue;
                     }
 
+                    state.currentVersion = currentVersion;
+                    state.cmp = cmp;
+                    return false;
+                }
+            }
+        }
+
+        private void insertOptimistically(K keyToInsert, ValueFactory<V> valueFactory, ValueUpdate<V> valueUpdate) {
+            int insertRetryCount = 0;
+            OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
+
+            retryInsertAtRoot:
+            while (true) {
+                if (optimisticSearch(keyToInsert, state)) {
+                    if (valueUpdate == null) {
+                        state.current.value = valueFactory.create();
+                    } else {
+                        state.current.updateValue(valueUpdate);
+                    }
+                    return;
+                }
+                long currentVersion = state.currentVersion;
+                int cmp = state.cmp;
+
+                if (state.current == null) {
+                    synchronized (this.rootSentinel){
+                    ((Node<K, V>) this.rootSentinel).lockStructureStable();
+                    try {
+                        if (structureVersionOf(this.rootSentinel) != state.rootVersion || this.rootSentinel.right != null) {
+                            retryAfterPublicationValidation(++insertRetryCount);
+                            continue;
+                        }
+                        Node<K, V> first = Node.create(this.rootSentinel, keyToInsert, valueFactory);
+                        ((Node<K, V>) this.rootSentinel).lockedMarkStructureOn();
+                        this.rootSentinel.right = first;
+                        this.rootSentinel.recalculateHeightLocked();
+                        return;
+                    } finally {
+                        this.rootSentinel.unlockStructure();
+                    }}
+                }
+
+                // Publication retries resume the descent at the (recovered) state unless a restart at the root is needed.
+                state.resume = true;
+                {
                     Node<K, V> recoveredTraversalTarget = null;
                     //try {
                         //synchronized (state.current) {
@@ -1696,6 +1730,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                                         state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
                                         null, 0);
                                 if (anchor == null) {
+                                    state.resume = false;
                                     continue retryInsertAtRoot;
                                 }
                                 // In both recovery branches below, state.current is still the structure-owned node.
@@ -1713,6 +1748,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
                                         state.expectedGreatGrandParent, state.expectedGreatGrandParentDownRotationGeneration,
                                         null, 0);
                                 if (anchor == null) {
+                                    state.resume = false;
                                     continue retryInsertAtRoot;
                                 }
                                 recoveredTraversalTarget = anchor.current;
@@ -1767,7 +1803,7 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         // hand over hand
 
         public int deleteRecursiveNEW(K keyToDelete) {
-            this.rootroot.deleteRecursiveNEW((theSuccessor) -> {
+            this.rootSentinel.deleteRecursiveNEW((theSuccessor) -> {
                 synchronized (this) {
                 }
             }, keyToDelete);
@@ -1775,15 +1811,17 @@ Für diese Fälle abzusteigen wäre also unnötige Arbeit.
         }
 
         public V findInTree(K keyToFind) {
-            Node<K, V> selectedChild = this.rootroot.right;
-            while (selectedChild != null) {
-                int cmp = keyToFind.compareTo(selectedChild.key);
-                if (cmp == 0) {
-                    return selectedChild.value;
-                }
-                selectedChild = cmp < 0 ? selectedChild.left : selectedChild.right;
-            }
-            return null;
+            Node<K, V> node = findNodeInTree(keyToFind);
+            return node == null ? null : node.value;
+        }
+
+        /**
+         * Returns the node holding {@code keyToFind}, or {@code null}. Distinguishes an absent key
+         * from a present key with a {@code null} value.
+         */
+        public Node<K, V> findNodeInTree(K keyToFind) {
+            OptimisticInsertTraversalState<K, V> state = new OptimisticInsertTraversalState<>();
+            return optimisticSearch(keyToFind, state) ? state.current : null;
         }
 
     }

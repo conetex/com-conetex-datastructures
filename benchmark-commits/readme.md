@@ -73,6 +73,9 @@ Scenario files are stable workload identities. Calibrated values are stored insi
 ### Experimental or not yet calibrated
 
 - `parallel-create-update.properties`: starts empty and targets an aggregate create/update mixture. Calibration is currently unfinished.
+- `not-calibrated_parallel-find.properties`: parallel pure lookups (`operation=find`) on a fully prefilled map.
+- `not-calibrated_single-find.properties`: single-threaded pure lookups on a fully prefilled map.
+- `not-calibrated_parallel-read-insert.properties`: parallel 50% lookup / 50% insert-or-replace mix (`operation=read-insert`) on a map that starts empty.
 - `single-update.properties`: single-threaded updates against a prefilled map. Repeated controls showed unresolved whole-JVM performance regimes, so this scenario must not yet be used for performance conclusions.
 
 ### Installation only
@@ -150,6 +153,8 @@ minimumRelevantEffectPercent=5
 All eleven keys are required. Unknown, duplicate, or missing keys fail. UTF-8 and a UTF-8 BOM are supported.
 
 ### Measured workload
+
+- **`operation`**: `insert-or-replace`, `insert-or-update`, `find` or `read-insert`. `find` calls `findInTree` only, requires `prefilled=true`, and fails the run if any lookup misses. `read-insert` chooses per operation, with a fixed 50% probability, between `findInTree` and insert-or-replace. The ratio is not configurable, so the profile still has eleven keys. For `find` and `read-insert`, `operations` counts lookups and inserts together.
 
 - **`threads`**: Worker count, integer `1..1024`. Operation counts are totals across all workers, not counts per worker.
 - **`keyRange`**: Absolute integer key space, `1..2147483647`. Random keys are selected uniformly from `[0, keyRange)`.

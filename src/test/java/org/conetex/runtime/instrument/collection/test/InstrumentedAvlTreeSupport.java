@@ -290,9 +290,9 @@ public final class InstrumentedAvlTreeSupport {
         }
     }
 
-    public static class TestRootRoot<K extends Comparable<K>, V>
-            extends AvlTree.RootRoot<K, V> {
-        public TestRootRoot() {
+    public static class TestRootSentinel<K extends Comparable<K>, V>
+            extends AvlTree.RootSentinel<K, V> {
+        public TestRootSentinel() {
             super(null, null, null, null, null, 1);
         }
 
@@ -426,10 +426,10 @@ public final class InstrumentedAvlTreeSupport {
     public static class TestMap<K extends Comparable<K>, V>
             extends AvlMap<K, V> {
         public TestMap() {
-            this(new TestRootRoot<>());
+            this(new TestRootSentinel<>());
         }
-        protected TestMap(AvlTree.RootRoot<K, V> rootroot) {
-            super(rootroot);
+        protected TestMap(AvlTree.RootSentinel<K, V> rootSentinel) {
+            super(rootSentinel);
         }
 
         // Test helper: expose internal root node for testing/traversal
@@ -470,7 +470,7 @@ public final class InstrumentedAvlTreeSupport {
     public static class TestSet<K extends Comparable<K>>
             extends AvlSet<K> {
         public TestSet() {
-            super(new TestRootRoot<>());
+            super(new TestRootSentinel<>());
         }
     }
 }

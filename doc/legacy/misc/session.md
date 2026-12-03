@@ -155,7 +155,7 @@ Wichtige neue/geänderte Stellen:
 
 `insertWithWriteLocks(...)`:
 
-- startet bei `rootroot`
+- startet bei `rootSentinel`
 - nimmt Write-Lock auf aktuellem Knoten
 - nimmt Write-Lock auf Kind
 - gibt Parent frei

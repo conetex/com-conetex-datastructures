@@ -10,7 +10,7 @@ threads=1 keyRange=48000000 prefilled=false operations=2000000 finalSize=1958871
 | M1 Root-Neustarts pro 1000 Inserts | 0.0000 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0000 (Anker 1/2/3/4/keiner: 0/0/0/0/0) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 0 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 0 / 0 / 0 / 0 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 0 / 0 / 0 / 0 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0000 / 0.0000 (U-Anteil n/a) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 0 / 0 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 1958870 / 0 / 0 / 0 |
@@ -43,7 +43,7 @@ threads=16 keyRange=48000000 prefilled=false operations=4000000 finalSize=383744
 | M1 Root-Neustarts pro 1000 Inserts | 0.0018 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0545 (Anker 1/2/3/4/keiner: 180/21/2/8/7) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 10 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 46 / 4 / 5 / 12 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 46 / 4 / 5 / 12 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0058 / 0.0465 (U-Anteil 89.0%) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 44 / 3 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 3837462 / 5 / 6 / 0 |
@@ -76,7 +76,7 @@ threads=24 keyRange=48000000 prefilled=false operations=4000000 finalSize=383733
 | M1 Root-Neustarts pro 1000 Inserts | 0.0038 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0348 (Anker 1/2/3/4/keiner: 91/22/10/1/15) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 32 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 36 / 11 / 3 / 23 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 36 / 11 / 3 / 23 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0043 / 0.0293 (U-Anteil 87.3%) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 54 / 3 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 3837353 / 7 / 2 / 0 |
@@ -109,7 +109,7 @@ threads=64 keyRange=48000000 prefilled=false operations=4000000 finalSize=383718
 | M1 Root-Neustarts pro 1000 Inserts | 0.0048 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0858 (Anker 1/2/3/4/keiner: 235/45/37/7/19) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 57 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 117 / 27 / 4 / 11 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 117 / 27 / 4 / 11 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0123 / 0.0720 (U-Anteil 85.5%) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 89 / 1 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 3837217 / 19 / 5 / 0 |
@@ -142,7 +142,7 @@ threads=16 keyRange=48000000 prefilled=false operations=1000000 finalSize=989457
 | M1 Root-Neustarts pro 1000 Inserts | 0.0200 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.3130 (Anker 1/2/3/4/keiner: 237/35/14/7/20) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 69 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 44 / 20 / 6 / 25 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 44 / 20 / 6 / 25 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0280 / 0.2790 (U-Anteil 90.9%) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 85 / 3 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 989489 / 20 / 3 / 0 |
@@ -175,7 +175,7 @@ threads=16 keyRange=400000 prefilled=false operations=4000000 finalSize=399984 e
 | M1 Root-Neustarts pro 1000 Inserts | 0.0040 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0495 (Anker 1/2/3/4/keiner: 119/31/22/10/16) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 76 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 29 / 31 / 5 / 28 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 29 / 31 / 5 / 28 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0043 / 0.0448 (U-Anteil 91.3%) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 75 / 1 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 400000 / 4 / 1 / 0 |
@@ -208,7 +208,7 @@ threads=16 keyRange=200000 prefilled=true operations=4000000 finalSize=200000 el
 | M1 Root-Neustarts pro 1000 Inserts | 0.0000 |
 | M2 Recovery-Suchen pro 1000 Inserts | 0.0000 (Anker 1/2/3/4/keiner: 0/0/0/0/0) |
 | Anker verworfen: ungerade bei unveränderter Generation (unter T4 gültig) | 0 |
-| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootRoot | 0 / 0 / 0 / 0 |
+| Anker verworfen: Generation geändert / Parent ungerade / sonst / null-RootSentinel | 0 / 0 / 0 / 0 |
 | M3 Parent-/Kanten-Retries pro 1000 Inserts (N relevant / U irrelevant) | 0.0000 / 0.0000 (U-Anteil n/a) |
 | M3 current-Version-Retries (selber Knoten / Recovery) | 0 / 0 |
 | M3 Publikation: Versuche / Version-Fail selber Knoten / Version-Fail Recovery / Kante belegt | 0 / 0 / 0 / 0 |

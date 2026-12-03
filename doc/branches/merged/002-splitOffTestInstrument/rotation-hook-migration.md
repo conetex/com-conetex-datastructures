@@ -17,7 +17,7 @@ Quote the entire -Dtest argument in PowerShell.
 
 Remove the rotation callback interface, field, setters, notifier and four call sites
 from production. Production repair-ID activation now depends only on tracing.
-TestNode and TestRootRoot override the four rotation operations and invoke the
+TestNode and TestRootSentinel override the four rotation operations and invoke the
 callback after successful super return, before caller-owned locks are released.
 Original event argument ordering and node roles are copied exactly, including the
 different rotatedDown roles for double rotations.

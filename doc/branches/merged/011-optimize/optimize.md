@@ -21,7 +21,7 @@ Es gibt zwei weitgehend unabhängige Hebel.
 
 | Ziel | Maßnahmen | erwartbar | Sicherheit |
 |---|---|---|---|
-| 1 Root-Retry | V1–V4, T4 | Root-Neustart nur, wenn alle gespeicherten Vorfahren geschrumpft sind; Spin an `rootroot` nur während einer Wurzelrotation | hoch (Theorie); Effektgröße unbekannt |
+| 1 Root-Retry | V1–V4, T4 | Root-Neustart nur, wenn alle gespeicherten Vorfahren geschrumpft sind; Spin an `rootSentinel` nur während einer Wurzelrotation | hoch (Theorie); Effektgröße unbekannt |
 | 2 Version | V1–V5 | Bumps nur bei Zeigeränderung oder Range-Schrumpfung; Fenster ohne Warten und ohne Benutzercode | hoch; Re-Validierung wegen 2026-10-24 nötig |
 | 3 Retry ohne Änderung | V1–V3, T2, T3 | Klasse U3 entfällt | hoch |
 | 5 Retry bei irrelevanter Änderung | T1, T2, T4 | Klasse U5 entfällt; es bleiben N und kurzes W | hoch |
@@ -90,7 +90,7 @@ Wirkung:
 - Reine Höhenkorrektur und Abstieg markieren gar nicht mehr.
 - Schreibfenster enthalten damit weder Warten auf Locks noch Benutzercode.
 
-**V4 `rootroot`.** Folgt aus V1–V3: ungerade nur beim ersten Insert und beim Schreiben des Wurzelzeigers einer Wurzelrotation.
+**V4 `rootSentinel`.** Folgt aus V1–V3: ungerade nur beim ersten Insert und beim Schreiben des Wurzelzeigers einer Wurzelrotation.
 
 **V5 Invariante absichern.**
 
@@ -123,7 +123,7 @@ Wirkung:
 
 - Die Prüfungen von Parent-Version und Kante (1544, 1559, 1599) entfallen.
 - Stattdessen wird geprüft: Generation von `current` == die am Parent gelesene (`expectedCurrentDownRotationGeneration`), und zwar innerhalb des Versionsfensters von `current`.
-- Für `rootroot` ist das Kind immer `right`.
+- Für `rootSentinel` ist das Kind immer `right`.
 
 ```java
 long v = cur.structureVersion;
@@ -155,7 +155,7 @@ publish(cur, expectedGen, cmp);                             // T2
 
 - Ein Anker ist gültig ⇔ seine Generation ist unverändert. Parität, Parent-Version und Kante spielen keine Rolle.
 - Ein ungerader Anker wird nicht verworfen; der normale Schritt wartet an ihm (W statt R).
-- `rootroot` ist der immer gültige letzte Anker. „Neustart an der Wurzel“ wird damit zum Spezialfall der Recovery.
+- `rootSentinel` ist der immer gültige letzte Anker. „Neustart an der Wurzel“ wird damit zum Spezialfall der Recovery.
 - Die Zustandsfelder `expectedParent`, `expectedParentVersion` und `expectedLeft` werden überflüssig. Es bleibt eine Historie aus (Knoten, Generation).
 
 **T5 (optional, nur wenn M1 es verlangt).** Tiefere Historie als vier Ebenen, z. B. ein Ringpuffer mit acht Einträgen. Per-Insert-Allokation vermeiden; Create ist nachweislich allokationsempfindlich (`doc/branches/merged/005-…/FOLLOWUP.md`).
@@ -182,7 +182,7 @@ Die Struktur entspricht der versionsbasierten optimistischen Validierung aus der
 
 - Ziel 1 folgt im Wesentlichen aus V1–V4 und T4: Ein Root-Neustart ist nur noch nötig, wenn alle gespeicherten Vorfahren geschrumpft sind.
 - Pro Rotation schrumpfen höchstens zwei benachbarte Knoten (C und H). Mit vier Ebenen scheitert die Recovery daher nur bei mehreren Rotationen im selben Fenster.
-- Es bleibt ein Spin an `rootroot`, solange der Wurzelzeiger geschrieben wird (wenige Feldzugriffe).
+- Es bleibt ein Spin an `rootSentinel`, solange der Wurzelzeiger geschrieben wird (wenige Feldzugriffe).
 - Option A bzw. B aus 3.4 senkt zusätzlich die Zahl der Repair-Iterationen an der Wurzel.
 - Erst wenn M1 danach noch relevant ist: T5.
 
@@ -338,7 +338,7 @@ Prüfreihenfolge je Commit:
 | D2 | Wo läuft die ValueFactory? | unter versionsstiller Ownership (V1, empfohlen) / vor allen Locks (Semantikänderung) |
 | D3 | Wird der größere Umbau von `insertOptimistically` (T1–T4) akzeptiert? | ja / schrittweise im Analyse-Branch vorab erproben |
 | D4 | Option B verfolgen? | nach Phase 0–2 entscheiden |
-| D5 | `RootRoot` vs. `RootAnchor` (ADR) | unabhängig davon; T4 behandelt `rootroot` bereits als normalen, nie schrumpfenden Anker |
+| D5 | `rootSentinel` vs. `RootAnchor` (ADR) | unabhängig davon; T4 behandelt `rootSentinel` bereits als normalen, nie schrumpfenden Anker |
 
 Weitere Risiken:
 

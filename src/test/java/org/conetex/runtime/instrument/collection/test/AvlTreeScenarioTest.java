@@ -42,6 +42,14 @@ public class AvlTreeScenarioTest {
 
             rejects(write(dir,"missing-operation",PROFILE.replace("operation=insert-or-update\n","")));
             rejects(write(dir,"invalid-operation",PROFILE.replace("insert-or-update","update")));
+            check(AvlTreeScenario.Scenario.load(write(dir, "find",
+                    PROFILE.replace("insert-or-update", "find")).toString()).operation
+                    == AvlTreeScenario.Operation.FIND, "find operation");
+            check(AvlTreeScenario.Scenario.load(write(dir, "mix",
+                    PROFILE.replace("insert-or-update", "read-insert").replace("prefilled=true", "prefilled=false")).toString()).operation
+                    == AvlTreeScenario.Operation.READ_INSERT, "read-insert operation");
+            rejects(write(dir, "find-not-prefilled",
+                    PROFILE.replace("insert-or-update", "find").replace("prefilled=true", "prefilled=false")));
             rejects(write(dir,"missing-rounds",PROFILE.replace("rounds=8\n","")));
             rejects(write(dir,"unknown",PROFILE + "extra=1\n"));
             rejects(write(dir,"duplicate",PROFILE + "rounds=9\n"));

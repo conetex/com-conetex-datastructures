@@ -38,7 +38,7 @@
 | `a13c4ad` | **V3:** P und C erst in den Rotationszweigen markiert; Höhenkorrektur und Abstieg markieren nicht mehr. 51/51 Tests grün, Multi3 100× grün. Benchmark (Lauf `20261201-201045`, Baseline `d806fa0`): `parallel-create` +0,4 % / +0,2 % (equivalent), `single-create` +5,2 % / +3,4 % (inkonklusiv/verrauscht; 11/1 positive Paare im ersten Eintrag). Keine Verschlechterung |
 | `cd9c465` | Test: `AvlTreeConcurrencyInsertWithRotationStressTest` nutzt `setConservativeRepair(true)` (heilt absichtlich kaputte Bäume; behebt „AVL repair did not converge“ nach O3) |
 | `e53aabc` | Test: `valueFactoryDoesNotBlockTraversalThroughTarget` (V1); schlägt gegen `0479b74` mit Timeout fehl |
-| `8c9e255` | **V5:** Invariante I2 (ungerade Version genau beim Schreiben von Kindzeigern) als Javadoc an `structureVersion` und den vier `rotate*Locked`; `Node.isStructureMarkedByCurrentThread()`; `TestNode`/`TestRootRoot` prüfen vor jeder Rotation die Markierung von P, C, H (und Pivot). 52/52 Tests grün, Stress-Test 3/3 grün. Auch `publishChildLocked` wird geprüft (`675a9d1`). Multi3 100× grün auf `675a9d1`; volle Suite `mvn test` grün (vom Nutzer gelaufen). Klassen-Javadoc enthielt kein „write-locked“; Kommentar und Exception-Text auf „structure-owned“/„structure lock“ umgestellt |
+| `8c9e255` | **V5:** Invariante I2 (ungerade Version genau beim Schreiben von Kindzeigern) als Javadoc an `structureVersion` und den vier `rotate*Locked`; `Node.isStructureMarkedByCurrentThread()`; `TestNode`/`TestRootSentinel` prüfen vor jeder Rotation die Markierung von P, C, H (und Pivot). 52/52 Tests grün, Stress-Test 3/3 grün. Auch `publishChildLocked` wird geprüft (`675a9d1`). Multi3 100× grün auf `675a9d1`; volle Suite `mvn test` grün (vom Nutzer gelaufen). Klassen-Javadoc enthielt kein „write-locked“; Kommentar und Exception-Text auf „structure-owned“/„structure lock“ umgestellt |
 | `0479b74` | **O2b:** Publikations-Repair startet am gesperrten Parent statt am Blatt; 51/51 Tests grün ohne Testanpassung. Benchmark (Lauf `20261201-131824`, Baseline `4782200`, nicht `c4e88bb`): `single-create` +32,8 % (noisy, CV 5,8 %; O3 allein: +22,8 %, anderer Lauf), `parallel-create` +29,3 % (noisy), `parallel-atomic-update` −1,9 % und `parallel-replace` +0,2 % (inkonklusiv). Kein belegter Zusatznutzen gegenüber O3 (Läufe nicht direkt vergleichbar) |
 
 - **Analyse-Branch** `analysis/010b-phase0-metrics` (`496e80d`): Zähler-Instrumentierung und `AvlTreePhase0MetricsAnalyse`. **Nicht mergen.**
@@ -157,7 +157,7 @@ Vier lokale Variablen in `rebalanceRepairWithWriteLocksImpl` – keine neue Date
 ### Test-Support
 
 - `InstrumentedAvlTreeSupport`: `private static volatile boolean conservativeRepair;` plus `public static void setConservativeRepair(boolean)`.
-- `TestNode` und `TestRootRoot` überschreiben `earlyRepairExitAllowed()` mit `return !conservativeRepair;`.
+- `TestNode` und `TestRootSentinel` überschreiben `earlyRepairExitAllowed()` mit `return !conservativeRepair;`.
 - `AvlTreeConcurrentInsertRotationInterleavingTest`: `setUp` und `tearDown` setzen `setConservativeRepair(false)`.
 
 ### Erwartete Testbrüche und ihre Behandlung
@@ -179,7 +179,7 @@ Falls später `mvn test` (volle Suite) laufen soll: `AvlTreeConcurrencyInsertWit
 ### Neue Tests in `AvlTreeConcurrentInsertRotationInterleavingTest`
 
 - Notation: Schlüssel/gespeicherte Höhe; Knoten über den `TestNode`-Konstruktor bauen und `left`/`right` wie in den bestehenden Tests verdrahten.
-- **Endprüfung** jeweils: `assertStoredHeightsMatchActualHeights`, `assertNoBalanceFactorTwo`, `assertParentLinks(map.getInternalRootForTest(), map.rootroot)`, `AvlTreeValidator.validateTree(map)`.
+- **Endprüfung** jeweils: `assertStoredHeightsMatchActualHeights`, `assertNoBalanceFactorTwo`, `assertParentLinks(map.getInternalRootForTest(), map.rootSentinel)`, `AvlTreeValidator.validateTree(map)`.
 
 1. **`secondChildPublicationWithRaisedSiblingHeightStartsRepair`** (L1, einthreadig)
    - Baum: 50/3 [30/2 [20/2 [10/1], –], 70/2 [60/1, –]]. 30 ist veraltet, weil sein Kind 20 schon Höhe 2 hat – wie bei einem laufenden Repair.

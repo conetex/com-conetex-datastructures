@@ -293,7 +293,7 @@ Behandlung je nach Entscheidung aus Abschnitt 4:
 map.repairNodeForTest(innerRight);
 assertStoredHeightsMatchActualHeights(map.getInternalRootForTest());
 assertNoBalanceFactorTwo(map.getInternalRootForTest());
-assertParentLinks(map.getInternalRootForTest(), map.rootroot);
+assertParentLinks(map.getInternalRootForTest(), map.rootSentinel);
 AvlTreeValidator.validateTree(map);
 ```
 

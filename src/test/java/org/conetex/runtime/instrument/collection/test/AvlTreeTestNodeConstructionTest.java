@@ -13,7 +13,7 @@ class AvlTreeTestNodeConstructionTest {
         AvlMap<Integer, String> map = new AvlMap<>();
         map.insertIntoTree(2, "two");
         map.insertIntoTree(1, "one");
-        assertEquals(AvlTree.RootRoot.class, map.rootroot.getClass());
+        assertEquals(AvlTree.RootSentinel.class, map.rootSentinel.getClass());
         assertEquals(AvlTree.Node.class, map.getRoot().getClass());
         assertEquals(AvlTree.Node.class, map.getRoot().left.getClass());
         AvlTreeValidator.validateTree(map);
@@ -25,8 +25,8 @@ class AvlTreeTestNodeConstructionTest {
         for (int[] shape : shapes) {
             InstrumentedAvlTreeSupport.TestMap<Integer, String> map =
                     new InstrumentedAvlTreeSupport.TestMap<>();
-            assertSame(map.rootroot, map.rootroot.parent);
-            assertInstanceOf(InstrumentedAvlTreeSupport.TestRootRoot.class, map.rootroot);
+            assertSame(map.rootSentinel, map.rootSentinel.parent);
+            assertInstanceOf(InstrumentedAvlTreeSupport.TestRootSentinel.class, map.rootSentinel);
             AtomicInteger factoryCalls = new AtomicInteger();
             for (int key : shape) {
                 map.insertIntoTree(key, () -> {
@@ -35,7 +35,7 @@ class AvlTreeTestNodeConstructionTest {
                 }, existing -> { throw new AssertionError("Unexpected update"); });
             }
             assertEquals(3, factoryCalls.get());
-            assertTestNodes(map.getRoot(), map.rootroot);
+            assertTestNodes(map.getRoot(), map.rootSentinel);
             assertEquals(3, map.size());
             AvlTreeValidator.validateTree(map);
         }
@@ -46,7 +46,7 @@ class AvlTreeTestNodeConstructionTest {
         InstrumentedAvlTreeSupport.TestSet<Integer> set =
                 new InstrumentedAvlTreeSupport.TestSet<>();
         for (int key : new int[]{3, 1, 2, 4, 5}) set.insertIntoTree(key);
-        assertTestNodes(set.getRoot(), set.rootroot);
+        assertTestNodes(set.getRoot(), set.rootSentinel);
         assertEquals(5, set.size());
         AvlTreeValidator.validateTree(set);
     }

@@ -1,17 +1,27 @@
 package org.conetex.runtime.instrument.collection;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 
+/**
+ * Insert-only concurrent set. Operations that require deletion
+ * ({@code remove}, {@code removeAll}, {@code retainAll}, {@code clear}) are not supported yet.
+ *
+ * <p>Iteration, {@code size()} and {@code toArray} operate on a non-atomic traversal and
+ * reflect the tree at the time of traversal.</p>
+ */
 public class AvlSet<K extends Comparable<K>> extends AvlTraversal.TreeSnapshotable<K, K>
         implements Iterable<K>,
-        java.util.Set<K> {
+        Set<K> {
 
     public AvlSet() {
     }
 
-    protected AvlSet(AvlTree.RootRoot<K, K> rootroot) {
-        super(rootroot);
+    protected AvlSet(AvlTree.RootSentinel<K, K> rootSentinel) {
+        super(rootSentinel);
     }
 
     public void insertIntoTree(K keyToInsert) {
@@ -35,21 +45,22 @@ public class AvlSet<K extends Comparable<K>> extends AvlTraversal.TreeSnapshotab
         return () -> new AvlTraversal.ReverseSetIterator<>(this.getRoot());
     }
 
-    /**
-     * @return
-     */
     @Override
     public boolean isEmpty() {
-        throw new UnsupportedOperationException();
+        return this.getRoot() == null;
     }
 
-    /**
-     * @param o
-     * @return
-     */
     @Override
+    @SuppressWarnings("unchecked")
     public boolean contains(Object o) {
-        throw new UnsupportedOperationException();
+        if (o == null) {
+            return false;
+        }
+        try {
+            return this.findNodeInTree((K) o) != null;
+        } catch (ClassCastException e) {
+            return false;
+        }
     }
 
     @Override
@@ -74,84 +85,79 @@ public class AvlSet<K extends Comparable<K>> extends AvlTraversal.TreeSnapshotab
         };
     }
 
-    /**
-     * @return
-     */
+    private List<K> toList() {
+        List<K> keys = new ArrayList<>();
+        for (K key : this) {
+            keys.add(key);
+        }
+        return keys;
+    }
+
     @Override
     public Object[] toArray() {
-        return new Object[0];
+        return this.toList().toArray();
     }
 
-    /**
-     * @param ts
-     * @param <T>
-     * @return
-     */
     @Override
     public <T> T[] toArray(T[] ts) {
-        throw new UnsupportedOperationException();
+        return this.toList().toArray(ts);
     }
 
     /**
-     * @param k
-     * @return
+     * Adds the key if absent. The presence check and the insertion are not one atomic step;
+     * under concurrent adds of the same key more than one caller may observe {@code true}.
+     *
+     * @throws NullPointerException if {@code k} is null
      */
     @Override
     public boolean add(K k) {
-        throw new UnsupportedOperationException();
+        if (k == null) {
+            throw new NullPointerException();
+        }
+        if (this.findNodeInTree(k) != null) {
+            return false;
+        }
+        super.insertOrReplace(k, () -> k);
+        return true;
     }
 
-    /**
-     * @param o
-     * @return
-     */
     @Override
     public boolean remove(Object o) {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
-    /**
-     * @param collection
-     * @return
-     */
     @Override
     public boolean containsAll(Collection<?> collection) {
-        throw new UnsupportedOperationException();
+        for (Object o : collection) {
+            if (!this.contains(o)) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    /**
-     * @param collection
-     * @return
-     */
     @Override
     public boolean addAll(Collection<? extends K> collection) {
-        throw new UnsupportedOperationException();
+        boolean changed = false;
+        for (K k : collection) {
+            changed |= this.add(k);
+        }
+        return changed;
     }
 
-    /**
-     * @param collection
-     * @return
-     */
     @Override
     public boolean retainAll(Collection<?> collection) {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
-    /**
-     * @param collection
-     * @return
-     */
     @Override
     public boolean removeAll(Collection<?> collection) {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
-    /**
-     *
-     */
     @Override
     public void clear() {
-        throw new UnsupportedOperationException();
+        throw new UnsupportedOperationException("delete is not implemented yet");
     }
 
     public void deleteFromTree(K keyToDelete) {
@@ -164,3 +170,4 @@ public class AvlSet<K extends Comparable<K>> extends AvlTraversal.TreeSnapshotab
 
 
 }
+

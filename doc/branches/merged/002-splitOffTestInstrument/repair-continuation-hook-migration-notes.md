@@ -9,7 +9,7 @@ notifier from production. Extract selectRepairContinuationDirection(current,
 nextToBalance, descending, incomingDirection), which performs the existing live
 relation-based direction selection and returns an int. No new result object.
 
-TestNode and TestRootRoot override this operation, call super, notify with the
+TestNode and TestRootSentinel override this operation, call super, notify with the
 selected direction, then return that same direction. The callback remains after
 selection, before CONTINUATION_SELECTED tracing and before cursor advancement.
 Local-rebalance callbacks still precede selection, so mutations while paused are

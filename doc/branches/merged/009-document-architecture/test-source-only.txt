@@ -14,7 +14,7 @@ a) Insert-Repair-Pfad durch den Baum
 
 Der Ablauf in `AbstractTree.insertOptimistically(...)` ist:
 
-- Von `rootroot.right` aus wird optimistisch nach dem Einfügepfad heruntergegangen.
+- Von `rootSentinel.right` aus wird optimistisch nach dem Einfügepfad heruntergegangen.
 - Vor jedem Schritt werden zwei Dinge validiert:
   - `structureVersion` des aktuellen Knotens/Parents darf nicht ungerade sein (`& 1L != 0`),
   - Parent/Child-Beziehung muss noch exakt die erwartete sein (`isExpectedChild(...)`).

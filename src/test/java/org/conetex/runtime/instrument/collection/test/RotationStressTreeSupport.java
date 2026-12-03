@@ -341,8 +341,8 @@ public final class RotationStressTreeSupport {
         }
     }
 
-    public static final class StressRootRoot<K extends Comparable<K>, V>
-            extends InstrumentedAvlTreeSupport.TestRootRoot<K, V> {
+    public static final class StressRootSentinel<K extends Comparable<K>, V>
+            extends InstrumentedAvlTreeSupport.TestRootSentinel<K, V> {
         @Override
         protected AvlTree.Node<K, V> createChildNode(K key, V value) {
             return new StressNode<>(this, null, key, value, null, 1);
@@ -351,6 +351,6 @@ public final class RotationStressTreeSupport {
 
     public static final class StressMap<K extends Comparable<K>, V>
             extends InstrumentedAvlTreeSupport.TestMap<K, V> {
-        public StressMap() { super(new StressRootRoot<>()); }
+        public StressMap() { super(new StressRootSentinel<>()); }
     }
 }

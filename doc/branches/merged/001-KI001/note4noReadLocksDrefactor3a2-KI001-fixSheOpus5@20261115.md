@@ -244,7 +244,7 @@ max(leftHeight, rightHeight) + 1 == height
 Typical fix: add one missing child so the heavy child is balanced.
 
 **Pinned tree shape.** Assertions such as
-`assertEquals(20, map.rootroot.right.key())` fix one specific valid AVL shape.
+`assertEquals(20, map.rootSentinel.right.key())` fix one specific valid AVL shape.
 Under concurrency several valid shapes are possible depending on when heights
 were propagated. Replace with shape-independent checks:
 

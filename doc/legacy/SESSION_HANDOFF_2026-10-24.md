@@ -363,7 +363,7 @@ Links-/Rechts-Kante.
 
 `tryRecoveryPosition(...)` akzeptiert einen Kandidaten nur, wenn:
 
-- er weder `null` noch `RootRoot` ist,
+- er weder `null` noch `rootSentinel` ist,
 - seine `structureVersion` gerade ist,
 - seine `downRotationGeneration` noch dem alten Pfad-Snapshot entspricht,
 - sein aktueller Parent verfügbar ist und eine gerade `structureVersion` besitzt,

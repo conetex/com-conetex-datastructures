@@ -38,7 +38,7 @@
 1. **Phase 2 (T1–T4)** is deferred:
    - T1/T2: validate using `downRotationGeneration` instead of the parent's version and the edge;
    - T3: check `cmp == 0` first;
-   - T4: wait for odd-version anchors rather than discarding them; use `rootroot` as an always-valid anchor.
+   - T4: wait for odd-version anchors rather than discarding them; use `rootSentinel` as an always-valid anchor.
 
    Phase 0 indicated no throughput gain, but this would substantially simplify `insertOptimistically` by eliminating `expectedParent`, `expectedParentVersion`, and `expectedLeft`. First decide whether to add deletion (KI005), because T3 assumes an insert-only tree.
 2. **Rename** `downRotationGeneration` to something like `rangeShrinkGeneration`: the heavy child of a double rotation does not move down, but its range shrinks.
@@ -58,7 +58,7 @@
    - a "removed" state;
    - a fresh review of I2 and I4.
 2. **Option B** (Knuth's critical segment, at most one rotation by construction): only as a research prototype (`AvlTree2mfr3`), if deletion or new measurements warrant it.
-3. **`RootRoot` → `RootAnchor`** (see the ADR "Centralize AVL validation …", status Proposed).
+3. **`rootSentinel` → `RootAnchor`** (see the ADR "Centralize AVL validation …", status Proposed).
 4. **Finalize or update the validation ADR** (status Proposed).
 
 ## 6. Benchmarks

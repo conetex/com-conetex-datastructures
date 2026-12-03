@@ -66,8 +66,8 @@ Folgerungen:
 
 | Schritt | Zeilen | Aktion | bei Fehlschlag |
 |---|---|---|---|
-| Root-Start | 1497–1508 | `rootroot`-Version gerade? Nach dem Lesen von `rootroot.right` unverändert? | Neustart der äußeren Schleife (`retryRootBusy`, `retryEdgeChanged`) |
-| leerer Baum | 1510–1523 | `lockStructureWrite(rootroot)`, ValueFactory, Publikation | Neustart |
+| Root-Start | 1497–1508 | `rootSentinel`-Version gerade? Nach dem Lesen von `rootSentinel.right` unverändert? | Neustart der äußeren Schleife (`retryRootBusy`, `retryEdgeChanged`) |
+| leerer Baum | 1510–1523 | `lockStructureWrite(rootSentinel)`, ValueFactory, Publikation | Neustart |
 | 1 | 1537 | Version von `current` ungerade? | Spin am selben Knoten (`retryNodeBusy`) |
 | 2 | 1544 | Version des erwarteten Parents unverändert? | Recovery, sonst Root-Neustart |
 | 3 | 1559 | bidirektionale Kante Parent ↔ `current`? | Recovery, sonst Root-Neustart |
@@ -118,15 +118,15 @@ Folgerungen:
 
 - `findRecoveryAnchor` (1442) prüft höchstens vier Kandidaten: current, Parent, Großparent, Urgroßparent (in einigen Zweigen ohne current).
 - `tryCreateRecoveryAnchor` (1409–1440) verwirft:
-  - `null` und **`RootRoot`**;
+  - `null` und **`rootSentinel`**;
   - **ungerade Kandidaten**;
   - Kandidaten mit geänderter Generation;
   - Kandidaten mit ungeradem Parent oder inkonsistenter Kante.
 - Ein Kandidat mit unveränderter Generation – also gültigem Range – wird verworfen, nur weil er gerade ungerade ist. Ergebnis: R statt W.
 - Wirkung einer markierten Repair-Iteration mit Lock-Set {P, C, L, R, LL, LR, ggf. Pivot-Kinder}:
   - Eine Traversierung, die im Lock-Set oder eine Ebene darunter validiert, findet typischerweise **nur ungerade Kandidaten** → `continue retryInsertAtRoot`.
-  - Beispiel Iteration an der echten Wurzel (Parent = `rootroot`):
-    - `rootroot` ist ungerade, neue Inserts spinnen in `retryRootBusy`;
+  - Beispiel Iteration an der echten Wurzel (Parent = `rootSentinel`):
+    - `rootSentinel` ist ungerade, neue Inserts spinnen in `retryRootBusy`;
     - Traversierungen in Tiefe 1–4 (bei Doppelrotation bis 5) auf der schweren Seite starten neu an der Wurzel und spinnen dort weiter.
 - Nach dem Fenster sind die Versionen wieder gerade, dann gelingt die lokale Recovery.
 - R konzentriert sich also auf die Schreibfenster. Deren Länge (2.3) und Breite (3.2) sind der Haupttreiber.
@@ -137,7 +137,7 @@ Folgerungen:
 
 | Stelle | Zeilen | aufgerufen für | Topologie ändert sich? |
 |---|---|---|---|
-| `lockStructureWrite` (`waitForWriteLock(true)`) | 138–170, 185 | Publikationsziel (1636), `rootroot` beim ersten Insert (1513), Kinder L/R (539–560), Kinder des schweren Kindes (667–686, 793–810), Pivot-Kinder (725–744, 846–865) | nur: Ziel bei erfolgreicher Publikation, H bei Rotation, Pivot bei Doppelrotation |
+| `lockStructureWrite` (`waitForWriteLock(true)`) | 138–170, 185 | Publikationsziel (1636), `rootSentinel` beim ersten Insert (1513), Kinder L/R (539–560), Kinder des schweren Kindes (667–686, 793–810), Pivot-Kinder (725–744, 846–865) | nur: Ziel bei erfolgreicher Publikation, H bei Rotation, Pivot bei Doppelrotation |
 | `lockedMarkStructureOn` | 207; 490/491 | P und C in jeder markierten Iteration | nur bei tatsächlich ausgeführter Rotation |
 | `lockedMarkStructureOff` | 226; 493/494 | P und C | – |
 | `unlockStructure`, falls ungerade | 246 | jedes Freigeben einer markierten Ownership | – |
@@ -195,7 +195,7 @@ Einordnung [Hypothese]:
 - Bedingung: berechnete Höhe < 3, oder gespeicherte == berechnete Höhe und balanciert.
 - Ergebnis: `return new LocalRepairResult<>(parent, null, false)`, also **bedingungsloser Aufstieg**.
 - Nur der markierte Pfad kann stoppen (506, 510), und zwar wenn der Parent nach der lokalen Arbeit konsistent ist.
-- Folge: Erreicht ein Repair einen konsistenten Knoten, läuft er bis zur echten Wurzel durch. Die letzte Iteration ist (Wurzel, `rootroot`); danach endet die Schleife über `isOverRoot()`.
+- Folge: Erreicht ein Repair einen konsistenten Knoten, läuft er bis zur echten Wurzel durch. Die letzte Iteration ist (Wurzel, `rootSentinel`); danach endet die Schleife über `isOverRoot()`.
 
 Wann passiert das schon sequentiell? Genau dann, wenn der absorbierende Knoten U der **Parent des Publikationsziels T** ist:
 
@@ -213,7 +213,7 @@ Wann passiert das schon sequentiell? Genau dann, wenn der absorbierende Knoten U
 - Absorbiert ein höherer Knoten oder wird rotiert, prüft die markierte Iteration den Parent unter Lock und stoppt.
 - Iterationen im Ist: Seed + T + U + Tiefe(U) Fast-Path-Aufstiege, also O(log n) statt O(1).
   - Bei 200 000 Schlüsseln (Benchmark-Größe) sind das grob 15–20 zusätzliche Iterationen pro betroffenem Insert (Schätzung).
-- Jede dieser Iterationen holt Monitor und Stable-Ownership, die letzte die von `rootroot` und der Wurzel.
+- Jede dieser Iterationen holt Monitor und Stable-Ownership, die letzte die von `rootSentinel` und der Wurzel.
   - Repair-Läufe werden so an der Wurzel serialisiert [Hypothese: relevant für `parallel-create`; zu messen].
 
 ### 4.3 Markierter Pfad [Code 490–512]
@@ -301,7 +301,7 @@ Wann passiert das schon sequentiell? Genau dann, wenn der absorbierende Knoten U
 | A2 | Schreibfenster enthalten Warten und Benutzercode | 1, 3 | lange Spins, verworfene Anker | Markierung vor Lock-Akquisition; ValueFactory unter Write-Lock | 490, 1681 |
 | A3 | Parent-Version und Kante als Stellvertreter für den Range | 5 | Retries bei irrelevanten Änderungen | Traversierungsdesign | 1544, 1559, 1599, 1658 |
 | A4 | Publikation verlangt unveränderte Version | 3, 5 | Retries bei Änderungen an der anderen Kante | Validierung über Version statt Generation + Kante | 1639 |
-| A5 | Recovery verwirft ungerade Anker; max. 4 Ebenen; `RootRoot` ausgeschlossen | 1 | Root-Neustarts statt lokalem Warten | Anker-Validierung über Parität und Parent | 1409–1440 |
+| A5 | Recovery verwirft ungerade Anker; max. 4 Ebenen; `rootSentinel` ausgeschlossen | 1 | Root-Neustarts statt lokalem Warten | Anker-Validierung über Parität und Parent | 1409–1440 |
 | A6 | Fast Path steigt immer auf | 4 | O(log n) Iterationen, Hotspot an der Wurzel | Sicherheitsnetz für Pflicht-Lecks | 479–488 |
 | A7 | Seed-Iteration am Blatt | 4 | +1 Iteration pro Repair | einheitlicher Schleifeneinstieg | 352–381 |
 | A8 | Pflicht-Lecks; einziger Cursor | 4 | verhindert Early Exit (KI003) | Höhen-/Zeigerschreiben ohne Pflichtweitergabe | 584, 496–512, 1690–1693 |

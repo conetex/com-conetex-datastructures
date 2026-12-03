@@ -378,7 +378,7 @@ Aktuelles Muster:
 
 ```java
 retryInsert: while (true) {
-    Node<K, V> current = this.rootroot;
+    Node<K, V> current = this.rootSentinel;
 
     if (!current.tryLockWrite()) {
         Node.retryBackoff(++retryCount);

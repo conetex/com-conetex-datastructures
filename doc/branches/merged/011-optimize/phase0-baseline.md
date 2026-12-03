@@ -58,7 +58,7 @@ Weitere, in allen Create-Lasten gleiche Werte:
 **Ziel 4 (Repair-Pfad): größter Hebel.**
 
 - 17,8 % der Repairs erreichen einen konsistenten Knoten und laufen dann bis zur Wurzel. Diese Läufe machen **≈ 46 % aller Repair-Iterationen** aus; dazu kommt eine Seed-Iteration pro Repair (≈ 14 %).
-- Early Exit plus Seed-Entfall (O2/O3) adressieren damit bis zu ≈ 60 % der Repair-Iterationen und den Hotspot an `rootroot` und Wurzel.
+- Early Exit plus Seed-Entfall (O2/O3) adressieren damit bis zu ≈ 60 % der Repair-Iterationen und den Hotspot an `rootSentinel` und Wurzel.
 - Die Leck-Auslöser L1 und L2 treten real auf (3–11 pro 1–4 M Inserts); L3 wurde nicht beobachtet. Ein Early Exit ohne O1 würde also gelegentlich veraltete Höhen hinterlassen. Das passt zum seltenen, aber fatalen Fehlerbild von KI003.
 
 **„Maximal eine Rotation pro Insert“: im Mittel bereits erfüllt.**

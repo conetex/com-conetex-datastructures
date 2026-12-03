@@ -1,7 +1,7 @@
-package org.conetex.runtime.instrument.collection.test;
+package org.conetex.runtime.instrument.collection.benchmark;
 
 import org.conetex.runtime.instrument.collection.*;
-import org.conetex.runtime.instrument.collection.benchmark.AvlTreeValidator;
+import org.conetex.runtime.instrument.collection.test.ExecutorTestSupport;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -20,16 +20,33 @@ public class AvlTreePerformanceTest {
 
     static final long baseSeed = 12345L;
 
+    /**
+     * WARNING: the ORDER of the workloads is significant!
+     *
+     * <p>Within one contention/parallelism combination the maps are created once and then handed from
+     * workload to workload in declaration order. A workload with {@code reusePreviousMap == true} runs on
+     * the map content left behind by its predecessor (e.g. "heavy update" relies on the map filled by
+     * "heavy create", "read only" relies on a populated map). A workload with
+     * {@code reusePreviousMap == false} gets freshly created, empty maps. The first workload always
+     * starts on empty maps. Reordering, inserting or removing workloads silently changes what every
+     * following workload measures - check the flags whenever you touch this enum.</p>
+     */
     enum Workload {
 //        READ_HEAVY("a) Heavy Read (90% Read, 8% Write, 2% Delete)", 90, 8),
         //TMPCHANGED_THIS_ORIGINAL: WRITE_HEAVY_NO_DELETE("b) Heavy Insert (10% Read, 90% Create/Update, 0% Delete)", 10, 90),
-        WRITE_HEAVY_NO_DELETE          ("Heavy create (0% Read, 100% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 0, 100),
-        WRITE_HEAVY_NO_DELETE_PREFILLED("Heavy update (0% Read, 100% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 0, 100),
+        WRITE_HEAVY_NO_DELETE          ("Heavy create (0% Read, 100% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 0, 100, true),
+        WRITE_HEAVY_NO_DELETE_PREFILLED("Heavy update (0% Read, 100% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 0, 100, true),
+        // Read only runs on the map populated by the workloads above.
+//        READ_ONLY                      ("Read only (100% Read, 0% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 100, 0, true),
+        // Must stay LAST: starts on fresh maps, so reads and inserts compete on a growing tree.
+        READ_INSERT_50_50              ("Read/Insert (50% Read, 50% Create/Update, 0% Delete of " + OPERATIONS_OVERALL + " operations)", 50, 50, false),
 //        WRITE_HEAVY_WITH_DELETE_90("Heavy Delete (5% Read, 5% Create/Update, 90% Delete of " + OPERATIONS_OVERALL + " operations)", 5, 5),
 //        BALANCED_DELETE_50("Balanced (25% Read, 25% Create/Update, 50% Delete of " + OPERATIONS_OVERALL + " operations)", 25, 25)
         ;
-        final String name; final int readPct, writePct;
-        Workload(String name, int r, int w) { this.name = name; this.readPct = r; this.writePct = w; }
+        final String name; final int readPct, writePct; final boolean reusePreviousMap;
+        Workload(String name, int r, int w, boolean reusePreviousMap) {
+            this.name = name; this.readPct = r; this.writePct = w; this.reusePreviousMap = reusePreviousMap;
+        }
     }
 
     enum Parallelism {
@@ -66,8 +83,8 @@ public class AvlTreePerformanceTest {
     }
 
     @Test
-    public void runExtendedBenchmarkSuite() throws InterruptedException {
-        System.out.print("------ EXTENDED BENCHMARK SUITE ");
+    public void runBenchmarkSuite() throws InterruptedException {
+        System.out.print("------ BENCHMARK SUITE ");
 
         for (Contention c : Contention.values()) {
 
@@ -80,26 +97,46 @@ public class AvlTreePerformanceTest {
                 // Maps instanziieren
                 Map<Integer, String> cslm = new ConcurrentSkipListMap<>();
                 Map<Integer, String> syncTree = Collections.synchronizedMap(new TreeMap<>());
+                Map<Integer, String> jdkChm = new java.util.concurrent.ConcurrentHashMap<>();
+                Map<Integer, String> eclipseChm = new org.eclipse.collections.impl.map.mutable.ConcurrentHashMap<>();
                 AvlMap<Integer, String> avlTree = new AvlMap<>();
 
                 for (Workload w : Workload.values()) {
+
+                    if (!w.reusePreviousMap) {
+                        // fresh, empty maps for this workload (see the warning on Workload)
+                        cslm = new ConcurrentSkipListMap<>();
+                        syncTree = Collections.synchronizedMap(new TreeMap<>());
+                        jdkChm = new java.util.concurrent.ConcurrentHashMap<>();
+                        eclipseChm = new org.eclipse.collections.impl.map.mutable.ConcurrentHashMap<>();
+                        avlTree = new AvlMap<>();
+                    }
 
 
                     int avlTreeSizePre = avlTree.size();
                     int cslmSizePre = cslm.size();
                     int syncTreeSizePre = syncTree.size();
+                    int jdkChmSizePre = jdkChm.size();
+                    int eclipseChmSizePre = eclipseChm.size();
 
                     // measure
                     long tCslm = measure("CSLM", p.threads, c.keyRange2operationsFactor, w, cslm::get, cslm::put, cslm::remove);
                     long tSyncTree = measure("SyncTree", p.threads, c.keyRange2operationsFactor, w, syncTree::get, syncTree::put, syncTree::remove);
+                    long tJdkChm = measure("JdkCHM", p.threads, c.keyRange2operationsFactor, w, jdkChm::get, jdkChm::put, jdkChm::remove);
+                    long tEclipseChm = measure("EclipseCHM", p.threads, c.keyRange2operationsFactor, w, eclipseChm::get, eclipseChm::put, eclipseChm::remove);
                     long tAvlTree = measure("MyAVL", p.threads, c.keyRange2operationsFactor, w, avlTree::findInTree, avlTree::insertIntoTree, avlTree::deleteFromTree);
 
                     int avlTreeSizePost = avlTree.size();
                     int cslmSizePost = cslm.size();
                     int syncTreeSizePost = syncTree.size();
-                    System.out.printf("=> CSLM: %,6dms | AVL: %,6dms | SyncTree: %,6dms |   sizes: %,9d %,9d %,9d", tCslm, tAvlTree, tSyncTree, cslmSizePost, avlTreeSizePost, syncTreeSizePost);
+                    int jdkChmSizePost = jdkChm.size();
+                    int eclipseChmSizePost = eclipseChm.size();
+                    System.out.printf("=> CSLM: %,6dms | AVL: %,6dms | SyncTree: %,6dms | JdkCHM: %,6dms | EclipseCHM: %,6dms |   sizes: %,9d %,9d %,9d %,9d %,9d",
+                            tCslm, tAvlTree, tSyncTree, tJdkChm, tEclipseChm,
+                            cslmSizePost, avlTreeSizePost, syncTreeSizePost, jdkChmSizePost, eclipseChmSizePost);
                     System.out.printf("      [SZENARIO] %s | %s | %s", w.name, p.name, c.name);
-                    System.out.printf(" | prefill: %,9d %,9d %,9d   ", cslmSizePre, avlTreeSizePre, syncTreeSizePre);
+                    System.out.printf(" | prefill: %,9d %,9d %,9d %,9d %,9d   ",
+                            cslmSizePre, avlTreeSizePre, syncTreeSizePre, jdkChmSizePre, eclipseChmSizePre);
                     System.out.printf("%n");
 
                     AvlTreeValidator.validateTree(avlTree);
