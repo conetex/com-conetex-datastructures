@@ -25,7 +25,7 @@
 
 ### Tests and build
 
-- `src/test/java/module-info.java`: fixed so the test module path starts. `mvn clean test` previously failed with `InvalidModuleDescriptorException: Package org.conetex.runtime.instrument.collection not found in module`.
+- `src/test/java/module-info.java`: fixed so the test module path starts. `mvn clean test` previously failed with `InvalidModuleDescriptorException: Package com.conetex.structure.avl not found in module`.
 - Harness classes renamed:
 
   | Old | New |

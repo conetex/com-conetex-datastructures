@@ -42,7 +42,7 @@ WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
 [INFO] -------------------------------------------------------
 [INFO]  T E S T S
 [INFO] -------------------------------------------------------
-[INFO] Running org.conetex.runtime.instrument.collection.AvlTreeConcurrencyTest
+[INFO] Running com.conetex.structure.avl.AvlTreeConcurrencyTest
 [RACE DETECTED] key=67000 oldHeight=2 currentParentHeight=3 status=BALANCED_HEIGHT_NOT_CHANGED (parent.height changed 
 while current was locked)
 [RACE DETECTED] key=53000 oldHeight=2 currentParentHeight=3 status=BALANCED_HEIGHT_NOT_CHANGED (parent.height changed 

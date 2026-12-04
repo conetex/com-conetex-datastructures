@@ -171,14 +171,14 @@ Despite the fixes, tests still fail intermittently (~20% failure rate). This sug
 
 ## Files Modified
 
-- `../../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
+- `../../../src/main/java/org/conetex`
   - `rebalanceAtLocked()` - line 710
   - `rebalanceLeftHeavyLocked()` - line 768
   - `rebalanceRightHeavyLocked()` - line 837
 
 ## Test Files
 
-- `src/test/java/org/conetex/runtime/instrument/collection/AvlTreeConcurrencyTest.java`
+- `../../../src/test/java/com`
   - `ac_concurrentMapSizeInvariants()` - Primary stress test for finding race conditions
   - `a_concurrentMapInsertPerfMediumParallelSpeed1()` - Also occasionally fails
 

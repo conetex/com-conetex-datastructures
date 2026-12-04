@@ -218,7 +218,7 @@ try {
             $moduleText = [IO.File]::ReadAllText($testModuleInfo)
 
             $benchmarkPackage =
-                'org.conetex.runtime.instrument.collection.benchmark'
+                'com.conetex.structure.avl.benchmark'
 
             $existingOpenPattern =
                 '(?ms)^[ \t]*opens[ \t]+' `
@@ -285,7 +285,7 @@ try {
         $classpath = (Join-Path $dir 'target/test-classes') + [IO.Path]::PathSeparator + (Join-Path $dir 'target/classes')
         foreach ($scenario in $scenarioItems) {
             $profile = Join-Path $scenarioDir ($scenario.Name + '.properties')
-            $preflight = @(& java "-Dbenchmark.scenarios=$profile" "-Dbenchmark.measurementIterations=1" -cp $classpath org.conetex.runtime.instrument.collection.benchmark.AvlTreeCommitsPerformanceComparator)
+            $preflight = @(& java "-Dbenchmark.scenarios=$profile" "-Dbenchmark.measurementIterations=1" -cp $classpath benchmark.com.conetex.structure.avl.AvlTreeCommitsPerformanceComparator)
             if ($LASTEXITCODE) { throw "Scenario preflight failed for '$c' / '$($scenario.Name)'." }
             $records = @($preflight | Where-Object { $_ -like 'BENCHMARK_CONFIG *' })
             if ($records.Count -ne 1) { throw "Expected one preflight record for '$c' / '$($scenario.Name)'." }

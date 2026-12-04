@@ -2,7 +2,7 @@
 
 **Stand:** 2026-11-13
 **Projekt:** `com-conetex-datastructures`
-**Primärdatei:** `../../../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
+**Primärdatei:** `../../../../src/main/java/org/conetex`
 **Status:** Ursache identifiziert und behoben. Aufräumarbeiten und Dokumentation offen.
 
 ---

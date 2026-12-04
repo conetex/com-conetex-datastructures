@@ -3,7 +3,7 @@
 **Stand:** 2026-11-11  
 **Branch:** `noReadLocksDrefactor-Correctness-repair-diagnostics`  
 **Projekt:** `com-conetex-datastructures`  
-**Primärdatei:** `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`  
+**Primärdatei:** `../../src/main/java/org/conetex`  
 **Aktueller Schwerpunkt:** Behebung von `KI-AVL-001`  
 **Status:** `KI-AVL-001` ist deterministisch reproduzierbar; Regressionstest und Fix-Handoff sind vorbereitet, der Produktionsfix steht noch aus.
 

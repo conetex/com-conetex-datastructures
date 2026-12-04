@@ -4,7 +4,7 @@
 
 The cleanup is implemented, tested, and committed.
 
-- Source: `../../../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
+- Source: `../../../../src/main/java/org/conetex`
 - Source SHA-256: `63f993145f2f2fd71433f2ba9f322480b63ad86741e0887c5ad6f682c0e077fa`
 - Change type: state-model simplification, not a new locking algorithm
 - Verification: `mvn test` passed

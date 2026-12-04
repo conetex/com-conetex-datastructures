@@ -1,6 +1,6 @@
 # Corrected stress-node introduction
 
-Replaces the withdrawn Patch A. The support class now stays in the existing test-module package `org.conetex.runtime.instrument.collection.test`, avoiding a JPMS split package.
+Replaces the withdrawn Patch A. The support class now stays in the existing test-module package `com.conetex.structure.avl.test`, avoiding a JPMS split package.
 
 ## Changes
 - Adds `RotationStressTreeSupport` with `StressNode`, `StressRootSentinel`, and `StressMap`.

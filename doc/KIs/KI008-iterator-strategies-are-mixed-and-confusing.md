@@ -27,5 +27,5 @@
 - Decide whether snapshots remain as a dedicated API feature or are fully replaced internally.
 - Add focused tests to lock in behavior for ascending/descending set/map iterators.
 
-**References:** `src/main/java/org/conetex/runtime/instrument/collection/AvlTraversal.java`
+**References:** `../../src/main/java/org/conetex`
 

@@ -207,7 +207,7 @@ public synchronized Node<K, V> rotateRightLeft(){
 ---
 
 ## Behobene Dateien
-- ✅ `../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr.java`
+- ✅ `../../src/main/java/org/conetex`
   - Zeile 138-140: Nullcheck für linke Einfügung
   - Zeile 154-156: Nullcheck für rechte Einfügung
   - Zeile 166: Kind-Überprüfung für Left-Heavy Case

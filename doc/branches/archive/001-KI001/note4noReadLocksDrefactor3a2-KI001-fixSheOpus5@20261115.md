@@ -3,7 +3,7 @@
 **Date:** <DATE>
 **Branch:** <BRANCH>
 **Project:** `com-conetex-datastructures`
-**Primary file:** `../../../../src/main/java/org/conetex/runtime/instrument/collection/AvlTree2mfr2.java`
+**Primary file:** `../../../../src/main/java/org/conetex`
 **Status:** Root cause fixed, checks moved under locks, tests adapted.
 Documentation and cleanup remain open.
 
