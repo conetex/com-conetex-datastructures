@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.conetex</groupId>
-    <artifactId>datastructures</artifactId>
+    <artifactId>structure</artifactId>
     <version>0.0.3-SNAPSHOT</version>
 
     <properties>
